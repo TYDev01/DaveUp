@@ -9,6 +9,7 @@ import { BottomNav } from "./BottomNav";
 import { IntroSlides } from "./IntroSlides";
 import { SITE_IMAGES } from "@/lib/site-images";
 import { Icon, accountItem, adminNav, hasOrganization, isActive, mainNav, soloNav, staffNav, titleFor } from "./nav";
+import { useActivityUnread } from "@/lib/activity";
 import { useRealtime } from "@/lib/realtime";
 import { OrgSwitcher } from "./OrgSwitcher";
 
@@ -100,13 +101,29 @@ function SideRail() {
   );
 }
 
-/** The organization switcher, at the right of the desktop header (the rail is icons only). */
+/** The bell (Activity) and the organization switcher, at the right of the desktop header (the rail is icons only). */
 function HeaderOrg() {
   const { me } = useSession();
-  if (!me?.membership) return null;
+  const activity = useActivityUnread(!!me?.person.fullName);
+  if (!me?.person.fullName) return null;
   return (
-    <div className="max-w-[320px]">
-      <OrgSwitcher me={me} alignRight />
+    <div className="flex items-center gap-3">
+      <Link
+        href="/activity"
+        title="Activity"
+        aria-label={activity > 0 ? `Activity, ${activity} new` : "Activity"}
+        className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)]"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2 2 0 0 0 4 0" />
+        </svg>
+        {activity > 0 && <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-glow px-1 text-center text-[10.5px] font-extrabold leading-[18px] text-[#07090F]">{activity > 99 ? "99+" : activity}</span>}
+      </Link>
+      {me.membership && (
+        <div className="max-w-[320px]">
+          <OrgSwitcher me={me} alignRight />
+        </div>
+      )}
     </div>
   );
 }

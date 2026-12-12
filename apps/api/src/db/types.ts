@@ -14,6 +14,14 @@ export interface PersonTable {
   is_super_admin: Generated<boolean>;
   google_sub: string | null;
   terms_accepted_at: NullableTimestamp;
+  birth_month: number | null;
+  birth_day: number | null;
+  birthday_visible: Generated<boolean>;
+  preferred_name: string | null;
+  title: string | null;
+  activity_seen_at: NullableTimestamp;
+  journal_week_goal: Generated<number>;
+  journal_week_start: Generated<number>;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -426,8 +434,36 @@ export interface JournalEntryTable {
   due_all_day: Generated<boolean>;
   done_at: NullableTimestamp;
   source_entry_id: string | null;
+  folder_id: string | null;
+  tags: ColumnType<string[], string[] | undefined, string[]>;
+  pinned: Generated<boolean>;
+  favourite: Generated<boolean>;
+  deleted_at: NullableTimestamp;
+  priority: import("@daveup/shared").JournalPriority | null;
+  doing: Generated<boolean>;
+  parent_id: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
+}
+
+export interface JournalFolderTable {
+  id: Generated<string>;
+  person_id: string;
+  name: string;
+  parent_id: string | null;
+  colour: import("@daveup/shared").JournalFolderColour | null;
+  created_at: Generated<Date>;
+}
+
+export interface JournalEntryVersionTable {
+  id: Generated<string>;
+  entry_id: string;
+  kind: string;
+  title: string | null;
+  body: string;
+  details: ColumnType<import("@daveup/shared").JournalDetails, string | undefined, string>;
+  name: string | null;
+  created_at: Generated<Date>;
 }
 
 export interface LibraryFileTable {
@@ -561,6 +597,8 @@ export interface DB {
   church_billing: ChurchBillingTable;
   billing_payment: BillingPaymentTable;
   journal_entry: JournalEntryTable;
+  journal_folder: JournalFolderTable;
+  journal_entry_version: JournalEntryVersionTable;
   library_file: LibraryFileTable;
   resource: ResourceTable;
   course: CourseTable;

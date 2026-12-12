@@ -26,6 +26,8 @@ function NewEntry() {
   const params = useSearchParams();
   const k = params.get("kind");
   const kind = isKind(k) ? k : null;
+  // Adding a task or goal from inside a goal or project.
+  const parent = params.get("parent");
   // The disciplers this person could share with.
   const list = useApi<JournalListDto>(ready && kind ? "/journal" : null);
   if (!ready || (kind && list.loading)) return <Loading />;
@@ -33,7 +35,7 @@ function NewEntry() {
 
   return (
     <Screen narrow>
-      {!kind ? <CreatePage /> : kind === "sermon" ? <SermonForm targets={targets} /> : <EntryForm key={kind} kind={kind} targets={targets} />}
+      {!kind ? <CreatePage /> : kind === "sermon" ? <SermonForm targets={targets} /> : <EntryForm key={kind} kind={kind} targets={targets} parentId={parent} />}
     </Screen>
   );
 }

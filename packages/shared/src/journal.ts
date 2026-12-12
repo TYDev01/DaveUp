@@ -106,6 +106,27 @@ export const JOURNAL_WEEKLY_GOAL = 3;
 export const BIBLE_VERSIONS = ["KJV", "NKJV", "NIV", "ESV", "NLT", "NASB", "AMP", "MSG", "CSB", "RSV"] as const;
 
 const shortText = (max: number) => z.string().trim().max(max).optional();
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date");
+
+export const JOURNAL_TAG_MAX = 30;
+export const JOURNAL_TAGS_MAX = 10;
+export const JOURNAL_PRIORITIES = ["low", "medium", "high"] as const;
+export type JournalPriority = (typeof JOURNAL_PRIORITIES)[number];
+
+/** How a goal's progress is shown. */
+export const JOURNAL_PROGRESS_METHODS = ["manual", "milestones", "tasks"] as const;
+export type JournalProgressMethod = (typeof JOURNAL_PROGRESS_METHODS)[number];
+export const JOURNAL_MILESTONES_MAX = 30;
+
+/** A step towards a goal. Finishing linked tasks does not complete it: you confirm it. */
+export const JournalMilestoneSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().trim().min(1, "Add a title").max(120),
+  due: isoDay.optional(),
+  notes: shortText(300),
+  doneOn: isoDay.optional(),
+});
+export type JournalMilestone = z.infer<typeof JournalMilestoneSchema>;
 
 /** Type-specific fields. Every field is optional; sermon notes use most of them. */
 export const JournalDetailsSchema = z
@@ -123,6 +144,14 @@ export const JournalDetailsSchema = z
       .array(z.object({ label: z.string().trim().max(120).optional(), url: z.string().trim().url("Use a full link, starting with https://").max(1000) }))
       .max(10)
       .optional(),
+    /** Goals: how progress is measured, why it matters, and how it is tracked. */
+    measure: shortText(300),
+    why: shortText(500),
+    progressMethod: z.enum(JOURNAL_PROGRESS_METHODS).optional(),
+    /** Manual progress: where you are now and where you are going. */
+    current: z.number().min(0).max(1_000_000_000).optional(),
+    target: z.number().min(0).max(1_000_000_000).optional(),
+    milestones: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
   })
   .strict();
 export type JournalDetails = z.infer<typeof JournalDetailsSchema>;
@@ -150,7 +179,97 @@ export const JournalEntrySchema = z.object({
    * entry. Only when creating.
    */
   action: z.object({ text: z.string().trim().min(1, "Write the action").max(JOURNAL_TITLE_MAX), due: JournalDueSchema }).optional(),
+  /** Where it lives and how it is found. Left out on update: unchanged. */
+  folderId: z.string().uuid().nullable().optional(),
+  tags: z.array(z.string().trim().min(1).max(JOURNAL_TAG_MAX)).max(JOURNAL_TAGS_MAX).optional(),
+  /** Tasks. */
+  priority: z.enum(JOURNAL_PRIORITIES).nullable().optional(),
+  doing: z.boolean().optional(),
+  /** The goal or project it belongs to. */
+  parentId: z.string().uuid().nullable().optional(),
 });
+
+/** Recently deleted keeps entries this many days. */
+export const JOURNAL_BIN_DAYS = 30;
+
+/** Pin, favourite, file, tag or link an entry without rewriting it. */
+export const JournalMetaSchema = z
+  .object({
+    folderId: z.string().uuid().nullable().optional(),
+    tags: z.array(z.string().trim().min(1).max(JOURNAL_TAG_MAX)).max(JOURNAL_TAGS_MAX).optional(),
+    pinned: z.boolean().optional(),
+    favourite: z.boolean().optional(),
+    priority: z.enum(JOURNAL_PRIORITIES).nullable().optional(),
+    doing: z.boolean().optional(),
+    parentId: z.string().uuid().nullable().optional(),
+    /** Goals: tick milestones or move manual progress without making a version. */
+    milestones: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
+    current: z.number().min(0).max(1_000_000_000).optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), "Nothing to change");
+
+export const JOURNAL_FOLDER_COLOURS = ["amber", "violet", "pink", "cyan"] as const;
+export type JournalFolderColour = (typeof JOURNAL_FOLDER_COLOURS)[number];
+
+export const JournalFolderSchema = z.object({
+  name: z.string().trim().min(1, "Add a name").max(60),
+  /** One level of subfolders. */
+  parentId: z.string().uuid().nullable().optional(),
+  colour: z.enum(JOURNAL_FOLDER_COLOURS).nullable().optional(),
+});
+export const JournalFolderUpdateSchema = JournalFolderSchema.partial().refine((v) => Object.values(v).some((x) => x !== undefined), "Nothing to change");
+
+export interface JournalFolderDto {
+  id: string;
+  name: string;
+  parentId: string | null;
+  colour: JournalFolderColour | null;
+  /** Entries in this folder (not its subfolders), outside Recently deleted. */
+  count: number;
+}
+
+export interface JournalFoldersDto {
+  folders: JournalFolderDto[];
+  unfiled: number;
+  pinned: number;
+  favourites: number;
+  sharedByMe: number;
+  deleted: number;
+  /** Every tag in use, most used first. */
+  tags: { tag: string; count: number }[];
+}
+
+export interface JournalVersionDto {
+  id: string;
+  kind: JournalKind;
+  title: string | null;
+  body: string;
+  name: string | null;
+  createdAt: string;
+}
+
+/** "Your week": the goal (0 when off), the week's first day, and the days written this week. */
+export const JournalWeekGoalSchema = z.object({
+  days: z.number().int().min(0).max(7),
+  startsOn: z.union([z.literal(0), z.literal(1), z.literal(6)]),
+});
+export type JournalWeekGoal = z.infer<typeof JournalWeekGoalSchema>;
+
+/** Filters for GET /journal. */
+export const JournalListQuerySchema = z.object({
+  before: z.string().datetime().optional(),
+  kind: z.enum(JOURNAL_KINDS).optional(),
+  tag: z.string().trim().min(1).max(JOURNAL_TAG_MAX).optional(),
+  /** A folder id, or "unfiled". */
+  folder: z.union([z.string().uuid(), z.literal("unfiled")]).optional(),
+  view: z.enum(["pinned", "favourites", "shared", "deleted"]).optional(),
+  /** Words in the title, text, tags or sermon details. */
+  q: z.string().trim().min(1).max(100).optional(),
+  /** Created on or after / before these days (YYYY-MM-DD), for the calendar. */
+  from: isoDay.optional(),
+  to: isoDay.optional(),
+});
+export type JournalListQuery = z.infer<typeof JournalListQuerySchema>;
 
 /** Tick an entry off, or open it again. */
 export const JournalDoneSchema = z.object({ done: z.boolean() });
@@ -175,6 +294,16 @@ export interface JournalEntryDto {
   updatedAt: string;
   /** Who can read it besides the writer. */
   sharedWith: { relationshipId: string; disciplerName: string; sharedAt: string } | null;
+  folderId: string | null;
+  tags: string[];
+  pinned: boolean;
+  favourite: boolean;
+  /** In Recently deleted since then. */
+  deletedAt: string | null;
+  priority: JournalPriority | null;
+  doing: boolean;
+  /** The goal or project it belongs to. */
+  parent: { id: string; kind: JournalKind; title: string | null } | null;
 }
 
 export interface JournalListDto {
@@ -188,9 +317,25 @@ export interface JournalListDto {
   /** Pass as ?before= to load older entries; null when there are no more. */
   nextBefore: string | null;
   /** Days in a row with an entry (counting today or yesterday), entries this month, and which of the last 7 days have one (oldest first). */
-  stats: { streak: number; thisMonth: number; lastSeven: boolean[] };
+  stats: {
+    streak: number;
+    thisMonth: number;
+    lastSeven: boolean[];
+    /** This calendar week, from its first day: which days have an entry. */
+    week: { goal: number; startsOn: 0 | 1 | 6; days: boolean[]; startOn: string };
+  };
   /** Disciplers the writer may share an entry with (active relationships where they are the disciple). */
   shareTargets: { relationshipId: string; disciplerName: string; churchName: string }[];
+}
+
+/** One entry on its own page, with the tasks and goals linked to it. */
+export interface JournalEntryDetailDto {
+  entry: JournalEntryDto;
+  /** Tasks and goals that belong to it, and action steps written from it. */
+  linked: JournalEntryDto[];
+  /** The entry this one was written from. */
+  source: { id: string; kind: JournalKind; title: string | null } | null;
+  versions: number;
 }
 
 /** An entry a disciple shared with their discipler. */

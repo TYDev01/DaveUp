@@ -1,24 +1,27 @@
 "use client";
-import { JOURNAL_WEEKLY_GOAL } from "@daveup/shared";
-import { Badge, GlassCard, Svg, paths } from "@/components/glass";
+import Link from "next/link";
+import type { JournalListDto } from "@daveup/shared";
+import { Badge, Svg, paths } from "@/components/glass";
 
 /**
- * "Your week": the last seven days, today last, with a flexible goal of a few
- * days a week (missing a day is not a failure). Navy with a tick where you wrote.
+ * "Your week": this calendar week from the day it starts, with a flexible goal
+ * the person chooses (missing a day is not a failure). Tap to change the goal.
  */
-export function WeekCard({ lastSeven, streak }: { lastSeven: boolean[]; streak: number }) {
-  const days = lastSeven.map((on, i) => {
-    const d = new Date(Date.now() - (6 - i) * 86_400_000);
-    return { on, letter: d.toLocaleDateString(undefined, { weekday: "narrow" }), name: d.toLocaleDateString(undefined, { weekday: "long" }), today: i === 6 };
+export function WeekCard({ week, streak }: { week: JournalListDto["stats"]["week"]; streak: number }) {
+  const start = new Date(`${week.startOn}T12:00:00`);
+  const todayIso = new Date().toLocaleDateString("en-CA");
+  const days = week.days.map((on, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    const iso = d.toLocaleDateString("en-CA");
+    return { on, letter: d.toLocaleDateString(undefined, { weekday: "narrow" }), name: d.toLocaleDateString(undefined, { weekday: "long" }), today: iso === todayIso, future: iso > todayIso };
   });
-  const written = lastSeven.filter(Boolean).length;
+  const written = week.days.filter(Boolean).length;
   return (
-    <GlassCard className="p-4">
+    <Link href="/journal/week-goal" aria-label={`Your week: ${written} ${written === 1 ? "day" : "days"} written. Weekly goal settings`} className="glass-card glass-hover block rounded-card p-4">
       <div className="mb-3.5 flex items-center justify-between gap-2">
         <h2 className="font-display text-[14px] font-semibold text-ink">Your week</h2>
-        <Badge tone="accent">
-          {Math.min(written, JOURNAL_WEEKLY_GOAL)} of {JOURNAL_WEEKLY_GOAL} days · flexible goal
-        </Badge>
+        <Badge tone="accent">{week.goal ? `${Math.min(written, week.goal)} of ${week.goal} days · flexible goal` : `${written} ${written === 1 ? "day" : "days"} this week`}</Badge>
       </div>
       <ol className="grid grid-cols-7 gap-1.5 text-center">
         {days.map((d, i) => (
@@ -27,8 +30,8 @@ export function WeekCard({ lastSeven, streak }: { lastSeven: boolean[]; streak: 
               {d.letter}
             </span>
             <span
-              className={`flex h-8 w-8 items-center justify-center rounded-full ${d.on ? "bg-brand text-on-brand" : "border border-[var(--glass-line)] bg-ink/[0.02]"}`}
-              aria-label={`${d.today ? "Today" : d.name}: ${d.on ? "wrote" : "no entry"}`}
+              className={`flex h-8 w-8 items-center justify-center rounded-full ${d.on ? "bg-brand text-on-brand" : d.today ? "border-2 border-brand/70" : d.future ? "border border-dashed border-[var(--glass-line)]" : "border border-[var(--glass-line)] bg-ink/[0.02]"}`}
+              aria-label={`${d.today ? "Today" : d.name}: ${d.on ? "wrote" : d.future ? "still to come" : "no entry"}`}
             >
               {d.on && (
                 <Svg size={16} stroke={3}>
@@ -40,6 +43,6 @@ export function WeekCard({ lastSeven, streak }: { lastSeven: boolean[]; streak: 
         ))}
       </ol>
       {streak > 1 && <p className="mt-3 text-[12px] text-ink-muted">{streak} days in a row. Keep going.</p>}
-    </GlassCard>
+    </Link>
   );
 }

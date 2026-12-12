@@ -103,6 +103,15 @@ export function SpacesHome({ selectedId }: { selectedId: string | null }) {
   useEffect(() => {
     if (searching) searchRef.current?.focus();
   }, [searching]);
+  // Links from Tools: /messages?view=favourites|drafts|archived, ?sheet=files|meetings.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const v = q.get("view");
+    const sh = q.get("sheet");
+    if (v === "favourites" || v === "drafts" || v === "archived") setView(v);
+    if (sh === "files" || sh === "meetings") setSheet(sh);
+    if (v || sh) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   const all = list.data ?? [];
   const drafts = useDrafts(all.map((c) => c.id));

@@ -1,6 +1,6 @@
 "use client";
-// Tools: do and manage (N design 30). My growth at the top, then things to do
-// and share, then leadership and administration for those who lead.
+// Tools: do and manage (V3 "tools"). My growth at the top, then care and
+// community, messages, growth, personal, resources, and leadership for those who lead.
 import Link from "next/link";
 import { AvatarPhoto } from "@/lib/avatars";
 import type { ReactNode } from "react";
@@ -10,6 +10,7 @@ import { useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 import { deltas } from "@/components/rel/Growth";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { ICONS } from "@/components/care/kit";
 
 const I = ({ d }: { d: string }) => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -33,6 +34,19 @@ const P = {
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
   lead: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6",
+  cake: ICONS.cake,
+  pulse: "M3 12h4l3-8 4 16 3-8h4",
+  calendar: ICONS.calendar,
+  draft: ICONS.draft,
+  bookmark: ICONS.bookmark,
+  file: ICONS.file,
+  archive: ICONS.archive,
+  route: ICONS.route,
+  book: ICONS.book,
+  alarm: ICONS.alarm,
+  spark: ICONS.spark,
+  cap: ICONS.cap,
+  bell: ICONS.bell,
 };
 
 function Item({ href, icon, title, sub, soon }: { href?: string; icon: string; title: string; sub: string; soon?: boolean }) {
@@ -139,17 +153,40 @@ export default function Tools() {
         </div>
       </div>
 
-      <Group title="DO AND SHARE">
-        <Item href="/assessments" icon={P.assess} title="Assessments" sub="Your checks, and the ones you owe" />
-        <Item href="/library" icon={P.box} title="Library" sub="Guides, videos and links from your organization" />
-        <Item icon={P.box} title="Resource Center" sub="Give first. Then receive." soon />
+      <Group title="CARE AND COMMUNITY">
+        <Item href="/celebrations" icon={P.cake} title="Celebrations" sub="Birthdays coming up" />
+        <Item icon={P.pulse} title="Check-ins" sub="Ask members how they are" soon />
+        <Item href="/messages?sheet=meetings" icon={P.calendar} title="Meetings" sub="Upcoming and past, with your discipler and disciples" />
+      </Group>
+
+      <Group title="MESSAGES">
+        <Item href="/messages?view=drafts" icon={P.draft} title="Drafts" sub="Finish your unsent messages" />
+        <Item href="/messages?view=favourites" icon={P.bookmark} title="Favourites" sub="Saved chats" />
+        <Item href="/messages?sheet=files" icon={P.file} title="Files" sub="Shared in your spaces" />
+        <Item href="/messages?view=archived" icon={P.archive} title="Archived" sub="Left, ended and archived spaces" />
+      </Group>
+
+      <Group title="GROWTH">
+        <Item href="/discipleship" icon={P.route} title="How discipleship works" sub="Pairing, plan, agreement, check-ins" />
+        <Item href="/assessments" icon={P.assess} title="Assessment" sub="Your checks, and the ones you owe" />
+        <Item href={mine ? `/relationships/${mine.id}#plan` : "/disciplers"} icon={P.check} title="My growth plan" sub={mine ? "Your focus and weekly check-in" : "Find a discipler to start one"} />
+        {isDiscipler && <Item href="/home?mode=lead" icon={P.lead} title="My disciples" sub="Plans to agree and who has finished" />}
+      </Group>
+
+      <Group title="PERSONAL">
+        <Item href="/journal" icon={P.book} title="Journal" sub="Entries, goals, tasks and events" />
+        <Item href="/reminders" icon={P.alarm} title="Reminders" sub="Alarms and quiet reminders" />
+        <Item href="/wrap" icon={P.spark} title="Year wrap-up" sub={`Your ${new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear()} in numbers`} />
+      </Group>
+
+      <Group title="RESOURCES">
+        <Item href="/library" icon={P.box} title="Resources" sub="Teachings, guides and materials from your organization" />
+        <Item href="/training" icon={P.cap} title="Academy" sub="Courses and lessons" />
         <Item icon={P.ai} title="AI assistant" sub="Prepare, reflect, plan" soon />
-        <Item icon={P.story} title="Stories" sub="Live from your circles, and your own" soon />
       </Group>
 
       {leads && (
         <Group title="LEADERSHIP AND ADMINISTRATION">
-          {isDiscipler && <Item href="/home?mode=lead" icon={P.lead} title="My disciples" sub="Who needs you today" />}
           {isAdmin && (
             <>
               <Item href="/admin" icon={P.chart} title="Organization overview" sub="Members, cells and who needs attention" />
@@ -161,13 +198,14 @@ export default function Tools() {
             </>
           )}
           <Item icon={P.tree} title="Multiplication" sub="Generations and reproducing disciples" soon />
-          <Item icon={P.heart} title="Organization health" sub="Five questions, one page" soon />
           {me.person.isSuperAdmin && <Item href="/staff" icon={P.shield} title="DaveUp staff" sub="Organizations, verification and staff access" />}
         </Group>
       )}
 
       <Group title="ACCOUNT">
-        <Item href="/account" icon={P.user} title="Account settings" sub="Profile, organizations, notifications, blocked people" />
+        <Item href="/activity" icon={P.bell} title="Activity" sub="Requests, plans and news that concern you" />
+        <Item href="/profile" icon={P.user} title="My profile" sub="Photo, name, title and birthday" />
+        <Item href="/account" icon={P.gear} title="Account settings" sub="Organizations, notifications, blocked people" />
       </Group>
     </Screen>
   );
