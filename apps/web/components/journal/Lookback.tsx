@@ -95,3 +95,27 @@ export function LookbackBanner({ data }: { data: JournalListDto }) {
     </>
   );
 }
+
+/** December and January: the year wrap-up is ready (V3 "wrap"). */
+export function WrapBanner() {
+  const now = new Date();
+  const m = now.getMonth();
+  if (m !== 11 && m !== 0) return null;
+  const year = m === 11 ? now.getFullYear() : now.getFullYear() - 1;
+  return (
+    <GlassAction variant="banner" href="/wrap" className="flex items-center justify-between rounded-card p-4">
+      <span className="flex items-center gap-3.5">
+        <IconTile tone="brand" size={40} radius="rounded-xl">
+          <Svg size={20}>{paths.sparkle}</Svg>
+        </IconTile>
+        <span>
+          <span className="block font-display text-[14px] font-semibold text-ink">Your {year} wrap-up is ready</span>
+          <span className="mt-0.5 block text-[12px] text-brand/75">Your year in numbers · Only me</span>
+        </span>
+      </span>
+      <Svg size={16} className="shrink-0 text-brand">
+        {paths.chevron}
+      </Svg>
+    </GlassAction>
+  );
+}

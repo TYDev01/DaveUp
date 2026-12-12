@@ -38,7 +38,7 @@ const brandText = { ...brandFill, DEFAULT: v("brand-text"), dark: v("brand-text"
 const brandEdge = { ...brandFill, DEFAULT: v("brand-edge") };
 
 export default {
-  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
+  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: { ...palette, brand: brandFill },

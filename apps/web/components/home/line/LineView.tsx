@@ -8,9 +8,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LINE_MAX_FAVORITES, MAX_ACTIVE_DISCIPLES, type AssessmentHubDto, type JournalListDto, type LineBranchDto, type LineDto, type MeDto, type RelationshipDto } from "@daveup/shared";
 import { api } from "@/lib/api";
-import { useRealtime } from "@/lib/realtime";
 import { Constellation } from "@/components/glass";
 import { OrgSheetButton } from "@/components/OrgSwitcher";
+import { useActivityUnread } from "@/lib/activity";
 import { QuickActions } from "@/components/home/QuickActions";
 import { ViewSwitch } from "@/components/home/ViewSwitch";
 import { Avatar, fromLine, useFavorites, type OrbitPerson } from "./model";
@@ -48,7 +48,7 @@ export function LineView({
   onChanged?: () => void;
 }) {
   const router = useRouter();
-  const { unread } = useRealtime();
+  const activity = useActivityUnread();
   const fav = useFavorites(me.membership?.churchId, line.line, line.favorites);
   const items = useUpNext(me, rels, hub, journal);
   const [selected, setSelected] = useState<string | null>(null);
@@ -219,12 +219,12 @@ export function LineView({
           <OrgSheetButton me={me} look="tile" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/messages" aria-label={unread > 0 ? `Messages, ${unread} unread` : "Messages"} className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink">
+          <Link href="/activity" aria-label={activity > 0 ? `Activity, ${activity} new` : "Activity"} className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" />
               <path d="M10 20a2 2 0 0 0 4 0" />
             </svg>
-            {unread > 0 && <span className="absolute -right-1 -top-1 min-w-[20px] rounded-full bg-glow px-1 text-center text-[11px] font-extrabold leading-5 text-[#07090F]">{unread > 99 ? "99+" : unread}</span>}
+            {activity > 0 && <span className="absolute -right-1 -top-1 min-w-[20px] rounded-full bg-glow px-1 text-center text-[11px] font-extrabold leading-5 text-[#07090F]">{activity > 99 ? "99+" : activity}</span>}
           </Link>
           <Link href="/account" aria-label="Your account" className="rounded-full border-2 border-white/40">
             <Avatar name={myName} seed={me.person.id} size={40} />

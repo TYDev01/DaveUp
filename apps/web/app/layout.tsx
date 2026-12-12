@@ -5,6 +5,7 @@ import { RealtimeProvider } from "@/lib/realtime";
 import { AvatarProvider } from "@/lib/avatars";
 import { CallProvider } from "@/components/call/CallProvider";
 import { VisitTracker } from "@/components/VisitTracker";
+import { ReminderRunner } from "@/lib/reminders";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -58,7 +59,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SessionProvider>
           <AvatarProvider>
             <RealtimeProvider>
-              <CallProvider>{children}</CallProvider>
+              <CallProvider>
+                <ReminderRunner>{children}</ReminderRunner>
+              </CallProvider>
             </RealtimeProvider>
           </AvatarProvider>
         </SessionProvider>

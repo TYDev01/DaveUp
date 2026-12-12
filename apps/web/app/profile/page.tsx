@@ -10,16 +10,37 @@ import { api, useAction } from "@/lib/api";
 import { formatPhone } from "@/lib/labels";
 import { nextStep, useSession } from "@/lib/session";
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** Days in each month (index 1 to 12); 29 February is allowed. */
+const DAYS = [31, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
 export default function Profile() {
   const router = useRouter();
   const { me, loading, reload } = useSession();
   const [fullName, setFullName] = useState("");
+  const [preferredName, setPreferredName] = useState("");
+  const [title, setTitle] = useState("");
+  const [month, setMonth] = useState(0);
+  const [day, setDay] = useState(0);
+  const [showBirthday, setShowBirthday] = useState(true);
   const { busy, error, run } = useAction();
 
   useEffect(() => {
     if (!loading && !me) router.replace("/signin");
-    if (me) setFullName(me.person.fullName ?? "");
+    if (me) {
+      setFullName(me.person.fullName ?? "");
+      setPreferredName(me.person.preferredName ?? "");
+      setTitle(me.person.title ?? "");
+      setMonth(me.person.birthday?.month ?? 0);
+      setDay(me.person.birthday?.day ?? 0);
+      setShowBirthday(me.person.birthdayVisible);
+    }
   }, [loading, me, router]);
+
+  // Arriving from Celebrations ("Add your birthday"): bring the field into view.
+  useEffect(() => {
+    if (me && window.location.hash === "#birthday") document.getElementById("birthday")?.scrollIntoView({ block: "center" });
+  }, [me]);
 
   if (!me) return <Loading />;
   // Onboarding uses the sign-in layout; editing later happens inside the app,
@@ -30,7 +51,10 @@ export default function Profile() {
 
   const save = () =>
     run(async () => {
-      const updated = await api<MeDto>("/me", { method: "PATCH", body: { fullName } });
+      const extra = editing
+        ? { preferredName: preferredName.trim() || null, title: title.trim() || null, birthday: month && day ? { month, day } : null, birthdayVisible: showBirthday }
+        : {};
+      const updated = await api<MeDto>("/me", { method: "PATCH", body: { fullName, ...extra } });
       await reload();
       router.replace(editing ? back : nextStep(updated));
     });
@@ -44,8 +68,49 @@ export default function Profile() {
         <Field label="Full name">
           <input className={inputClass} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
         </Field>
+        {editing && (
+          <>
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+              <Field label="Title" hint="Optional: Pastor, Dr, Sister">
+                <input className={inputClass} value={title} maxLength={30} onChange={(e) => setTitle(e.target.value)} />
+              </Field>
+              <Field label="Preferred name" hint="What friends call you">
+                <input className={inputClass} value={preferredName} maxLength={40} placeholder={(fullName.trim().split(/\s+/)[0] ?? "")} onChange={(e) => setPreferredName(e.target.value)} />
+              </Field>
+            </div>
+            <div id="birthday" className="scroll-mt-24">
+              <Field label="Birthday" hint="Day and month only. Used for birthday greetings; we never ask for the year.">
+                <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+                  <select aria-label="Birthday month" className={inputClass} value={month} onChange={(e) => (setMonth(Number(e.target.value)), setDay((d) => Math.min(d, DAYS[Number(e.target.value)] ?? 31)))}>
+                    <option value={0}>Month</option>
+                    {MONTHS.map((m, i) => (
+                      <option key={m} value={i + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <select aria-label="Birthday day" className={inputClass} value={day} onChange={(e) => setDay(Number(e.target.value))}>
+                    <option value={0}>Day</option>
+                    {Array.from({ length: DAYS[month] ?? 31 }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </Field>
+              <label className="-mt-2 mb-5 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] px-4 py-3">
+                <span>
+                  <span className="block text-[15px] font-semibold text-ink">Show my birthday</span>
+                  <span className="block text-[13px] text-ink-muted">In Celebrations, to people in your organizations</span>
+                </span>
+                <input type="checkbox" className="h-5 w-5 accent-[#5B8CFF]" checked={showBirthday} onChange={(e) => setShowBirthday(e.target.checked)} />
+              </label>
+            </div>
+          </>
+        )}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy || fullName.trim().length < 2}>
+        <Button type="submit" disabled={busy || fullName.trim().length < 2 || (!!month !== !!day)}>
           {busy ? "Saving…" : editing ? "Save" : "Continue"}
         </Button>
       </form>
