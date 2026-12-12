@@ -4,7 +4,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DirectoryPersonDto, MessageDto, UploadTicketDto } from "@daveup/shared";
 import { api, ApiError, useApi } from "@/lib/api";
-import { Button, Initials, Loading, inputClass } from "../ui";
+import { Button, Initials, Layer, Loading, inputClass } from "../ui";
 
 export const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
@@ -99,24 +99,26 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 md:items-center md:p-6" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-[92dvh] w-full flex-col rounded-t-card bg-card shadow-2xl md:rounded-card ${wide ? "md:max-w-2xl" : "md:max-w-lg"}`}
-      >
-        <div className="flex items-center justify-between border-b border-surface-line px-5 py-4">
-          <p className="text-[18px] font-extrabold text-ink">{title}</p>
-          <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full text-ink-muted hover:bg-surface">
-            ✕
-          </button>
+    <Layer>
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 md:items-center md:p-6" onClick={onClose}>
+        <div
+          role="dialog"
+          aria-modal
+          aria-label={title}
+          onClick={(e) => e.stopPropagation()}
+          className={`flex max-h-[92dvh] w-full flex-col rounded-t-card bg-card shadow-2xl md:rounded-card ${wide ? "md:max-w-2xl" : "md:max-w-lg"}`}
+        >
+          <div className="flex items-center justify-between border-b border-surface-line px-5 py-4">
+            <p className="text-[18px] font-extrabold text-ink">{title}</p>
+            <button onClick={onClose} aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-full text-ink-muted hover:bg-surface">
+              ✕
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          {footer && <div className="border-t border-surface-line px-5 py-4">{footer}</div>}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="border-t border-surface-line px-5 py-4">{footer}</div>}
       </div>
-    </div>
+    </Layer>
   );
 }
 

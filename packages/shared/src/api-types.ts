@@ -16,7 +16,25 @@ export interface PersonDto {
   notifyEmail: boolean;
   /** DaveUp staff: can open the staff console. */
   isSuperAdmin: boolean;
+  /** Changes whenever the profile picture changes; null when there is none. */
+  avatarVersion: string | null;
+  /** Day and month only (Celebrations). */
+  birthday: { month: number; day: number } | null;
+  /** False hides the birthday from Celebrations. */
+  birthdayVisible: boolean;
+  /** What friends call them, used in greetings ("Dear Tunde"). */
+  preferredName: string | null;
+  /** Pastor, Dr, Deaconess and so on. */
+  title: string | null;
 }
+
+/** Profile pictures: the app crops to a square and shrinks to AVATAR_SIZE before upload. */
+export const AVATAR_SIZE = 320;
+export const AVATAR_MAX_BYTES = 300_000;
+export const AVATAR_MIMES = ["image/webp", "image/jpeg", "image/png"] as const;
+
+/** GET /people/avatars: everyone in your organization who has a picture, by person id. */
+export type AvatarDirectoryDto = Record<string, string>;
 
 /** Which sign-in methods the API offers right now. */
 export interface AuthMethodsDto {
@@ -48,6 +66,8 @@ export interface MeDto {
   disciplerStatus: DisciplerStatus | null;
   /** Every organization the person belongs to or has asked to join, for the switcher. */
   memberships: OrganizationChoiceDto[];
+  /** "Personal use" chosen while belonging to organizations: no organization is open. */
+  personal: boolean;
 }
 
 export interface OrganizationChoiceDto {
@@ -57,6 +77,11 @@ export interface OrganizationChoiceDto {
   status: MembershipStatus;
   isAdmin: boolean;
   suspended: boolean;
+  /** Checked by DaveUp (the blue tick). */
+  verified: boolean;
+  /** An approved discipler there ("leader"). */
+  isDiscipler: boolean;
+  plan: import("./chat").ChurchPlan;
 }
 
 /** An organization in the public search. */

@@ -153,7 +153,7 @@ function Decision({ onApprove, onDecline, disabled }: { onApprove: () => void; o
       <button disabled={disabled} onClick={onApprove} className={`${base} bg-brand text-on-brand hover:bg-brand-dark`}>
         Approve
       </button>
-      <button disabled={disabled} onClick={onDecline} className={`${base} border border-surface-line bg-card text-ink hover:bg-surface`}>
+      <button disabled={disabled} onClick={onDecline} className={`${base} glass-card text-ink hover:bg-surface`}>
         Decline
       </button>
     </div>

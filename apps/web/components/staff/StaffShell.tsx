@@ -21,6 +21,7 @@ const NAV = [
   { href: "/staff", label: "Overview", icon: icons.overview },
   { href: "/staff/churches", label: "Organizations", icon: icons.churches },
   { href: "/staff/people", label: "People & staff", icon: icons.people },
+  { href: "/staff/support", label: "Support inbox", icon: <path d="M4 13v-1a8 8 0 0 1 16 0v1M3 13h4v6H4.5A1.5 1.5 0 0 1 3 17.5zM21 13h-4v6h2.5a1.5 1.5 0 0 0 1.5-1.5zM19 19c0 1.5-2 2-5 2" /> },
   { href: "/staff/activity", label: "Activity", icon: icons.activity },
   { href: "/staff/visits", label: "Site visits", icon: <path d="M3 3v18h18M7 15l4-4 3 3 6-6" /> },
   { href: "/staff/marketing", label: "Marketing channels", icon: <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14" /> },

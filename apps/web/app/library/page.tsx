@@ -202,7 +202,7 @@ export default function Resources() {
             <button
               key={c ?? "all"}
               onClick={() => setCat(c)}
-              className={`shrink-0 rounded-full px-4 py-2 text-[14px] font-semibold ${cat === c ? "bg-brand text-on-brand" : "border border-surface-line bg-card text-ink hover:border-brand-line"}`}
+              className={`shrink-0 rounded-full px-4 py-2 text-[14px] font-semibold ${cat === c ? "bg-brand text-on-brand" : "glass-card text-ink hover:border-brand-line"}`}
             >
               {c ?? "All"}
             </button>

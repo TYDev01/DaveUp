@@ -2,6 +2,7 @@
 // Tools: do and manage (N design 30). My growth at the top, then things to do
 // and share, then leadership and administration for those who lead.
 import Link from "next/link";
+import { AvatarPhoto } from "@/lib/avatars";
 import type { ReactNode } from "react";
 import type { RelationshipDto, RelationshipProgressDto } from "@daveup/shared";
 import { Loading, Screen } from "@/components/ui";
@@ -100,14 +101,15 @@ export default function Tools() {
         </div>
         <div className="flex gap-2">
           <ThemeToggle />
-          <Link href="/account" aria-label="Account" className="flex h-14 w-14 items-center justify-center rounded-full border-[3px] border-ink bg-brand-soft text-[18px] font-extrabold text-ink">
+          <Link href="/account" aria-label="Account" className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-[3px] border-ink bg-brand-soft text-[18px] font-extrabold text-ink">
             {initials}
+            <AvatarPhoto personId={me?.person.id} />
           </Link>
         </div>
       </div>
 
       {/* My growth */}
-      <div className="rounded-[8px] bg-brand-soft p-6">
+      <div className="rounded-2xl bg-brand-soft p-6">
         <div className="flex items-start justify-between gap-3">
           <p className="text-[13px] font-extrabold tracking-[0.14em] text-ink-muted">MY GROWTH</p>
           {mine && (

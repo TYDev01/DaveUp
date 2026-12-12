@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Inter } from "next/font/google";
+import { Bricolage_Grotesque, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { SessionProvider } from "@/lib/session";
 import { RealtimeProvider } from "@/lib/realtime";
+import { AvatarProvider } from "@/lib/avatars";
 import { CallProvider } from "@/components/call/CallProvider";
 import { VisitTracker } from "@/components/VisitTracker";
 import "./globals.css";
@@ -9,6 +10,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 /** Display face for the website's headings (DaveUp.html). */
 const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", display: "swap", weight: ["600", "700", "800"] });
+/** Display face for the app's headings (V3 redesign): Tailwind's `font-display`. */
+const appDisplay = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-app-display", display: "swap", weight: ["500", "600", "700", "800"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://daveup.app"),
@@ -27,12 +30,12 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", images: ["/brand/og.png"] },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1E3A8A" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#07090F" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // suppressHydrationWarning: the motion script below adds a class to <html> before React loads.
-    <html lang="en" className={`${inter.variable} ${display.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${display.variable} ${appDisplay.variable}`} suppressHydrationWarning>
       <head>
         {/* Turn on homepage motion only when JavaScript runs and reduced motion is not requested.
             If the reveal watcher has not started within 3 seconds, switch it off so nothing stays hidden. */}
@@ -53,9 +56,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="font-sans antialiased">
         <VisitTracker />
         <SessionProvider>
-          <RealtimeProvider>
-            <CallProvider>{children}</CallProvider>
-          </RealtimeProvider>
+          <AvatarProvider>
+            <RealtimeProvider>
+              <CallProvider>{children}</CallProvider>
+            </RealtimeProvider>
+          </AvatarProvider>
         </SessionProvider>
       </body>
     </html>

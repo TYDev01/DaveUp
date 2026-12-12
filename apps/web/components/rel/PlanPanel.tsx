@@ -174,7 +174,7 @@ function ActivePlan({ s, plan, rel, onChange, onEdit, canEdit }: { s: PlanStateD
                       title={allowed ? `${on ? "Untick" : "Tick"} ${label}` : label}
                       onClick={() => toggle(p.id, day, !on)}
                       className={`flex h-10 w-10 flex-col items-center justify-center rounded-xl text-[11px] font-bold transition-colors md:h-9 md:w-9 ${
-                        on ? "bg-brand text-on-brand" : allowed ? "border border-surface-line bg-card text-ink hover:border-brand" : "bg-surface text-ink-faint"
+                        on ? "bg-brand text-on-brand" : allowed ? "glass-card text-ink hover:border-brand" : "bg-surface text-ink-faint"
                       } ${day === today ? "ring-2 ring-brand/30" : ""}`}
                     >
                       {label.slice(0, 2)}

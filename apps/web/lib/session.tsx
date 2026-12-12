@@ -22,12 +22,34 @@ export function useSession() {
   return useContext(SessionContext);
 }
 
+// ---- "Just me" (V3 onboarding): a personal journal with no organization. ----
+// Kept on this device. The journal belongs to the person, so it works without
+// an organization; joining or setting one up later keeps every entry.
+const SOLO_KEY = "daveup.solo";
+
+/** True when this person chose "Just me" on this device. */
+export function isSolo(): boolean {
+  try {
+    return typeof window !== "undefined" && localStorage.getItem(SOLO_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setSolo(on: boolean) {
+  try {
+    if (on) localStorage.setItem(SOLO_KEY, "1");
+    else localStorage.removeItem(SOLO_KEY);
+  } catch {}
+}
+
 /** Where a person belongs, given how far through onboarding they are. Admins land in the Church console. */
 export function nextStep(me: MeDto | null): string {
   if (!me) return "/signin";
   if (!me.person.fullName) return "/profile";
   // DaveUp staff who do not belong to a church go straight to the staff console.
-  if (!me.membership) return me.person.isSuperAdmin ? "/staff" : "/start";
+  // "Personal use": the journal, with the organization sheet a tap away.
+  if (!me.membership) return me.personal ? "/journal" : me.person.isSuperAdmin ? "/staff" : "/start";
   if (me.membership.status === "pending" || me.membership.churchStatus === "suspended") return "/pending";
   return me.membership.isAdmin ? "/admin" : "/home";
 }
@@ -62,12 +84,18 @@ export function useStaffGuard() {
  *    open the member app too, from the console.
  *  - "admin": approved member who is a church administrator
  *  - "library": an approved member, or DaveUp staff (Training and Resources)
+ *  - "person": anyone signed in with a name (the journal, which needs no organization)
  */
-export function useGuard(need: "member" | "admin" | "library" = "member") {
+export function useGuard(need: "member" | "admin" | "library" | "person" = "member") {
   const { me, loading } = useSession();
   const router = useRouter();
   const path = usePathname();
-  const ok = need === "library" ? isApprovedMember(me) || !!me?.person.isSuperAdmin : isApprovedMember(me) && (need === "member" || !!me!.membership!.isAdmin);
+  const ok =
+    need === "person"
+      ? !!me?.person.fullName
+      : need === "library"
+        ? isApprovedMember(me) || !!me?.person.isSuperAdmin
+        : isApprovedMember(me) && (need === "member" || !!me!.membership!.isAdmin);
   useEffect(() => {
     if (loading) return;
     if (!ok) router.replace(isApprovedMember(me) ? "/home" : nextStep(me));

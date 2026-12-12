@@ -2,50 +2,80 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---- Colours ----
-   The app is dark navy with cyan actions (the N designs). The public website
-   (.theme-site) keeps light sections, and people can choose light mode for the
-   app (html.theme-light, set from Account or Tools; see lib/theme.ts). Values
-   are "R G B" so Tailwind can add opacity (bg-brand/15). */
+/* ---- Colours: "Midnight Obsidian & Glass" (V3 redesign) ----
+   Dark by default: an obsidian-slate base (#07090F), ambient radial light and
+   1px hairline translucent glass cards. One primary, brand navy (#123585), with
+   white text on it. Blue (#5B8CFF) for eyebrows and step indicators, cyan
+   (#01FDFF) for Win and the Key takeaway, orange only for "Due today".
+   People can choose light mode (html.theme-light; see lib/theme.ts). The public
+   website (.theme-site) keeps its light sections. Values are "R G B" so
+   Tailwind can add opacity (bg-brand/15). */
 :root {
-  --c-page: 5 22 65;
-  --c-ink: 244 247 255;
-  --c-ink-muted: 180 194 232;
-  --c-ink-faint: 128 146 196;
-  --c-surface: 8 33 94;
-  --c-card: 10 36 102;
-  --c-line: 29 61 143;
-  --c-brand: 1 253 255;
-  --c-brand-dark: 0 214 222;
-  --c-brand-deep: 3 18 58;
-  --c-brand-soft: 16 52 128;
-  --c-brand-line: 46 86 176;
-  --c-on-brand: 4 26 77;
+  --c-page: 7 9 15;
+  --c-ink: 248 250 252;
+  --c-ink-muted: 148 163 184;
+  --c-ink-faint: 100 116 139;
+  --c-surface: 12 15 24;
+  --c-card: 17 21 32;
+  --c-line: 33 39 54;
+  --c-brand: 18 53 133;
+  --c-brand-dark: 24 66 160;
+  --c-brand-deep: 4 6 10;
+  --c-brand-soft: 24 30 46;
+  --c-brand-line: 52 62 88;
+  /* Navy is a fill only; on dark, "brand" text and edges are soft blue-white. */
+  --c-brand-text: 196 214 255;
+  --c-brand-edge: 255 255 255;
+  --c-on-brand: 255 255 255;
+  --c-accent: 91 140 255;
+  --c-accent-soft: 22 32 62;
+  --c-glow: 1 253 255;
+  --c-due: 251 191 36;
   --c-ok: 52 211 153;
-  --c-ok-soft: 12 58 56;
+  --c-ok-soft: 12 44 40;
   --c-danger: 248 113 113;
   --c-danger-dark: 254 202 202;
-  --c-danger-soft: 72 20 40;
+  --c-danger-soft: 64 18 30;
   --c-danger-line: 127 29 29;
   --c-warn: 251 191 36;
-  --c-warn-soft: 66 48 12;
+  --c-warn-soft: 58 44 14;
+  /* Glass surfaces (see the glass-* classes below). */
+  --glass-top: rgb(255 255 255 / 0.052);
+  --glass-bottom: rgb(255 255 255 / 0.028);
+  --glass-line: rgb(255 255 255 / 0.08);
+  --glass-line-hover: rgb(255 255 255 / 0.15);
+  --glass-shadow: 0 8px 20px -6px rgb(0 0 0 / 0.4), inset 0 1px 0 0 rgb(255 255 255 / 0.08);
+  --glass-fill: rgb(255 255 255 / 0.055);
+  --glass-fill-hover: rgb(255 255 255 / 0.1);
+  --sheet-bg: #0b0f19;
+  --nav-bg: rgb(7 9 15 / 0.85);
+  --ambient:
+    radial-gradient(120% 55% at 50% 0%, rgb(255 255 255 / 0.07) 0%, rgb(129 140 248 / 0.03) 48%, transparent 100%),
+    radial-gradient(circle at 12% 8%, rgb(18 53 133 / 0.32) 0%, transparent 42%),
+    radial-gradient(circle at 88% 18%, rgb(129 140 248 / 0.07) 0%, transparent 44%);
   color-scheme: dark;
 }
 .theme-site,
 html.theme-light {
-  --c-page: 247 248 250;
-  --c-ink: 30 41 59;
-  --c-ink-muted: 100 116 139;
-  --c-ink-faint: 148 163 184;
-  --c-surface: 247 248 250;
+  --c-page: 244 247 252;
+  --c-ink: 11 27 63;
+  --c-ink-muted: 90 106 140;
+  --c-ink-faint: 123 136 166;
+  --c-surface: 236 241 248;
   --c-card: 255 255 255;
-  --c-line: 229 231 235;
-  --c-brand: 30 58 138;
-  --c-brand-dark: 23 44 105;
-  --c-brand-deep: 15 31 77;
-  --c-brand-soft: 238 242 250;
-  --c-brand-line: 201 212 238;
+  --c-line: 222 228 240;
+  --c-brand: 18 53 133;
+  --c-brand-dark: 13 40 104;
+  --c-brand-deep: 11 27 63;
+  --c-brand-soft: 232 238 248;
+  --c-brand-line: 196 208 232;
+  --c-brand-text: 18 53 133;
+  --c-brand-edge: 18 53 133;
   --c-on-brand: 255 255 255;
+  --c-accent: 18 53 133;
+  --c-accent-soft: 232 238 248;
+  --c-glow: 11 127 158;
+  --c-due: 217 138 6;
   --c-ok: 21 128 61;
   --c-ok-soft: 236 253 243;
   --c-danger: 180 35 24;
@@ -54,6 +84,16 @@ html.theme-light {
   --c-danger-line: 254 205 202;
   --c-warn: 146 64 14;
   --c-warn-soft: 254 243 199;
+  --glass-top: #ffffff;
+  --glass-bottom: #fbfcfe;
+  --glass-line: rgb(10 36 104 / 0.09);
+  --glass-line-hover: rgb(18 53 133 / 0.25);
+  --glass-shadow: 0 6px 18px -8px rgb(10 36 104 / 0.2), inset 0 1px 0 #ffffff;
+  --glass-fill: #ffffff;
+  --glass-fill-hover: #f1f5fb;
+  --sheet-bg: #ffffff;
+  --nav-bg: rgb(255 255 255 / 0.92);
+  --ambient: radial-gradient(120% 45% at 50% 0%, rgb(18 53 133 / 0.1) 0%, rgb(18 53 133 / 0) 100%);
   color-scheme: light;
 }
 
@@ -62,6 +102,110 @@ body {
   background: rgb(var(--c-page));
   color: rgb(var(--c-ink));
   -webkit-tap-highlight-color: transparent;
+}
+
+/* The signed-in app sits on ambient light (not the public website). */
+.app-ambient {
+  background: var(--ambient), rgb(var(--c-page));
+  background-attachment: fixed;
+}
+
+/* ---- Glass surfaces (V3) ---- */
+@layer components {
+  /* Luminous glass card: hairline edge, faint top light. */
+  .glass-card {
+    background: linear-gradient(180deg, var(--glass-top) 0%, var(--glass-bottom) 100%);
+    border: 1px solid var(--glass-line);
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+  .glass-hover {
+    transition: background 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .glass-hover:hover {
+    border-color: var(--glass-line-hover);
+    transform: translateY(-1px);
+  }
+  .glass-hover:active {
+    transform: scale(0.985);
+  }
+  /* Round icon button (back, search, close). */
+  .glass-pill {
+    background: var(--glass-fill);
+    border: 1px solid var(--glass-line);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  }
+  .glass-pill:hover {
+    background: var(--glass-fill-hover);
+    border-color: var(--glass-line-hover);
+  }
+  .glass-pill:active {
+    transform: scale(0.94);
+  }
+  /* Field: label on top, borderless input inside. */
+  .glass-input {
+    background: rgb(255 255 255 / 0.035);
+    border: 1px solid var(--glass-line);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  }
+  .glass-input:focus-within {
+    background: rgb(255 255 255 / 0.045);
+    border-color: rgb(255 255 255 / 0.42);
+    box-shadow: 0 0 0 3px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+  html.theme-light .glass-input {
+    background: #ffffff;
+    box-shadow: none;
+  }
+  html.theme-light .glass-input:focus-within {
+    border-color: rgb(18 53 133 / 0.6);
+    box-shadow: 0 0 0 3px rgb(18 53 133 / 0.12);
+  }
+  /* Gradient-edged banner (the monthly look-back). */
+  .glass-banner {
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.11) 0%, rgb(129 140 248 / 0.09) 50%, rgb(255 255 255 / 0.03) 100%);
+    border: 1px solid rgb(255 255 255 / 0.26);
+    box-shadow: 0 10px 26px -8px rgb(255 255 255 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  }
+  html.theme-light .glass-banner {
+    background: linear-gradient(135deg, rgb(18 53 133 / 0.1) 0%, rgb(255 255 255 / 0.85) 70%);
+    border-color: rgb(18 53 133 / 0.22);
+    box-shadow: 0 8px 20px -10px rgb(18 53 133 / 0.35);
+  }
+  /* Key takeaway: the one cyan card. */
+  .glass-glow {
+    background: linear-gradient(135deg, rgb(var(--c-glow) / 0.08) 0%, rgb(255 255 255 / 0.02) 100%);
+    border: 1px solid rgb(var(--c-glow) / 0.25);
+  }
+  /* Active tab in the bottom bar and segmented controls. */
+  .nav-active {
+    background: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+  }
+  html.theme-light .nav-active {
+    background: rgb(18 53 133 / 0.12);
+    color: #123585;
+  }
+  /* Bottom sheets and the frosted bottom bar. */
+  .sheet-surface {
+    background: var(--sheet-bg);
+    border-top: 1px solid var(--glass-line);
+  }
+  .frost-nav {
+    background: var(--nav-bg);
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+    border-top: 1px solid var(--glass-line);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Smallest text in the app is 12px (PRD 38.12). */
@@ -157,7 +301,82 @@ body {
 }
 
 /* Sheets slide up. */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes sheet-up {
   from { transform: translateY(40px); opacity: 0; }
   to { transform: none; opacity: 1; }
+}
+
+/* ---------- Pitch (V3 Home game): always a night scene, so fixed light-on-dark ---------- */
+.pitch-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font: 700 12px/1.45 var(--font-app-display), system-ui, sans-serif;
+  color: #fff;
+  background: rgba(7, 9, 15, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.2s, color 0.2s, border-color 0.2s;
+  will-change: transform;
+}
+.pitch-label.is-you { background: #fff; color: #07090f; border-color: #fff; }
+.pitch-label.is-target { color: rgb(var(--c-glow)); border-color: rgb(var(--c-glow)); box-shadow: 0 0 14px rgb(var(--c-glow) / 0.5); }
+.pitch-glass {
+  background: rgba(10, 16, 34, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff;
+}
+.pitch-shadow { text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65); }
+@keyframes pitch-pop {
+  0% { opacity: 0; transform: translate(-50%, 0) scale(0.8); }
+  15% { opacity: 1; transform: translate(-50%, -12px) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -78px) scale(1); }
+}
+.pitch-pop {
+  position: absolute;
+  white-space: nowrap;
+  font: 800 18px/1 var(--font-app-display), system-ui, sans-serif;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  animation: pitch-pop 1s ease-out forwards;
+  pointer-events: none;
+}
+.pitch-pop.is-perfect { color: rgb(var(--c-glow)); }
+.pitch-pop.is-big { font-size: 22px; color: #ffd24d; }
+.pitch-pop.is-miss { color: #ff8a8a; }
+@keyframes pitch-flash { from { opacity: 0.55; } to { opacity: 0; } }
+.pitch-flash { animation: pitch-flash 0.45s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .pitch-pop { animation-duration: 1.4s; }
+  .pitch-flash { animation: none; opacity: 0; }
+}
+
+/* Music: the dancing equaliser bars (V3). */
+/* Person card score bars: one light sweep once the bar has filled. */
+.bar-sheen {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: bar-sheen 900ms ease-out 1 both;
+}
+@keyframes bar-sheen {
+  from { left: -50%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-sheen { display: none; }
+}
+
+@keyframes music-eq {
+  0%, 100% { height: 30%; }
+  50% { height: 100%; }
 }

@@ -25,11 +25,22 @@ import { consumeCode, issueCode } from "../lib/codes";
 import { churchAdminIds, notify } from "../lib/notify";
 import { sendEmailCode } from "./auth";
 import { departmentNames } from "./setup";
+import { avatarVersionOf } from "./avatars";
 
-async function loadMe(personId: string, activeChurchId: string | null): Promise<MeDto> {
+async function loadMe(personId: string, activeChurchId: string | null, personal = false): Promise<MeDto> {
   const person = await ownerDb.selectFrom("person").select(["id", "full_name", "phone", "email", "email_verified_at", "notify_email", "is_super_admin"]).where("id", "=", personId).executeTakeFirstOrThrow();
   const all = await memberships(personId);
-  const m = await currentMembership(personId, activeChurchId);
+  const m = await currentMembership(personId, activeChurchId, personal);
+  // For the organization switcher: each organization's plan, and where this person is an approved discipler.
+  const churchIds = all.map((x) => x.churchId);
+  const plans = new Map(
+    churchIds.length ? (await ownerDb.selectFrom("church").select(["id", "plan"]).where("id", "in", churchIds).execute()).map((c) => [c.id, c.plan] as const) : [],
+  );
+  const disciplerIn = new Set(
+    churchIds.length
+      ? (await ownerDb.selectFrom("discipler_status").select("church_id").where("person_id", "=", personId).where("status", "=", "approved").where("church_id", "in", churchIds).execute()).map((d) => d.church_id)
+      : [],
+  );
   let membership: MeDto["membership"] = null;
   let disciplerStatus: MeDto["disciplerStatus"] = null;
   if (m) {
@@ -59,16 +70,28 @@ async function loadMe(personId: string, activeChurchId: string | null): Promise<
       emailVerified: !!person.email_verified_at,
       notifyEmail: person.notify_email,
       isSuperAdmin: person.is_super_admin || isConfigSuperAdmin(person.email, person.email_verified_at),
+      avatarVersion: await avatarVersionOf(personId),
     },
     membership,
     disciplerStatus,
-    memberships: all.map((x) => ({ churchId: x.churchId, churchName: x.churchName, churchCity: x.churchCity, status: x.status, isAdmin: x.isAdmin, suspended: x.churchStatus === "suspended" })),
+    personal: personal && all.length > 0,
+    memberships: all.map((x) => ({
+      churchId: x.churchId,
+      churchName: x.churchName,
+      churchCity: x.churchCity,
+      status: x.status,
+      isAdmin: x.isAdmin,
+      suspended: x.churchStatus === "suspended",
+      verified: x.churchStatus === "verified",
+      isDiscipler: disciplerIn.has(x.churchId),
+      plan: plans.get(x.churchId) ?? "basic",
+    })),
   };
 }
 
 /** Make this session look at one organization. */
 async function useOrganization(sessionId: string, churchId: string): Promise<void> {
-  await ownerDb.updateTable("session").set({ active_church_id: churchId }).where("id", "=", sessionId).execute();
+  await ownerDb.updateTable("session").set({ active_church_id: churchId, personal: false }).where("id", "=", sessionId).execute();
 }
 
 async function requireProfileName(personId: string): Promise<void> {
@@ -103,8 +126,15 @@ async function requestToJoin(personId: string, churchId: string, body: { partici
 
 export async function churchRoutes(app: FastifyInstance) {
   app.get("/me", async (req) => {
-    const { personId, activeChurchId } = requireAuth(req);
-    return loadMe(personId, activeChurchId);
+    const { personId, activeChurchId, personal } = requireAuth(req);
+    return loadMe(personId, activeChurchId, personal);
+  });
+
+  /** "Personal use": look at no organization (the journal and other personal pages). */
+  app.post("/me/personal", async (req) => {
+    const { personId, sessionId } = requireAuth(req);
+    await ownerDb.updateTable("session").set({ personal: true }).where("id", "=", sessionId).execute();
+    return loadMe(personId, null, true);
   });
 
   /** Switch the organization this session is looking at. */
@@ -177,7 +207,7 @@ export async function churchRoutes(app: FastifyInstance) {
       })
       .where("id", "=", personId)
       .execute();
-    return loadMe(personId, requireAuth(req).activeChurchId);
+    return loadMe(personId, requireAuth(req).activeChurchId, requireAuth(req).personal);
   });
 
   /**
@@ -206,7 +236,7 @@ export async function churchRoutes(app: FastifyInstance) {
       }
       await tx.updateTable("person").set({ email, email_verified_at: new Date(), updated_at: new Date() }).where("id", "=", personId).execute();
     });
-    return loadMe(personId, requireAuth(req).activeChurchId);
+    return loadMe(personId, requireAuth(req).activeChurchId, requireAuth(req).personal);
   });
 
   app.patch("/me/participation", async (req) => {

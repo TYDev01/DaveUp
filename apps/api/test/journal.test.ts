@@ -125,3 +125,75 @@ describe("journal", () => {
     expect(r.stats.thisMonth).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("journal types, sermon notes and due items (V3)", () => {
+  // Today and other days as YYYY-MM-DD in the app's time zone (Africa/Lagos by default).
+  const ymd = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toLocaleDateString("en-CA", { timeZone: process.env.APP_TIMEZONE || "Africa/Lagos" });
+  let eve: P;
+
+  beforeAll(async () => {
+    eve = await person("Eve Okon");
+  });
+
+  it("saves sermon notes with details and creates the action step with them", async () => {
+    const s = await req(eve, "POST", "/journal", {
+      kind: "sermon",
+      title: "The prayer of Jabez",
+      body: "Ask boldly.",
+      aboutFaith: true,
+      details: { speaker: "Pastor Dan", preachedOn: ymd(0), series: "Enlarge", scripture: "1 Chronicles 4:10", bibleVersion: "KJV", takeaway: "Ask God to enlarge my territory", materials: [{ label: "Slides", url: "https://example.com/slides" }] },
+      action: { text: "Pray the prayer of Jabez daily", due: { on: ymd(0) } },
+    });
+    expect(s.status).toBe(201);
+    expect(s.body).toMatchObject({ kind: "sermon", details: { speaker: "Pastor Dan", takeaway: "Ask God to enlarge my territory" }, due: null });
+    const list = (await req(eve, "GET", "/journal")).body;
+    const action = list.dueToday.find((e: any) => e.sourceEntryId === s.body.id);
+    expect(action).toMatchObject({ kind: "task", title: "Pray the prayer of Jabez daily", aboutFaith: true, doneAt: null, due: { allDay: true } });
+    expect(list.plans.map((e: any) => e.id)).toContain(action.id);
+    expect(list.kindCounts).toMatchObject({ sermon: 1, task: 1 });
+  });
+
+  it("refuses unknown detail fields and bad links", async () => {
+    expect((await req(eve, "POST", "/journal", { kind: "sermon", body: "x", details: { pastor: "x" } })).status).toBe(400);
+    expect((await req(eve, "POST", "/journal", { kind: "sermon", body: "x", details: { materials: [{ url: "not a link" }] } })).status).toBe(400);
+    expect((await req(eve, "PUT", `/journal/${(await req(eve, "POST", "/journal", { body: "y" })).body.id}`, { body: "y", action: { text: "z", due: { on: ymd(0) } } })).status).toBe(400);
+  });
+
+  it("lists items due today or overdue, not later ones, and ticks them off", async () => {
+    const today = await req(eve, "POST", "/journal", { kind: "task", title: "Share launch post", body: "Share launch post", due: { on: ymd(0), at: "18:00" } });
+    const late = await req(eve, "POST", "/journal", { kind: "task", title: "Overdue", body: "Overdue", due: { on: ymd(-2) } });
+    const later = await req(eve, "POST", "/journal", { kind: "goal", title: "Read Romans", body: "Read Romans", due: { on: ymd(3) } });
+    expect(today.body.due).toMatchObject({ allDay: false });
+    let list = (await req(eve, "GET", "/journal")).body;
+    const due = list.dueToday.map((e: any) => e.id);
+    expect(due).toContain(today.body.id);
+    expect(due).toContain(late.body.id);
+    expect(due).not.toContain(later.body.id);
+    expect(due.indexOf(late.body.id)).toBeLessThan(due.indexOf(today.body.id));
+    expect(list.plans.map((e: any) => e.id)).toContain(later.body.id);
+
+    const done = await req(eve, "PUT", `/journal/${today.body.id}/done`, { done: true });
+    expect(done.body.doneAt).not.toBeNull();
+    list = (await req(eve, "GET", "/journal")).body;
+    expect(list.dueToday.map((e: any) => e.id)).not.toContain(today.body.id);
+    expect(list.plans.map((e: any) => e.id)).not.toContain(today.body.id);
+    expect((await req(eve, "PUT", `/journal/${today.body.id}/done`, { done: false })).body.doneAt).toBeNull();
+    // Someone else's item cannot be ticked.
+    expect((await req(ada, "PUT", `/journal/${today.body.id}/done`, { done: true })).status).toBe(404);
+  });
+
+  it("keeps details and due date on an edit that leaves them out, and clears the due date with null", async () => {
+    const t = await req(eve, "POST", "/journal", { kind: "task", body: "Call mum", details: { takeaway: "family" }, due: { on: ymd(1) } });
+    const kept = await req(eve, "PUT", `/journal/${t.body.id}`, { kind: "task", body: "Call mum tonight" });
+    expect(kept.body).toMatchObject({ body: "Call mum tonight", details: { takeaway: "family" } });
+    expect(kept.body.due).not.toBeNull();
+    expect((await req(eve, "PUT", `/journal/${t.body.id}`, { kind: "task", body: "Call mum tonight", due: null })).body.due).toBeNull();
+  });
+
+  it("filters the list by kind (Folders)", async () => {
+    const r = (await req(eve, "GET", "/journal?kind=sermon")).body;
+    expect(r.entries.length).toBeGreaterThan(0);
+    expect(r.entries.every((e: any) => e.kind === "sermon")).toBe(true);
+    expect((await req(eve, "GET", "/journal?kind=nonsense")).status).toBe(400);
+  });
+});

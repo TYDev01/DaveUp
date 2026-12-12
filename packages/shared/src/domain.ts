@@ -68,8 +68,17 @@ export const ProfileUpdateSchema = z
     notifyEmail: z.boolean().optional(),
     /** The sign-up checkbox: agrees to the Terms and Conditions and Privacy Policy. */
     acceptTerms: z.literal(true).optional(),
+    /** Day and month only, or null to clear. */
+    birthday: z
+      .object({ month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) })
+      .refine((b) => b.day <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][b.month - 1]!, "That date does not exist")
+      .nullable()
+      .optional(),
+    birthdayVisible: z.boolean().optional(),
+    preferredName: z.string().trim().max(40).nullable().optional(),
+    title: z.string().trim().max(30).nullable().optional(),
   })
-  .refine((v) => v.fullName !== undefined || v.notifyEmail !== undefined || v.acceptTerms !== undefined, "Nothing to change");
+  .refine((v) => Object.values(v).some((x) => x !== undefined), "Nothing to change");
 
 export const RegisterChurchSchema = z.object({
   name: z.string().trim().min(3).max(120),

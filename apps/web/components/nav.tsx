@@ -18,15 +18,22 @@ const icons = {
   assess: <path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6M9 16h3" />,
   church: <path d="M3 21h18M5 21V10l7-5 7 5v11M10 21v-5h4v5" />,
   me: <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" />,
-  chat: <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 20.5l1.5-4.6A8.4 8.4 0 0 1 3 11.5 8.6 8.6 0 0 1 12 3a8.6 8.6 0 0 1 9 8.5z" />,
+  chat: <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />,
   staff: <path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3zM9 12l2 2 4-4" />,
   journal: <path d="M5 4a2 2 0 0 1 2-2h11v18H7a2 2 0 0 0-2 2V4zM5 20a2 2 0 0 1 2-2h11M9 7h5M9 11h5" />,
   training: <path d="M22 9 12 4 2 9l10 5 10-5zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5M22 9v6" />,
   resources: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zM8 13h8M8 16h5" />,
-  book: <path d="M2 5c3-1.5 6-1.5 10 1 4-2.5 7-2.5 10-1v14c-3-1.5-6-1.5-10 1-4-2.5-7-2.5-10-1zM12 6v14" />,
-  tools: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
-  pen: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />,
-  heart: <path d="M12 21s-7-4.4-9.2-9A5.2 5.2 0 0 1 12 6.7 5.2 5.2 0 0 1 21.2 12C19 16.6 12 21 12 21zM12 9v6M9 12h6" />,
+  book: <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />,
+  tools: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  pen: <path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />,
+  heart: <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78zM12 8.6v5.4M9.3 11.3h5.4" />,
 };
 
 export const navIcons = icons;
@@ -67,14 +74,32 @@ export function adminNav(me: MeDto | null): NavItem[] {
 }
 
 /** Mobile bottom bar: the five sections. Account and the console are in the top bar. */
-export function bottomNav(_me: MeDto | null): NavItem[] {
+export function bottomNav(me: MeDto | null): NavItem[] {
+  if (!hasOrganization(me)) return soloNav(me);
   return mainNav();
+}
+
+/** An approved member of an organization that is not suspended. */
+export function hasOrganization(me: MeDto | null): boolean {
+  return me?.membership?.status === "approved" && me.membership.churchStatus !== "suspended";
+}
+
+/**
+ * "Just me", or "Personal use" chosen by someone who belongs to organizations:
+ * the journal, and a way to an organization (theirs to switch to, or to join
+ * or set one up).
+ */
+export function soloNav(me: MeDto | null): NavItem[] {
+  const org: NavItem = me?.personal
+    ? { href: "/organizations", label: "Your organizations", short: "Organization", icon: icons.church, also: ["/join", "/register-church", "/pending"] }
+    : { href: "/start?choose=1", label: "Join or set up an organization", short: "Organization", icon: icons.church, also: ["/join", "/register-church", "/pending"] };
+  return [{ href: "/journal", label: "Journal", short: "Journal", icon: icons.pen }, org];
 }
 
 export const accountItem: NavItem = { href: "/account", label: "Account settings", short: "Account", icon: icons.me, also: ["/profile"] };
 
 export function isActive(path: string, item: NavItem): boolean {
-  return [item.href, ...(item.also ?? [])].some((p) => path === p || path.startsWith(p + "/"));
+  return [item.href.split("?")[0]!, ...(item.also ?? [])].some((p) => path === p || path.startsWith(p + "/"));
 }
 
 /** Page title for the desktop header, from the route. */
@@ -87,6 +112,7 @@ export function titleFor(path: string): string {
   if (path.startsWith("/discipler-request")) return "Discipler status";
   if (path.startsWith("/account")) return "Account settings";
   if (path.startsWith("/messages")) return "Spaces";
+  if (path.startsWith("/support")) return "Support";
   if (path.startsWith("/journal")) return "Journal";
   if (path.startsWith("/training")) return "Trainings";
   if (path.startsWith("/library")) return "Library";

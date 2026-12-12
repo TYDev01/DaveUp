@@ -37,7 +37,7 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
         inputMode="numeric"
         value={value}
         onChange={(e) => set(Number(e.target.value.replace(/\D/g, "")) || min)}
-        className="h-11 w-16 rounded-[8px] border border-surface-line bg-card text-center text-[18px] font-extrabold text-ink"
+        className="h-11 w-16 rounded-2xl glass-card text-center text-[18px] font-extrabold text-ink"
       />
       <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => set(value + 1)} className="h-11 w-11 rounded-full border border-surface-line text-[22px] font-bold text-ink disabled:opacity-40">
         +
@@ -173,7 +173,7 @@ export default function ChangePlan() {
             <PlanCard title="Pro" price={`${per("pro")} / leader / ${interval}`} note={`1 to ${PLAN_INFO.pro.maxLeaders} leaders`} selected={plan === "pro"} onChoose={() => choose("pro")}>
               For large and multi-site organizations. Everything in Standard, 5 GB storage per leader.
             </PlanCard>
-            <a href="/admin/billing/talk?plan=campus" className="block rounded-card border border-surface-line bg-card p-5 hover:border-brand-line">
+            <a href="/admin/billing/talk?plan=campus" className="block rounded-card glass-card p-5 hover:border-brand-line">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[20px] font-extrabold text-ink">Campus</span>
                 <span className="text-[18px] font-extrabold text-brand">Talk to us</span>
@@ -181,7 +181,7 @@ export default function ChangePlan() {
               <p className="mt-1 text-[14px] font-semibold text-ok">{naira(PLAN_INFO.campus.leaderMonthKobo)} per leader a month</p>
               <p className="mt-2 text-[15px] text-ink-muted">Standard features at a student rate, for campus fellowships and student groups.</p>
             </a>
-            <a href="/admin/billing/talk?plan=network" className="block rounded-card border border-surface-line bg-card p-5 hover:border-brand-line">
+            <a href="/admin/billing/talk?plan=network" className="block rounded-card glass-card p-5 hover:border-brand-line">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[20px] font-extrabold text-ink">Network</span>
                 <span className="text-[18px] font-extrabold text-brand">Talk to us</span>

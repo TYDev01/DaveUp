@@ -135,7 +135,7 @@ function MeetingRow({ m, onOpen, onChange, openLabel }: { m: MeetingDto; onOpen?
           <button
             disabled={busy}
             onClick={() => run(async () => onChange(await api<MeetingsDto>(`/meetings/${m.id}/cancel`, { method: "POST" })))}
-            className="rounded-xl border border-surface-line bg-card px-4 py-2 text-[14px] font-semibold text-ink hover:bg-surface"
+            className="rounded-xl glass-card px-4 py-2 text-[14px] font-semibold text-ink hover:bg-surface"
           >
             Cancel
           </button>
