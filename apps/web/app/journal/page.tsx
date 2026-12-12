@@ -1,214 +1,226 @@
 "use client";
-// Journal home (N design 173): your streak, filters, and your entries. Private
-// unless you share one with your discipler.
+// Journal (V3 redesign): Today, Entries, Plans and Folders. Private unless you
+// share an entry with your discipler. Works without an organization ("Just me").
 import Link from "next/link";
-import { useState } from "react";
-import { JOURNAL_KIND_LABEL, type JournalEntryDto, type JournalListDto } from "@daveup/shared";
-import { Screen, Button, ErrorText, Loading, inputClass } from "@/components/ui";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { JOURNAL_KIND_LABEL, type JournalEntryDto, type JournalKind, type JournalListDto } from "@daveup/shared";
+import { Button, Loading, Screen, inputClass } from "@/components/ui";
+import { Fab, IconButton, PillTabs, ScreenHeader, SectionHeader, Svg, paths } from "@/components/glass";
+import { CreateSheet } from "@/components/journal/CreateSheet";
+import { EntryCard } from "@/components/journal/EntryCard";
+import { Folders } from "@/components/journal/Folders";
+import { LookbackBanner } from "@/components/journal/Lookback";
+import { QuickCapture } from "@/components/journal/QuickCapture";
+import { TaskList } from "@/components/journal/TaskList";
+import { WeekCard } from "@/components/journal/WeekCard";
+import { isKind, todayLong } from "@/components/journal/format";
 import { api, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
+type Tab = "today" | "entries" | "plans" | "folders";
 type Filter = "all" | "faith" | "impact" | "shared";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "today", label: "Today" },
+  { value: "entries", label: "Entries" },
+  { value: "plans", label: "Plans" },
+  { value: "folders", label: "Folders" },
+];
 
-const when = (iso: string) => {
-  const d = new Date(iso);
-  const today = new Date();
-  const y = new Date(today.getTime() - 86_400_000);
-  const t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (d.toDateString() === today.toDateString()) return `Today, ${t}`;
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-};
-
-function Tag({ children, tone }: { children: React.ReactNode; tone: "faith" | "impact" | "private" | "shared" }) {
-  const cls = { faith: "bg-brand-soft text-brand", impact: "bg-warn-soft text-warn", private: "bg-brand-soft text-ink", shared: "bg-ok-soft text-ok" }[tone];
-  return <span className={`rounded-xl px-3 py-1 text-[14px] font-bold ${cls}`}>{children}</span>;
-}
-
-function Entry({ e, targets, onChange, onDelete }: { e: JournalEntryDto; targets: JournalListDto["shareTargets"]; onChange: (e: JournalEntryDto) => void; onDelete: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [body, setBody] = useState(e.body);
-  const { busy, error, run } = useAction();
-  const share = (relationshipId: string | null) => run(async () => onChange(await api<JournalEntryDto>(`/journal/${e.id}/share`, { method: "PUT", body: { relationshipId } })));
-  const save = () =>
-    run(async () => {
-      onChange(await api<JournalEntryDto>(`/journal/${e.id}`, { method: "PUT", body: { kind: e.kind, aboutFaith: e.aboutFaith, aboutImpact: e.aboutImpact, title: e.title, body } }));
-      setEditing(false);
-    });
-  const remove = () =>
-    run(async () => {
-      if (!confirm("Delete this entry? This cannot be undone.")) return;
-      await api(`/journal/${e.id}`, { method: "DELETE" });
-      onDelete();
-    });
-
+/** useSearchParams needs a Suspense boundary (Next 15). */
+export default function JournalPage() {
   return (
-    <article className="rounded-[8px] border border-surface-line bg-card p-5">
-      <button onClick={() => setOpen((v) => !v)} className="block w-full text-left" aria-expanded={open}>
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-[15px] text-ink-muted">{when(e.createdAt)}</p>
-          <span className="rounded-xl bg-brand-soft px-3 py-1 text-[14px] font-bold text-brand">{JOURNAL_KIND_LABEL[e.kind]}</span>
-        </div>
-        {e.title && <h2 className="mt-1 font-display text-[20px] font-extrabold text-ink">{e.title}</h2>}
-        {!editing && <p className={`mt-1 whitespace-pre-wrap text-[16px] leading-relaxed text-ink ${open ? "" : "line-clamp-3"}`}>{e.body}</p>}
-      </button>
-      {editing && (
-        <textarea className={`${inputClass} mt-2 min-h-[140px] py-3`} value={body} onChange={(x) => setBody(x.target.value)} autoFocus />
-      )}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {e.aboutFaith && <Tag tone="faith">Faith</Tag>}
-        {e.aboutImpact && <Tag tone="impact">Impact</Tag>}
-        {e.sharedWith ? <Tag tone="shared">Shared with {e.sharedWith.disciplerName.split(" ")[0]}</Tag> : <Tag tone="private">Private</Tag>}
-      </div>
-      {open && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-surface-line pt-3">
-          {editing ? (
-            <>
-              <Button className="!min-h-[40px] !px-4 text-[14px]" disabled={busy || !body.trim()} onClick={() => void save()}>
-                Save
-              </Button>
-              <Button variant="ghost" className="!min-h-[40px] !px-3 text-[14px]" onClick={() => (setEditing(false), setBody(e.body))}>
-                Cancel
-              </Button>
-            </>
-          ) : (
-            <Button variant="ghost" className="!min-h-[40px] !px-3 text-[14px]" onClick={() => setEditing(true)}>
-              Edit
-            </Button>
-          )}
-          {e.sharedWith ? (
-            <Button variant="ghost" className="!min-h-[40px] !px-3 text-[14px]" disabled={busy} onClick={() => void share(null)}>
-              Stop sharing
-            </Button>
-          ) : (
-            targets.map((t) => (
-              <Button key={t.relationshipId} variant="ghost" className="!min-h-[40px] !px-3 text-[14px]" disabled={busy} onClick={() => void share(t.relationshipId)}>
-                Share with {t.disciplerName.split(" ")[0]}
-              </Button>
-            ))
-          )}
-          <span className="flex-1" />
-          <Button variant="ghost" className="!min-h-[40px] !px-3 text-[14px] !text-danger" disabled={busy} onClick={() => void remove()}>
-            Delete
-          </Button>
-        </div>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </article>
+    <Suspense fallback={<Loading />}>
+      <Journal />
+    </Suspense>
   );
 }
 
-export default function Journal() {
-  const { ready } = useGuard();
+function Journal() {
+  const { ready } = useGuard("person");
+  const router = useRouter();
+  const params = useSearchParams();
+  const highlight = params.get("entry");
+  const kindParam = params.get("kind");
+  const kind: JournalKind | null = isKind(kindParam) ? kindParam : null;
+  const tabParam = params.get("tab") as Tab | null;
+  const tab: Tab = highlight || kind ? "entries" : tabParam && TABS.some((t) => t.value === tabParam) ? tabParam : "today";
+
   const list = useApi<JournalListDto>(ready ? "/journal" : null);
+  // A folder (one kind) loads its own list.
+  const folder = useApi<JournalListDto>(ready && kind ? `/journal?kind=${kind}` : null);
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState<string | null>(null);
   const [older, setOlder] = useState<JournalEntryDto[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null | undefined>(undefined);
+  const [creating, setCreating] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   const { busy, run } = useAction();
 
-  if (!ready || list.loading) return <Loading />;
-  const data = list.data!;
-  const all = [...data.entries, ...older.filter((o) => !data.entries.some((e) => e.id === o.id))];
+  const setTab = useCallback(
+    (t: Tab, extra: Record<string, string> = {}) => {
+      const sp = new URLSearchParams({ ...(t === "today" ? {} : { tab: t }), ...extra });
+      const s = sp.toString();
+      router.replace(s ? `/journal?${s}` : "/journal", { scroll: false });
+      setOlder([]);
+      setNextBefore(undefined);
+    },
+    [router],
+  );
+
+  // "Saved" after writing an entry, then tidy the address.
+  useEffect(() => {
+    const saved = params.get("saved");
+    if (!saved) return;
+    setToast(saved === "sermon" ? "Sermon notes saved to your journal" : "Saved to your journal");
+    router.replace("/journal", { scroll: false });
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [params, router]);
+
+  const data = list.data;
+  const source = kind ? folder.data : data;
+  const all = useMemo(() => {
+    if (!source) return [];
+    return [...source.entries, ...older.filter((o) => !source.entries.some((e) => e.id === o.id))];
+  }, [source, older]);
+
+  if (!ready || list.loading || !data || (kind && (folder.loading || !folder.data))) return <Loading />;
+
+  // One change (a tick, an edit, a share) updates every list it appears in.
+  const replace = (e: JournalEntryDto) => {
+    const swap = (xs: JournalEntryDto[]) => xs.map((x) => (x.id === e.id ? e : x));
+    list.setData({ ...data, entries: swap(data.entries), dueToday: swap(data.dueToday), plans: swap(data.plans) });
+    if (folder.data) folder.setData({ ...folder.data, entries: swap(folder.data.entries) });
+    setOlder(swap);
+  };
+  const drop = (id: string) => {
+    const keep = (xs: JournalEntryDto[]) => xs.filter((x) => x.id !== id);
+    list.setData({ ...data, entries: keep(data.entries), dueToday: keep(data.dueToday), plans: keep(data.plans) });
+    if (folder.data) folder.setData({ ...folder.data, entries: keep(folder.data.entries) });
+    setOlder(keep);
+  };
+  const more = nextBefore === undefined ? source!.nextBefore : nextBefore;
+  const loadMore = () =>
+    run(async () => {
+      const r = await api<JournalListDto>(`/journal?before=${encodeURIComponent(more!)}${kind ? `&kind=${kind}` : ""}`);
+      setOlder((o) => [...o, ...r.entries]);
+      setNextBefore(r.nextBefore);
+    });
+
   const term = (q ?? "").trim().toLowerCase();
   const entries = all.filter(
     (e) =>
       (filter === "all" || (filter === "faith" && e.aboutFaith) || (filter === "impact" && e.aboutImpact) || (filter === "shared" && !!e.sharedWith)) &&
-      (!term || `${e.title ?? ""} ${e.body}`.toLowerCase().includes(term)),
+      (!term || `${e.title ?? ""} ${e.body} ${e.details.takeaway ?? ""} ${e.details.speaker ?? ""} ${e.details.scripture ?? ""}`.toLowerCase().includes(term)),
   );
-  const more = nextBefore === undefined ? data.nextBefore : nextBefore;
-  const replace = (e: JournalEntryDto) => {
-    list.setData({ ...data, entries: data.entries.map((x) => (x.id === e.id ? e : x)) });
-    setOlder((o) => o.map((x) => (x.id === e.id ? e : x)));
-  };
-  const drop = (id: string) => {
-    list.setData({ ...data, entries: data.entries.filter((x) => x.id !== id) });
-    setOlder((o) => o.filter((x) => x.id !== id));
-  };
-  const loadMore = () =>
-    run(async () => {
-      const r = await api<JournalListDto>(`/journal?before=${encodeURIComponent(more!)}`);
-      setOlder((o) => [...o, ...r.entries]);
-      setNextBefore(r.nextBefore);
-    });
-  const dayLetters = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86_400_000).toLocaleDateString("en", { weekday: "narrow" }));
+  const openDue = data.dueToday.filter((e) => !e.doneAt).length;
+  const card = (e: JournalEntryDto) => <EntryCard key={e.id} e={e} targets={data.shareTargets} onChange={replace} onDelete={() => drop(e.id)} highlight={e.id === highlight} />;
 
   return (
     <Screen nav narrow>
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[16px] text-ink-muted">Private. Follows you everywhere.</p>
-          <h1 className="font-display text-[40px] font-extrabold leading-tight tracking-tight text-ink">Journal</h1>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={() => setQ((v) => (v === null ? "" : null))} aria-label="Search your journal" className="flex h-14 w-14 items-center justify-center rounded-full border border-surface-line bg-card text-ink hover:border-brand-line">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.3-4.3" />
-            </svg>
-          </button>
-          <Link href="/account" aria-label="Journal privacy" title="Only you can read your journal unless you share an entry" className="flex h-14 w-14 items-center justify-center rounded-full border border-surface-line bg-card text-ink hover:border-brand-line">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-              <rect x="5" y="11" width="14" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
-          </Link>
-        </div>
-      </div>
+      <ScreenHeader
+        eyebrow={todayLong()}
+        title="Journal"
+        actions={
+          <IconButton
+            label="Search your journal"
+            aria-pressed={q !== null}
+            onClick={() => {
+              if (tab !== "entries") setTab("entries");
+              setQ((v) => (v === null ? "" : null));
+            }}
+          >
+            <Svg size={16}>{paths.search}</Svg>
+          </IconButton>
+        }
+      />
 
-      {q !== null && <input className={`${inputClass} mb-4`} type="search" placeholder="Search your entries" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />}
+      <div className="space-y-4">
+        <PillTabs label="Journal views" value={tab} options={TABS} onChange={(t) => setTab(t)} />
 
-      {/* Streak */}
-      <div className="rounded-[8px] bg-brand p-6 text-on-brand">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-[14px] font-extrabold tracking-[0.12em]">{data.stats.streak > 0 ? `${data.stats.streak} DAY STREAK` : "START A STREAK"}</p>
-          <p className="text-[15px] font-semibold">
-            {data.stats.thisMonth} {data.stats.thisMonth === 1 ? "entry" : "entries"} this month
-          </p>
-        </div>
-        <div className="mt-3 grid grid-cols-7 gap-2 text-center">
-          {data.stats.lastSeven.map((on, i) => (
-            <div key={i}>
-              <p className="text-[13px] font-bold opacity-80">{dayLetters[i]}</p>
-              <span className={`mx-auto mt-1 block h-10 w-10 rounded-full ${on ? "bg-[#0B2566]" : "bg-on-brand/20"}`} aria-label={on ? "Wrote that day" : "No entry"} />
+        {tab === "today" && (
+          <>
+            <WeekCard lastSeven={data.stats.lastSeven} streak={data.stats.streak} />
+            <QuickCapture />
+            <LookbackBanner data={data} />
+            {data.dueToday.length > 0 && (
+              <section>
+                <SectionHeader title="Due today" meta={`${openDue} ${openDue === 1 ? "item" : "items"}`} />
+                <TaskList items={data.dueToday} tone="due" onChange={replace} />
+              </section>
+            )}
+            <section>
+              <SectionHeader title="Recent" action={data.entries.length > 0 ? { label: "See all", onClick: () => setTab("entries") } : undefined} />
+              {data.entries.length === 0 ? (
+                <p className="glass-card rounded-card p-4 text-[14px] text-ink-muted">Your entries will appear here. Only you can read them unless you share one.</p>
+              ) : (
+                <div className="space-y-3">{data.entries.slice(0, 3).map(card)}</div>
+              )}
+            </section>
+          </>
+        )}
+
+        {tab === "entries" && (
+          <>
+            {q !== null && <input className={inputClass} type="search" placeholder="Search your entries" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your entries" autoFocus />}
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+              {kind && (
+                <button type="button" onClick={() => setTab("entries")} className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-brand px-4 text-[14px] font-bold text-on-brand" aria-label={`Showing ${JOURNAL_KIND_LABEL[kind]} only. Show all types`}>
+                  {JOURNAL_KIND_LABEL[kind]}
+                  <Svg size={14} stroke={2.4}>
+                    {paths.close}
+                  </Svg>
+                </button>
+              )}
+              {(["all", "faith", "impact", "shared"] as const).map((f) => (
+                <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className={`min-h-[40px] shrink-0 rounded-full px-4 text-[14px] font-semibold capitalize transition-colors ${filter === f ? "nav-active" : "glass-pill text-ink-muted"}`}>
+                  {f}
+                </button>
+              ))}
             </div>
-          ))}
-        </div>
-        <p className="mt-4 text-[18px] font-bold">What did God show you today?</p>
-        <Link href="/journal/new" className="mt-3 block rounded-[8px] bg-[#0B2566] py-4 text-center text-[18px] font-bold text-brand transition-transform hover:-translate-y-0.5">
-          Write today&apos;s entry
-        </Link>
+            {entries.length === 0 ? (
+              <p className="py-8 text-center text-[15px] text-ink-muted">{all.length === 0 ? "Nothing written here yet." : "Nothing matches."}</p>
+            ) : (
+              <div className="space-y-3">{entries.map(card)}</div>
+            )}
+            {more && (
+              <div className="flex justify-center">
+                <Button variant="secondary" disabled={busy} onClick={() => void loadMore()}>
+                  {busy ? "Loading…" : "Show older entries"}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === "plans" && (
+          <>
+            <TaskList items={data.plans} tone="brand" onChange={replace} empty="No open goals, tasks or projects. Add one below, or use “I will act on it” in your sermon notes." />
+            <div className="grid grid-cols-3 gap-2">
+              {(["goal", "task", "project"] as const).map((k) => (
+                <Link key={k} href={`/journal/new?kind=${k}`} className="glass-pill flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl text-[13px] font-semibold text-ink">
+                  <Svg size={14} stroke={2.4}>
+                    {paths.plus}
+                  </Svg>
+                  {JOURNAL_KIND_LABEL[k]}
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
+
+        {tab === "folders" && <Folders counts={data.kindCounts} onOpen={(k) => setTab("entries", { kind: k })} />}
       </div>
 
-      <div className="-mx-4 my-5 flex gap-2 overflow-x-auto px-4">
-        {(["all", "faith", "impact", "shared"] as const).map((f) => (
-          <button key={f} onClick={() => setFilter(f)} className={`shrink-0 rounded-full px-5 py-2.5 text-[16px] font-bold capitalize ${filter === f ? "bg-brand text-on-brand" : "border border-surface-line bg-card text-ink"}`}>
-            {f}
-          </button>
-        ))}
-      </div>
+      <Fab label="Create new entry" onClick={() => setCreating(true)} open={creating} />
+      {creating && <CreateSheet onClose={() => setCreating(false)} />}
 
-      {entries.length === 0 ? (
-        <p className="py-8 text-center text-[15px] text-ink-muted">{all.length === 0 ? "Your entries will appear here. Only you can read them unless you share one." : "Nothing matches."}</p>
-      ) : (
-        <div className="space-y-4">
-          {entries.map((e) => (
-            <Entry key={e.id} e={e} targets={data.shareTargets} onChange={replace} onDelete={() => drop(e.id)} />
-          ))}
+      {toast && (
+        <div role="status" className="glass-card fixed bottom-[calc(168px+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 rounded-full px-4 py-2.5 text-[14px] font-semibold text-ink motion-safe:animate-[sheet-up_.28s_ease-out] md:bottom-10">
+          {toast}
         </div>
       )}
-      {more && (
-        <div className="mt-6 flex justify-center">
-          <Button variant="secondary" disabled={busy} onClick={() => void loadMore()}>
-            {busy ? "Loading…" : "Show older entries"}
-          </Button>
-        </div>
-      )}
-      <div className="mt-5 rounded-[8px] border-2 border-brand-line bg-brand-soft p-5 opacity-80">
-        <p className="text-[14px] font-extrabold tracking-[0.12em] text-brand">MONTHLY LOOK-BACK</p>
-        <p className="mt-1 text-[17px] text-ink">See what changed this month. Coming soon.</p>
-      </div>
     </Screen>
   );
 }

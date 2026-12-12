@@ -8,7 +8,7 @@
 // is in the conversation before serving (or redirecting to) the file.
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { FileCompleteSchema, FileUploadRequestSchema, FILE_MAX_BYTES, type FileDto, type MessageDto, type UploadTicketDto } from "@daveup/shared";
+import { FileCompleteSchema, FileUploadRequestSchema, FILE_MAX_BYTES, type FileDto, type MessageDto, type RecentFileDto, type UploadTicketDto } from "@daveup/shared";
 import { withTenant } from "../db/pool";
 import { fileUrl, loadMessage, postMessage, requireConversationMember, requireNotBlocked, requireWritable } from "../lib/chat";
 import { requireMember } from "../lib/context";
@@ -132,6 +132,32 @@ export async function fileRoutes(app: FastifyInstance) {
         .limit(500)
         .execute();
       return rows.map((r) => ({ id: r.id, name: r.name, mime: r.mime, size: Number(r.size_bytes), uploaderName: r.full_name ?? "Member", createdAt: r.created_at.toISOString(), url: fileUrl(r.id) }));
+    });
+  });
+
+  /** Files across every conversation the person is in, newest first (Spaces, "Files"). */
+  app.get("/files/recent", async (req): Promise<RecentFileDto[]> => {
+    const ctx = await requireMember(req);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const rows = await tx
+        .selectFrom("shared_file as f")
+        .innerJoin("conversation_member as cm", (j) => j.onRef("cm.conversation_id", "=", "f.conversation_id").on("cm.person_id", "=", ctx.personId))
+        .innerJoin("person as p", "p.id", "f.uploader_id")
+        .select(["f.id", "f.conversation_id", "f.name", "f.mime", "f.size_bytes", "f.created_at", "p.full_name"])
+        .where("f.status", "=", "ready")
+        .orderBy("f.created_at", "desc")
+        .limit(100)
+        .execute();
+      return rows.map((r) => ({
+        id: r.id,
+        conversationId: r.conversation_id,
+        name: r.name,
+        mime: r.mime,
+        size: Number(r.size_bytes),
+        uploaderName: r.full_name ?? "Member",
+        createdAt: r.created_at.toISOString(),
+        url: fileUrl(r.id),
+      }));
     });
   });
 

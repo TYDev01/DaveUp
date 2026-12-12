@@ -304,6 +304,14 @@ describe("files", () => {
     expect((await call(other.admin.token, "GET", `/files/${fileId}/download`)).status).toBe(404);
     const list = (await call(ben.token, "GET", `/conversations/${dm}/files`)).body;
     expect(list.map((f: any) => f.name)).toEqual(["data.json", "notes.txt"]);
+    // Recent files across conversations: only those you are in.
+    const recent = (await call(ben.token, "GET", "/files/recent")).body;
+    expect(recent.map((f: any) => [f.name, f.conversationId])).toEqual([
+      ["data.json", dm],
+      ["notes.txt", dm],
+    ]);
+    expect((await call(cy.token, "GET", "/files/recent")).body).toEqual([]);
+    expect((await call(other.admin.token, "GET", "/files/recent")).body).toEqual([]);
   });
 
   it("removes the file when its message is deleted", async () => {

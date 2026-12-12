@@ -154,6 +154,11 @@ export interface FileDto {
   url: string;
 }
 
+/** A file in any conversation the viewer is in (Spaces, "Files"). */
+export interface RecentFileDto extends FileDto {
+  conversationId: string;
+}
+
 export interface MessageDto {
   id: string;
   seq: number;
@@ -214,7 +219,9 @@ export type RealtimeEvent =
   | { type: "typing"; conversationId: string; personId: string; name: string }
   | { type: "call.ring"; callId: string; conversationId: string; media: CallMedia; fromId: string; fromName: string; title: string }
   | { type: "call.update"; callId: string; conversationId: string }
-  | { type: "call.ended"; callId: string; conversationId: string };
+  | { type: "call.ended"; callId: string; conversationId: string }
+  /** DaveUp Support replied: refetch GET /support. */
+  | { type: "support" };
 
 /** What the browser may send over the WebSocket. */
 export type RealtimeClientEvent = { type: "typing"; conversationId: string } | { type: "ping" };

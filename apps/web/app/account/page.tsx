@@ -5,6 +5,7 @@ import { api, useAction, useApi } from "@/lib/api";
 import type { BlockedPersonDto, MeDto } from "@daveup/shared";
 import { switchOrganization } from "@/components/OrgSwitcher";
 import { ThemeSetting } from "@/components/ThemeToggle";
+import { AvatarButton, useAvatarPicker } from "@/components/AvatarEditor";
 
 /** Every organization the person belongs to, with a way to switch or join another. */
 function Organizations({ me }: { me: MeDto }) {
@@ -79,29 +80,42 @@ import { NotifyToggle } from "@/components/EmailSettings";
 
 
 export default function Account() {
-  const router = useRouter();
   const { me, ready } = useGuard();
+  if (!ready || !me) return <Loading />;
+  return <AccountBody me={me} />;
+}
+
+function AccountBody({ me }: { me: MeDto }) {
+  const router = useRouter();
   const { reload } = useSession();
   const { busy, run } = useAction();
-
-  if (!ready || !me) return <Loading />;
+  const pic = useAvatarPicker(me);
   const m = me.membership!;
 
   return (
     <Screen nav narrow>
       <TopBar back="/tools" title="Account" />
       <div className="mb-5 flex items-center gap-4">
-        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand-soft font-display text-[22px] font-extrabold text-ink">
-          {(me.person.fullName ?? "?")
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((w) => w[0]?.toUpperCase())
-            .join("")}
-        </span>
+        <AvatarButton me={me} pic={pic} size={64} />
         <div className="min-w-0">
           <p className="truncate font-display text-[28px] font-extrabold leading-tight text-ink">{me.person.fullName}</p>
           <p className="truncate text-[16px] text-ink-muted">{m.churchName}</p>
+          <p className="mt-0.5 text-[14px] font-semibold">
+            <button type="button" onClick={pic.choose} disabled={pic.busy} className="text-brand hover:underline disabled:opacity-50">
+              {pic.has ? "Change photo" : "Add photo"}
+            </button>
+            {pic.has && (
+              <>
+                <span className="px-1.5 text-ink-faint">·</span>
+                <button type="button" onClick={pic.remove} disabled={pic.busy} className="text-ink-muted hover:text-danger disabled:opacity-50">
+                  Remove
+                </button>
+              </>
+            )}
+          </p>
+          {pic.error && <p className="mt-1 text-[13px] text-danger">{pic.error}</p>}
         </div>
+        {pic.ui}
       </div>
       <div className="mb-5 flex flex-wrap gap-2">
         {[m.isAdmin ? "Administrator" : null, me.disciplerStatus === "approved" ? "Discipler" : "Disciple", m.department].filter(Boolean).map((t) => (

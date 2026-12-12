@@ -25,7 +25,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
       onClick={toggle}
       aria-label={label}
       title={label}
-      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-surface-line bg-card text-ink transition-colors hover:border-brand-line ${className}`}
+      className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full glass-card text-ink transition-colors hover:border-brand-line ${className}`}
     >
       {light ? Moon : Sun}
     </button>
@@ -44,14 +44,14 @@ export function ThemeSetting() {
     <div>
       <p className="text-[16px] font-semibold text-ink">Appearance</p>
       <p className="mb-3 text-[14px] text-ink-muted">Kept on this device.</p>
-      <div className="flex rounded-[8px] bg-surface p-1" role="radiogroup" aria-label="Appearance">
+      <div className="flex rounded-2xl bg-surface p-1" role="radiogroup" aria-label="Appearance">
         {options.map((o) => (
           <button
             key={o.value}
             role="radio"
             aria-checked={choice === o.value}
             onClick={() => set(o.value)}
-            className={`flex-1 rounded-[8px] px-2 py-2.5 text-[15px] font-semibold transition-colors ${choice === o.value ? "bg-card text-ink shadow-sm" : "text-ink-muted hover:text-ink"}`}
+            className={`flex-1 rounded-2xl px-2 py-2.5 text-[15px] font-semibold transition-colors ${choice === o.value ? "bg-card text-ink shadow-sm" : "text-ink-muted hover:text-ink"}`}
           >
             {o.label}
           </button>

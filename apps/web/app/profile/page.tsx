@@ -5,6 +5,7 @@ import type { MeDto } from "@daveup/shared";
 import { AuthScreen, Button, Card, ErrorText, Field, H1, Loading, Screen, TopBar, inputClass } from "@/components/ui";
 import { ConsoleScreen } from "@/components/ConsoleShell";
 import { EmailSettings } from "@/components/EmailSettings";
+import { AvatarEditor } from "@/components/AvatarEditor";
 import { api, useAction } from "@/lib/api";
 import { formatPhone } from "@/lib/labels";
 import { nextStep, useSession } from "@/lib/session";
@@ -39,6 +40,7 @@ export default function Profile() {
       <TopBar title={editing ? "Your profile" : "Create your account"} back={editing ? back : undefined} />
       <form onSubmit={(e) => (e.preventDefault(), void save())}>
         <H1 sub="This is how your organization and your discipler will know you.">{editing ? "Your profile" : "About you"}</H1>
+        <AvatarEditor me={me} />
         <Field label="Full name">
           <input className={inputClass} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
         </Field>

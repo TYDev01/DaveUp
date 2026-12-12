@@ -73,7 +73,7 @@ export function ConversationList({ selectedId }: { selectedId: string | null }) 
       </button>
       <div className="space-y-4 px-4 pb-3 pt-5">
         <h1 className="font-display text-[40px] font-extrabold leading-none tracking-tight text-ink md:text-[30px]">Spaces</h1>
-        <label className="flex min-h-[56px] w-full items-center gap-3 rounded-full border border-surface-line bg-card px-5 text-ink-muted focus-within:border-brand">
+        <label className="flex min-h-[56px] w-full items-center gap-3 rounded-full glass-card px-5 text-ink-muted focus-within:border-brand">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
             <circle cx="11" cy="11" r="7" />
             <path d="M21 21l-4.3-4.3" />
@@ -86,7 +86,7 @@ export function ConversationList({ selectedId }: { selectedId: string | null }) 
             <p className="mb-2 text-[14px] font-extrabold tracking-[0.12em] text-ink-muted">YOUR SPACES</p>
             <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1">
               {cells.map((c, i) => (
-                <Link key={c.id} href={`/messages/${c.id}`} className="w-[200px] shrink-0 rounded-[8px] border border-surface-line bg-card p-4 hover:border-brand-line md:w-[170px]">
+                <Link key={c.id} href={`/messages/${c.id}`} className="w-[200px] shrink-0 rounded-2xl glass-card p-4 hover:border-brand-line md:w-[170px]">
                   <span className={`flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-extrabold ${TILE[i % TILE.length]}`}>{initialsOf(c.title)}</span>
                   <span className="mt-3 block truncate text-[17px] font-bold text-ink">{c.title}</span>
                   <span className="block truncate text-[14px] text-ink-muted">{c.activeCall ? "Call in progress" : `${c.memberCount} members`}</span>
@@ -110,7 +110,7 @@ export function ConversationList({ selectedId }: { selectedId: string | null }) 
               role="tab"
               aria-selected={tab === k}
               onClick={() => setTab(k)}
-              className={`shrink-0 rounded-full px-5 py-2.5 text-[16px] font-bold ${tab === k ? "bg-brand text-on-brand" : "border border-surface-line bg-card text-ink"}`}
+              className={`shrink-0 rounded-full px-5 py-2.5 text-[16px] font-bold ${tab === k ? "bg-brand text-on-brand" : "glass-card text-ink"}`}
             >
               {label}
             </button>

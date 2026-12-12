@@ -19,7 +19,7 @@ function apply(choice: ThemeChoice) {
   // The homepage follows a chosen light or dark too; with "system" it follows the device.
   if (choice === "system") document.documentElement.removeAttribute("data-site-theme");
   else document.documentElement.setAttribute("data-site-theme", choice);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#F7F8FA" : "#051641");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#F4F7FC" : "#07090F");
 }
 
 export function useTheme() {

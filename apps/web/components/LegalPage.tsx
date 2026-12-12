@@ -13,7 +13,7 @@ export function LegalPage({ title, updated, summary, sections, other }: { title:
     <div className="min-h-dvh bg-page text-ink">
       <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 md:px-8 md:pt-10">
         <div className="mb-6 flex items-center gap-4">
-          <Link href="/" aria-label="Back to DaveUp" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-surface-line bg-card text-ink hover:border-brand-line">
+          <Link href="/" aria-label="Back to DaveUp" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full glass-card text-ink hover:border-brand-line">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
               <path d="M15 18l-6-6 6-6" />
             </svg>
@@ -24,7 +24,7 @@ export function LegalPage({ title, updated, summary, sections, other }: { title:
         <h1 className="font-display text-[36px] font-extrabold leading-tight tracking-tight text-ink md:text-[44px]">{title}</h1>
         <p className="mt-1 text-[16px] text-ink-muted">Last updated {updated}</p>
 
-        <div className="mt-6 rounded-[8px] border border-surface-line bg-card p-6">
+        <div className="mt-6 rounded-2xl glass-card p-6">
           <p className="text-[17px] font-extrabold text-brand">In short</p>
           <ul className="mt-2 space-y-2 text-[16px] text-ink">
             {summary.map((s) => (
@@ -33,7 +33,7 @@ export function LegalPage({ title, updated, summary, sections, other }: { title:
           </ul>
         </div>
 
-        <div className="mt-5 overflow-hidden rounded-[8px] border border-surface-line bg-card">
+        <div className="mt-5 overflow-hidden rounded-2xl glass-card">
           {sections.map((s, i) => (
             <details key={s.title} id={`s${i + 1}`} className="group border-b border-surface-line last:border-b-0 [&_summary::-webkit-details-marker]:hidden">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-5 text-[17px] font-semibold text-ink hover:bg-surface/40">

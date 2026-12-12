@@ -35,6 +35,8 @@ type Data = {
   "billing.renew_due": { churchName: string; planName: string; graceUntil: string };
   "billing.failed": { churchName: string; planName: string; graceUntil: string };
   "billing.ended": { churchName: string; planName: string; reason: "grace" | "canceling" | "granted" };
+  "support.replied": Record<string, never>;
+  "staff.support_message": { fromName: string; personId: string };
   "staff.plan_enquiry": {
     planName: string;
     churchName: string;
@@ -211,6 +213,20 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         ],
         cta: { label: "Choose a plan", path: "/admin/billing/change" },
       };
+    case "support.replied":
+      return {
+        subject: "DaveUp Support replied",
+        title: "DaveUp Support replied to you",
+        lines: [hi, "Someone from the DaveUp team has replied to your message. Open DaveUp to read it and reply."],
+        cta: { label: "Read the reply", path: "/support" },
+      };
+    case "staff.support_message":
+      return {
+        subject: `Support message from ${d.fromName}`,
+        title: `${d.fromName} wrote to DaveUp Support`,
+        lines: [hi, `${d.fromName} has sent a support message. Open the staff console to read and reply.`],
+        cta: { label: "Open the support inbox", path: `/staff/support?person=${d.personId}` },
+      };
     case "staff.plan_enquiry":
       return {
         subject: `${d.planName} enquiry: ${d.churchName}, ${d.city}`,
@@ -229,8 +245,8 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
   }
 }
 
-/** Receipts, payment problems and staff enquiries are sent even when someone turned notification emails off. */
-const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("staff.");
+/** Receipts, payment problems, staff enquiries and support replies are sent even when someone turned notification emails off. */
+const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("staff.") || kind === "support.replied";
 
 /** Minutes to wait after each failed attempt; after the last one the notification is marked failed. */
 const BACKOFF_MINUTES = [1, 5, 30, 120];

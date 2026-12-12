@@ -6,9 +6,11 @@ import { api, ApiError, useApi } from "@/lib/api";
 import { useRealtime, useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
 import { CallIcon, useCalls } from "../call/CallProvider";
-import { Initials, Loading } from "../ui";
+import { Loading } from "../ui";
+import { Avatar } from "../home/line/model";
+import { readDraft, useFavoriteChats, writeDraft } from "../spaces/prefs";
 import { InfoPanel } from "./InfoPanel";
-import { CellGlyph, dayLabel, duration, FileGlyph, fileSize, isImage, Linkify, time, uploadFile } from "./kit";
+import { dayLabel, duration, FileGlyph, fileSize, isImage, Linkify, time, uploadFile } from "./kit";
 
 /** A message the person sent that the server has not confirmed yet. */
 interface Pending {
@@ -38,6 +40,7 @@ export function Thread({ id }: { id: string }) {
   const { features, send, epoch } = useRealtime();
   const calls = useCalls();
   const conv = useApi<ConversationDetailDto>(`/conversations/${id}`);
+  const fav = useFavoriteChats(me?.membership?.churchId);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -254,18 +257,24 @@ export function Thread({ id }: { id: string }) {
 
   return (
     <div className="flex h-full min-w-0">
-      <div className="flex min-w-0 flex-1 flex-col bg-surface">
+      <div className="flex min-w-0 flex-1 flex-col">
         {/* Header */}
-        <header className="flex shrink-0 items-center gap-3 border-b border-surface-line bg-card px-3 py-2.5 md:px-5">
-          <Link href="/messages" aria-label="Back to messages" className="flex h-10 w-10 items-center justify-center rounded-full text-ink hover:bg-surface md:hidden">
+        <header className="relative z-10 flex shrink-0 items-center gap-2.5 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-3 py-2.5 backdrop-blur-xl md:px-5">
+          <Link href="/messages" aria-label="Back to Spaces" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)] md:hidden">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M15 18l-6-6 6-6" /></svg>
           </Link>
           <button onClick={() => setInfo((v) => !v)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-            {c.kind === "cell" ? <CellGlyph size={40} /> : <Initials name={c.title} size={40} />}
+            {c.kind === "cell" ? (
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] border border-[var(--glass-line)] bg-[var(--glass-fill-hover)] text-ink" aria-hidden>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
+              </span>
+            ) : (
+              <Avatar name={c.title} seed={c.otherPersonId ?? c.id} size={40} />
+            )}
             <span className="min-w-0">
-              <span className="block truncate text-[16px] font-bold text-ink">{c.title}</span>
-              <span className="block truncate text-[13px] text-ink-muted">
-                {typingNames.length ? `${typingNames.join(", ")} ${typingNames.length > 1 ? "are" : "is"} typing…` : c.kind === "cell" ? `${c.memberCount} members${c.archived ? " · Archived" : ""}` : c.blockedByMe ? "Blocked" : c.readOnly && !c.blocked ? "No longer in your organization" : "Tap for files and details"}
+              <span className="block truncate font-display text-[16.5px] font-bold text-ink">{c.title}</span>
+              <span className={`block truncate text-[12.5px] ${typingNames.length ? "font-semibold text-accent" : "text-ink-muted"}`}>
+                {typingNames.length ? `${typingNames.join(", ")} ${typingNames.length > 1 ? "are" : "is"} typing…` : c.kind === "cell" ? `Cell · ${c.memberCount} members${c.archived ? " · Archived" : ""}` : c.blockedByMe ? "Blocked" : c.readOnly && !c.blocked ? "No longer in your organization" : "Tap for files and details"}
               </span>
             </span>
           </button>
@@ -279,7 +288,12 @@ export function Thread({ id }: { id: string }) {
               </HeaderButton>
             </>
           )}
-          <HeaderButton label="Details, members and files" active={info} onClick={() => setInfo((v) => !v)}>
+          {me?.membership && (
+            <HeaderButton label={fav.has(id) ? "Remove from favourites" : "Add to favourites"} active={fav.has(id)} onClick={() => fav.toggle(id)}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill={fav.has(id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
+            </HeaderButton>
+          )}
+          <HeaderButton label="Details, members and files" active={info} onClick={() => setInfo((v) => !v)} className="hidden md:flex">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
           </HeaderButton>
         </header>
@@ -301,7 +315,7 @@ export function Thread({ id }: { id: string }) {
         {/* Messages */}
         <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6">
           {!member ? (
-            <div className="mx-auto mt-10 max-w-sm rounded-card bg-card p-6 text-center">
+            <div className="glass-card mx-auto mt-10 max-w-sm rounded-card p-6 text-center">
               <p className="text-[16px] font-semibold text-ink">You manage this cell but are not in it</p>
               <p className="mt-1 text-[14px] text-ink-muted">Messages are only for the cell's members. Add yourself from the details panel to take part.</p>
             </div>
@@ -312,7 +326,7 @@ export function Thread({ id }: { id: string }) {
               {loadError && <p className="mb-3 text-center text-[14px] text-danger-dark">{loadError}</p>}
               {hasMore && (
                 <div className="mb-4 text-center">
-                  <button onClick={() => void loadOlder()} className="rounded-full bg-card px-4 py-1.5 text-[13px] font-semibold text-brand shadow-sm hover:bg-brand-soft">
+                  <button onClick={() => void loadOlder()} className="glass-pill rounded-full px-4 py-1.5 text-[13px] font-semibold text-ink hover:bg-[var(--glass-fill-hover)]">
                     Load earlier messages
                   </button>
                 </div>
@@ -359,7 +373,7 @@ export function Thread({ id }: { id: string }) {
                 ))}
                 {uploads.map((u) => (
                   <li key={u.key} className="mt-1 flex justify-end">
-                    <div className="w-64 rounded-2xl rounded-br-md bg-card p-3 shadow-sm">
+                    <div className="glass-card w-64 rounded-2xl rounded-br-md p-3">
                       <p className="truncate text-[14px] font-semibold text-ink">{u.name}</p>
                       {u.error ? (
                         <div className="mt-1 flex items-center justify-between gap-2">
@@ -369,7 +383,7 @@ export function Thread({ id }: { id: string }) {
                           </button>
                         </div>
                       ) : (
-                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-line">
+                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--glass-line)]">
                           <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.round(u.progress * 100)}%` }} />
                         </div>
                       )}
@@ -403,7 +417,7 @@ export function Thread({ id }: { id: string }) {
               onTyping={() => send({ type: "typing", conversationId: id })}
             />
           ) : (
-            <p className="shrink-0 border-t border-surface-line bg-card px-4 py-4 text-center text-[14px] text-ink-muted">
+            <p className="shrink-0 border-t border-[var(--glass-line)] bg-[var(--nav-bg)] px-4 py-4 text-center text-[14px] text-ink-muted backdrop-blur-xl">
               {c.archived
                 ? "This cell is archived. You can read it, but not send messages."
                 : c.blockedByMe
@@ -429,9 +443,9 @@ export function Thread({ id }: { id: string }) {
   );
 }
 
-function HeaderButton({ children, label, onClick, active }: { children: ReactNode; label: string; onClick: () => void; active?: boolean }) {
+function HeaderButton({ children, label, onClick, active, className = "flex" }: { children: ReactNode; label: string; onClick: () => void; active?: boolean; className?: string }) {
   return (
-    <button onClick={onClick} aria-label={label} title={label} className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${active ? "bg-brand-soft text-brand" : "text-ink-muted hover:bg-surface hover:text-ink"}`}>
+    <button onClick={onClick} aria-label={label} aria-pressed={active} title={label} className={`${className} h-9 w-9 shrink-0 md:h-10 md:w-10 items-center justify-center rounded-full border ${active ? "border-transparent bg-accent text-on-brand" : "border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)]"}`}>
       {children}
     </button>
   );
@@ -440,7 +454,7 @@ function HeaderButton({ children, label, onClick, active }: { children: ReactNod
 function DaySeparator({ iso }: { iso: string }) {
   return (
     <div className="my-4 flex justify-center">
-      <span className="rounded-full bg-card px-3 py-1 text-[12px] font-semibold text-ink-muted shadow-sm">{dayLabel(iso)}</span>
+      <span className="glass-pill rounded-full px-3.5 py-1 text-[12px] font-semibold text-ink-muted">{dayLabel(iso)}</span>
     </div>
   );
 }
@@ -471,7 +485,11 @@ function MessageItem({
   const [menu, setMenu] = useState(false);
 
   if (m.kind === "system") {
-    return <p className="my-2 text-center text-[13px] text-ink-muted">{m.body}</p>;
+    return (
+      <p className="my-3 flex justify-center">
+        <span className="max-w-[85%] rounded-full bg-[var(--glass-fill)] px-3 py-1 text-center text-[12.5px] text-ink-muted">{m.body}</span>
+      </p>
+    );
   }
 
   if (m.kind === "call" && m.call) {
@@ -480,7 +498,7 @@ function MessageItem({
     const status = live ? "In progress" : !m.call.answered ? (mine ? "No answer" : "Missed") : m.call.durationSeconds !== null ? duration(m.call.durationSeconds) : "Ended";
     return (
       <div className={`my-2 flex ${mine ? "justify-end" : "justify-start"}`}>
-        <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 shadow-sm">
+        <div className="glass-card flex items-center gap-3 rounded-2xl px-4 py-3">
           <span className={`flex h-10 w-10 items-center justify-center rounded-full ${live ? "bg-ok text-on-brand" : !m.call.answered && !mine ? "bg-danger-soft text-danger" : "bg-brand-soft text-brand"}`}>
             <CallIcon name={m.call.media === "video" ? "video" : "phone"} size={18} />
           </span>
@@ -503,13 +521,13 @@ function MessageItem({
     );
   }
 
-  const bubble = mine ? "bg-brand text-on-brand rounded-br-md" : "bg-card text-ink rounded-bl-md shadow-sm";
+  const bubble = mine ? "bg-brand text-on-brand rounded-br-md shadow-sm" : "border border-[var(--glass-line)] bg-[var(--glass-fill-hover)] text-ink rounded-bl-md backdrop-blur-md";
   const actions = (canEdit || canDelete) && !m.deleted;
   return (
     <div className={`group flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-3"}`}>
       <div className={`relative flex max-w-[85%] flex-col md:max-w-[70%] ${mine ? "items-end" : "items-start"}`}>
-        {showName && !mine && <span className="mb-1 ml-3 text-[12px] font-semibold text-brand">{m.senderName}</span>}
-        <div className={`rounded-2xl ${m.file && isImage(m.file.mime) ? "p-1" : "px-3.5 py-2"} text-[15px] leading-relaxed ${m.deleted ? "border border-dashed border-surface-line bg-transparent text-ink-muted shadow-none" : bubble}`} onClick={() => actions && setMenu((v) => !v)}>
+        {showName && !mine && <span className="mb-1 ml-3 text-[12px] font-bold text-ink-muted">{m.senderName}</span>}
+        <div className={`rounded-2xl ${m.file && isImage(m.file.mime) ? "p-1" : "px-3.5 py-2"} text-[15px] leading-relaxed ${m.deleted ? "border border-dashed border-[var(--glass-line)] bg-transparent text-ink-muted shadow-none" : bubble}`} onClick={() => actions && setMenu((v) => !v)}>
           {m.deleted ? (
             <p className="italic">This message was deleted</p>
           ) : (
@@ -530,12 +548,12 @@ function MessageItem({
         {actions && (
           <div className={`${menu ? "flex" : "hidden group-hover:flex"} absolute top-0 ${mine ? "right-full mr-1" : "left-full ml-1"} gap-1`}>
             {canEdit && (
-              <button onClick={() => (setMenu(false), onEdit())} className="rounded-lg bg-card px-2 py-1 text-[12px] font-semibold text-ink shadow hover:bg-surface">
+              <button onClick={() => (setMenu(false), onEdit())} className="glass-pill rounded-lg px-2 py-1 text-[12px] font-semibold text-ink">
                 Edit
               </button>
             )}
             {canDelete && (
-              <button onClick={() => (setMenu(false), onDelete())} className="rounded-lg bg-card px-2 py-1 text-[12px] font-semibold text-danger shadow hover:bg-danger-soft">
+              <button onClick={() => (setMenu(false), onDelete())} className="glass-pill rounded-lg px-2 py-1 text-[12px] font-semibold text-danger">
                 Delete
               </button>
             )}
@@ -594,8 +612,7 @@ function Composer({
   onFiles: (files: File[]) => void;
   onTyping: () => void;
 }) {
-  const draftKey = `daveup.draft.${conversationId}`;
-  const [text, setText] = useState(() => (typeof window === "undefined" ? "" : (sessionStorage.getItem(draftKey) ?? "")));
+  const [text, setText] = useState(() => (typeof window === "undefined" ? "" : readDraft(conversationId)));
   const [dragging, setDragging] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -608,28 +625,30 @@ function Composer({
   }, [editing]);
 
   useEffect(() => {
-    if (!editing) sessionStorage.setItem(draftKey, text);
-  }, [text, editing, draftKey]);
+    if (!editing) writeDraft(conversationId, text);
+  }, [text, editing, conversationId]);
 
   // Grow with the text, up to a limit.
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(full, 180)}px`;
+    el.style.overflowY = full > 180 ? "auto" : "hidden";
   }, [text]);
 
   const submit = () => {
     const body = text.trim();
     if (!body) return;
     setText("");
-    if (!editing) sessionStorage.removeItem(draftKey);
+    if (!editing) writeDraft(conversationId, "");
     void onSend(body);
   };
 
   return (
     <div
-      className={`shrink-0 border-t border-surface-line bg-card px-3 py-2.5 md:px-5 ${dragging ? "ring-2 ring-inset ring-brand" : ""}`}
+      className={`shrink-0 border-t border-[var(--glass-line)] bg-[var(--nav-bg)] px-3 py-2.5 backdrop-blur-xl md:px-5 ${dragging ? "ring-2 ring-inset ring-brand" : ""}`}
       onDragOver={(e) => {
         if (!filesEnabled) return;
         e.preventDefault();
@@ -645,7 +664,7 @@ function Composer({
       }}
     >
       {editing && (
-        <div className="mb-2 flex items-center justify-between rounded-xl bg-brand-soft px-3 py-1.5 text-[13px] text-brand">
+        <div className="mx-auto mb-2 flex max-w-3xl items-center justify-between rounded-xl bg-[var(--glass-fill-hover)] px-3 py-1.5 text-[13px] text-ink">
           <span className="font-semibold">Editing message</span>
           <button
             onClick={() => {
@@ -661,8 +680,8 @@ function Composer({
       <div className="mx-auto flex max-w-3xl items-end gap-2">
         {filesEnabled && !editing && (
           <>
-            <button onClick={() => fileInput.current?.click()} aria-label="Share a file" title="Share files and documents" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface hover:text-ink">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>
+            <button onClick={() => fileInput.current?.click()} aria-label="Share a file" title="Share files and documents" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)]">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
             <input
               ref={fileInput}
@@ -705,11 +724,11 @@ function Composer({
               onFiles(files);
             }
           }}
-          placeholder="Write a message"
+          placeholder="Message"
           aria-label="Message"
-          className="max-h-[180px] min-h-[44px] flex-1 resize-none rounded-2xl border border-surface-line bg-surface px-4 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-faint focus:border-brand focus:bg-card"
+          className="glass-input max-h-[180px] min-h-[44px] flex-1 resize-none rounded-[22px] px-4 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-faint"
         />
-        <button onClick={submit} disabled={!text.trim()} aria-label={editing ? "Save" : "Send"} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand hover:bg-brand-dark disabled:bg-brand/40">
+        <button onClick={submit} disabled={!text.trim()} aria-label={editing ? "Save" : "Send"} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-brand shadow-fab transition-opacity hover:opacity-90 disabled:opacity-40 disabled:shadow-none">
           {editing ? (
             "✓"
           ) : (

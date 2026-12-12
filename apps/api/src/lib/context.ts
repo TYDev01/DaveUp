@@ -22,6 +22,8 @@ export interface Auth {
   sessionId: string;
   /** The organization this session is looking at, when the person belongs to several. */
   activeChurchId: string | null;
+  /** "Personal use": no organization, whatever the person belongs to. */
+  personal: boolean;
 }
 
 declare module "fastify" {
@@ -43,12 +45,12 @@ export async function resolveAuth(req: FastifyRequest): Promise<void> {
   if (!token) return;
   const s = await ownerDb
     .selectFrom("session")
-    .select(["id", "person_id", "active_church_id"])
+    .select(["id", "person_id", "active_church_id", "personal"])
     .where("token_hash", "=", hmac(token))
     .where("revoked_at", "is", null)
     .where("expires_at", ">", new Date())
     .executeTakeFirst();
-  if (s) req.auth = { personId: s.person_id, sessionId: s.id, activeChurchId: s.active_church_id };
+  if (s) req.auth = { personId: s.person_id, sessionId: s.id, activeChurchId: s.active_church_id, personal: s.personal };
 }
 
 export function requireAuth(req: FastifyRequest): Auth {
@@ -95,7 +97,8 @@ export async function memberships(personId: string): Promise<(Membership & { chu
  * person still belongs to it, otherwise their first approved one (or a pending
  * request if that is all they have).
  */
-export async function currentMembership(personId: string, preferChurchId?: string | null): Promise<Membership | null> {
+export async function currentMembership(personId: string, preferChurchId?: string | null, personal = false): Promise<Membership | null> {
+  if (personal) return null;
   const all = await memberships(personId);
   const pick =
     (preferChurchId ? all.find((m) => m.churchId === preferChurchId) : undefined) ??
@@ -110,7 +113,7 @@ export async function currentMembership(personId: string, preferChurchId?: strin
 /** Signed in AND an approved member of a church. */
 export async function requireMember(req: FastifyRequest): Promise<Auth & { membership: Membership }> {
   const auth = requireAuth(req);
-  const membership = await currentMembership(auth.personId, auth.activeChurchId);
+  const membership = await currentMembership(auth.personId, auth.activeChurchId, auth.personal);
   if (!membership) throw forbidden("Join your organization first");
   if (membership.status !== "approved") throw forbidden("Your organization has not approved your membership yet");
   if (membership.churchStatus === "suspended") {

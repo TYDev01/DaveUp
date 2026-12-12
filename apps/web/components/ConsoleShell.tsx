@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { AvatarPhoto } from "@/lib/avatars";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
@@ -95,7 +96,10 @@ function ConsoleRail() {
           <Icon size={20}>{icons.signOut}</Icon>
         </button>
         <div className="mt-2 flex justify-center" title={`${me?.person.fullName ?? ""} · Administrator`}>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[14px] font-bold text-brand">{initialsOf(me?.person.fullName)}</span>
+          <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-soft text-[14px] font-bold text-brand">
+            {initialsOf(me?.person.fullName)}
+            <AvatarPhoto personId={me?.person.id} />
+          </span>
         </div>
       </div>
     </aside>

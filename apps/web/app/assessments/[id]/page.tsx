@@ -121,7 +121,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
         <h1 className="font-display text-[36px] font-extrabold leading-tight tracking-tight text-ink">12 short rounds</h1>
         <p className="mt-1 text-[16px] text-ink-muted">Five questions each, about 2 minutes. Do one or do several. Your progress is saved after every question.</p>
 
-        <div className="mt-5 rounded-[8px] border border-surface-line bg-card p-5">
+        <div className="mt-5 rounded-2xl glass-card p-5">
           <div className="flex items-baseline justify-between gap-3">
             <p className="text-[20px] font-extrabold text-ink">
               {roundDoneCount} of 12 rounds done
@@ -142,7 +142,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
               <button
                 key={x.number}
                 onClick={() => startRound(x.number)}
-                className={`flex min-h-[104px] flex-col items-center justify-center gap-1 rounded-[8px] border p-2 text-center transition-colors ${
+                className={`flex min-h-[104px] flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition-colors ${
                   complete ? "border-transparent bg-ok-soft text-ok" : current ? "border-2 border-brand bg-card text-brand" : "border-surface-line bg-card text-ink-muted hover:border-brand-line"
                 }`}
               >
@@ -155,7 +155,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
         </div>
 
         {left > 0 && (
-          <div className="mt-4 rounded-[8px] border-2 border-brand-line bg-brand-soft p-5">
+          <div className="mt-4 rounded-2xl border-2 border-brand-line bg-brand-soft p-5">
             <p className="text-[13px] font-extrabold tracking-[0.12em] text-brand">SUGGESTED PACE</p>
             <p className="mt-1 text-[16px] text-ink">
               Three rounds today, the rest this week.{" "}
@@ -202,10 +202,10 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
           <span className="text-[15px] font-semibold text-ink-muted">of 12</span>
         </p>
         <h1 className="text-center font-display text-[30px] font-extrabold leading-tight tracking-tight text-ink">{area.name}</h1>
-        <p className="mx-auto mt-3 w-fit rounded-[8px] bg-ok-soft px-3 py-1 text-[14px] font-bold text-ok">Round complete</p>
+        <p className="mx-auto mt-3 w-fit rounded-2xl bg-ok-soft px-3 py-1 text-[14px] font-bold text-ok">Round complete</p>
 
         {best && (
-          <div className="mt-6 rounded-[8px] border border-surface-line bg-card p-5">
+          <div className="mt-6 rounded-2xl glass-card p-5">
             <p className="text-[13px] font-extrabold tracking-[0.12em] text-brand">WHAT STOOD OUT</p>
             <p className="mt-2 text-[16px] text-ink">
               Strongest here: &ldquo;{best.y.text}&rdquo;
@@ -217,7 +217,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
             )}
           </div>
         )}
-        <div className="mt-4 rounded-[8px] border-2 border-brand-line bg-brand-soft p-5">
+        <div className="mt-4 rounded-2xl border-2 border-brand-line bg-brand-soft p-5">
           <p className="text-[16px] text-ink">{nextRound ? "Your full picture across the twelve areas opens when all 12 rounds are done." : "That was the last round. Review your answers and submit."}</p>
         </div>
 
@@ -254,7 +254,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
         <p className="mx-auto mt-2 max-w-md text-center text-[16px] text-ink-muted">
           {aboutSelf ? "Your starting point is saved. The comparison opens when your discipler has finished their view of you too." : `Your view of ${subjectFirst} is saved. The comparison opens when ${subjectFirst} has finished too.`}
         </p>
-        <div className="mt-6 flex items-center justify-between rounded-[8px] border border-surface-line bg-card p-5">
+        <div className="mt-6 flex items-center justify-between rounded-2xl glass-card p-5">
           <span className="text-[16px] text-ink">
             {done.size} of {questions.length} answered
           </span>
@@ -376,7 +376,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
       <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[240px_minmax(0,1fr)_300px]">
         {/* Desktop: all 12 areas, jump to any. */}
         <nav aria-label="Areas" className="hidden lg:block">
-          <div className="sticky top-24 rounded-card border border-surface-line bg-card p-3">
+          <div className="sticky top-24 rounded-card glass-card p-3">
             {AREAS.map((x) => {
               const items = questions.filter((y) => y.area === x.number);
               const n = items.filter((y) => done.has(y.id)).length;
@@ -406,7 +406,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
         <div className="min-w-0">
           {/* Mobile header */}
           <div className="mb-3 flex items-center gap-3 lg:hidden">
-            <button aria-label="Back" onClick={goBack} className="flex h-11 w-11 items-center justify-center rounded-full border border-surface-line bg-card">
+            <button aria-label="Back" onClick={goBack} className="flex h-11 w-11 items-center justify-center rounded-full glass-card">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M15 18l-6-6 6-6" /></svg>
             </button>
             <p className="flex-1 truncate text-center text-[15px] font-semibold text-ink">{isCheck ? (aboutSelf ? "About you" : `About ${a.subject.fullName}`) : `Round ${q.area} of 12`}</p>
@@ -459,7 +459,7 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
           </Card>
 
           {/* Slide to answer (N design 187): five points on one line, 0 to 4. */}
-          <div className="mb-3 rounded-[8px] border border-surface-line bg-card px-3 pb-4 pt-6" role="radiogroup" aria-label="How often">
+          <div className="mb-3 rounded-2xl glass-card px-3 pb-4 pt-6" role="radiogroup" aria-label="How often">
             <div className="relative">
               <div className="absolute left-[10%] right-[10%] top-[18px] h-2 rounded-full bg-surface-line" aria-hidden />
               <div
@@ -503,14 +503,14 @@ export default function AssessmentFlow({ params }: { params: Promise<{ id: strin
             >
               No occasion yet
             </button>
-            <button onClick={() => setShowEvidence((v) => !v)} className="min-h-[48px] rounded-2xl border border-surface-line bg-card text-[15px] font-semibold text-ink hover:border-ink-faint">
+            <button onClick={() => setShowEvidence((v) => !v)} className="min-h-[48px] rounded-2xl glass-card text-[15px] font-semibold text-ink hover:border-ink-faint">
               {draft.evidence ? "Edit evidence" : "Add evidence"}
             </button>
           </div>
 
           {(showEvidence || (draft.value === 4 && !draft.noOccasion)) && (
             <textarea
-              className="mb-4 w-full rounded-2xl border border-surface-line bg-card p-3 text-[15px] outline-none focus:border-brand"
+              className="mb-4 w-full rounded-2xl glass-card p-3 text-[15px] outline-none focus:border-brand"
               rows={3}
               maxLength={1000}
               placeholder={draft.value === 4 ? "Consistently: give one concrete example you can point to." : "A concrete example (optional). Only you can see this."}

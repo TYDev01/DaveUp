@@ -18,6 +18,13 @@ export interface PersonTable {
   updated_at: Timestamp;
 }
 
+export interface PersonAvatarTable {
+  person_id: string;
+  mime: "image/webp" | "image/jpeg" | "image/png";
+  bytes: Buffer;
+  updated_at: Generated<Date>;
+}
+
 export interface OtpChallengeTable {
   id: Generated<string>;
   phone: string | null;
@@ -39,6 +46,8 @@ export interface SessionTable {
   expires_at: Timestamp;
   revoked_at: NullableTimestamp;
   active_church_id: string | null;
+  /** "Personal use": this session looks at no organization. */
+  personal: Generated<boolean>;
 }
 
 export interface ChurchTable {
@@ -92,6 +101,8 @@ export interface MembershipTable {
   created_at: Timestamp;
   decided_at: NullableTimestamp;
   decided_by: string | null;
+  /** Inner-ring favourites on Home; null until chosen. */
+  line_favorites: string[] | null;
 }
 
 export interface DisciplerStatusTable {
@@ -406,9 +417,15 @@ export interface JournalEntryTable {
   body: string;
   shared_relationship_id: string | null;
   shared_at: NullableTimestamp;
-  kind: Generated<"reflection" | "prayer" | "gratitude" | "god_said" | "correction" | "work_win">;
+  kind: Generated<import("@daveup/shared").JournalKind>;
   about_faith: Generated<boolean>;
   about_impact: Generated<boolean>;
+  /** Type-specific fields (JournalDetails). */
+  details: ColumnType<import("@daveup/shared").JournalDetails, string | undefined, string>;
+  due_at: NullableTimestamp;
+  due_all_day: Generated<boolean>;
+  done_at: NullableTimestamp;
+  source_entry_id: string | null;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -496,8 +513,28 @@ export interface CouponRedemptionTable {
   created_at: Timestamp;
 }
 
+export interface SupportThreadTable {
+  person_id: string;
+  status: Generated<"open" | "closed">;
+  last_message_at: Timestamp;
+  person_read_at: Timestamp;
+  staff_read_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface SupportMessageTable {
+  id: Generated<string>;
+  person_id: string;
+  from_staff: boolean;
+  author_id: string | null;
+  church_id: string | null;
+  body: string;
+  created_at: Timestamp;
+}
+
 export interface DB {
   person: PersonTable;
+  person_avatar: PersonAvatarTable;
   otp_challenge: OtpChallengeTable;
   session: SessionTable;
   church: ChurchTable;
@@ -533,4 +570,6 @@ export interface DB {
   coupon: CouponTable;
   coupon_redemption: CouponRedemptionTable;
   page_view: PageViewTable;
+  support_thread: SupportThreadTable;
+  support_message: SupportMessageTable;
 }

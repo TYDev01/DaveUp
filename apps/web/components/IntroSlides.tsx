@@ -84,13 +84,13 @@ export function IntroSlides({ onDark = false }: { onDark?: boolean }) {
               aria-hidden={!on}
               className={`[grid-area:1/1] transition-opacity duration-700 ease-out motion-reduce:transition-none ${on ? "opacity-100" : "pointer-events-none opacity-0"}`}
             >
-              <span className={`mb-5 inline-block rounded-[8px] px-4 py-1.5 text-[13px] font-extrabold uppercase tracking-widest ${c.tag}`}>{s.tag}</span>
+              <span className={`mb-5 inline-block rounded-2xl px-4 py-1.5 text-[13px] font-extrabold uppercase tracking-widest ${c.tag}`}>{s.tag}</span>
               <h2 className={`text-[34px] font-extrabold leading-[1.1] tracking-tight md:text-[40px] lg:text-[48px] lg:leading-[1.08] ${c.title}`}>{s.title}</h2>
               <p className={`mt-3 text-[17px] md:mt-4 md:text-[18px] ${c.sub}`}>{s.sub}</p>
               <ol className="mt-5 space-y-3 md:mt-8 md:space-y-4">
                 {s.steps.map((t, n) => (
                   <li key={t} className={`flex items-center gap-3 text-[16px] md:text-[17px] ${c.step}`}>
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-[15px] font-bold ${c.num}`}>{n + 1}</span>
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl text-[15px] font-bold ${c.num}`}>{n + 1}</span>
                     {t}
                   </li>
                 ))}

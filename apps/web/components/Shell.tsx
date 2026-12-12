@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { AvatarPhoto } from "@/lib/avatars";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -7,14 +8,14 @@ import { useSession } from "@/lib/session";
 import { BottomNav } from "./BottomNav";
 import { IntroSlides } from "./IntroSlides";
 import { SITE_IMAGES } from "@/lib/site-images";
-import { Icon, accountItem, adminNav, isActive, mainNav, staffNav, titleFor } from "./nav";
+import { Icon, accountItem, adminNav, hasOrganization, isActive, mainNav, soloNav, staffNav, titleFor } from "./nav";
 import { useRealtime } from "@/lib/realtime";
 import { OrgSwitcher } from "./OrgSwitcher";
 
 /** Unread count on the Messages item. */
 export function NavBadge({ count, dot = false }: { count: number; dot?: boolean }) {
   if (count <= 0) return null;
-  if (dot) return <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-white" aria-hidden />;
+  if (dot) return <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-danger ring-2 ring-[rgb(var(--c-page))]" aria-hidden />;
   return (
     <span className="ml-auto min-w-[24px] rounded-full bg-danger px-1.5 py-0.5 text-center text-[12px] font-bold text-on-brand" aria-label={`${count} unread`}>
       {count > 99 ? "99+" : count}
@@ -50,7 +51,7 @@ function SideRail() {
   const path = usePathname();
   const { me } = useSession();
   const { unread } = useRealtime();
-  const items = mainNav();
+  const items = hasOrganization(me) ? mainNav() : soloNav(me);
   const admin = [...adminNav(me), ...staffNav(me)];
   const link = (it: (typeof items)[number]) => {
     const active = isActive(path, it);
@@ -62,7 +63,7 @@ function SideRail() {
         title={it.label}
         aria-current={active ? "page" : undefined}
         aria-label={it.label}
-        className={`relative flex h-[52px] items-center justify-center rounded-xl transition-colors ${active ? "bg-brand-soft text-brand" : "text-ink-muted hover:bg-surface hover:text-ink"}`}
+        className={`relative flex h-[52px] items-center justify-center rounded-2xl transition-colors ${active ? "nav-active" : "text-ink-faint hover:bg-[var(--glass-fill)] hover:text-ink"}`}
       >
         <Icon size={24}>{it.icon}</Icon>
         <NavBadge count={badge} dot />
@@ -72,7 +73,7 @@ function SideRail() {
   const accountActive = isActive(path, accountItem);
 
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[80px] shrink-0 flex-col border-r border-surface-line bg-card px-3 py-6 md:flex">
+    <aside className="sticky top-0 hidden h-dvh w-[80px] shrink-0 flex-col border-r border-[var(--glass-line)] bg-[var(--nav-bg)] px-3 py-6 backdrop-blur-xl md:flex">
       <Link href="/home" className="mb-1 flex justify-center" aria-label="DaveUp home" title="Home">
         <Logo size={40} markOnly />
       </Link>
@@ -80,7 +81,7 @@ function SideRail() {
         {items.map(link)}
       </nav>
       {admin.length > 0 && (
-        <nav className="mt-8 flex flex-col gap-3 border-t border-surface-line pt-6" aria-label="Organization admin">
+        <nav className="mt-8 flex flex-col gap-3 border-t border-[var(--glass-line)] pt-6" aria-label="Organization admin">
           {admin.map(link)}
         </nav>
       )}
@@ -88,9 +89,12 @@ function SideRail() {
         href="/account"
         title={`${me?.person.fullName ?? ""} · Account settings`}
         aria-label="Account settings"
-        className={`mt-auto flex items-center justify-center rounded-xl p-3 transition-colors ${accountActive ? "bg-brand-soft" : "hover:bg-surface"}`}
+        className={`mt-auto flex items-center justify-center rounded-2xl p-3 transition-colors ${accountActive ? "nav-active" : "hover:bg-[var(--glass-fill)]"}`}
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[14px] font-bold text-brand">{initialsOf(me?.person.fullName)}</span>
+        <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white/50 bg-brand text-[14px] font-bold text-on-brand">
+          {initialsOf(me?.person.fullName)}
+          <AvatarPhoto personId={me?.person.id} />
+        </span>
       </Link>
     </aside>
   );
@@ -118,28 +122,28 @@ export function AppShell({ children, nav = false, aside, narrow = false, fill = 
   if (fill) {
     // Full-height screens (chat): no page padding; the screen scrolls inside itself.
     return (
-      <div className="flex h-dvh md:flex">
+      <div className="app-ambient flex h-dvh md:flex">
         <SideRail />
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b border-surface-line bg-card px-8 md:flex">
-            <p className="text-[17px] font-bold text-ink">{titleFor(path)}</p>
+          <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-8 backdrop-blur-xl md:flex">
+            <p className="font-display text-[17px] font-bold text-ink">{titleFor(path)}</p>
             <HeaderOrg />
           </header>
-          <main className={`min-h-0 flex-1 ${nav ? "pb-[76px] md:pb-0" : ""}`}>{children}</main>
+          <main className={`min-h-0 flex-1 ${nav ? "pb-[88px] md:pb-0" : ""}`}>{children}</main>
         </div>
         {nav && <BottomNav />}
       </div>
     );
   }
   return (
-    <div className="min-h-dvh md:flex">
+    <div className="app-ambient min-h-dvh md:flex">
       <SideRail />
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-10 hidden h-16 items-center justify-between gap-4 border-b border-surface-line bg-page/90 px-8 backdrop-blur md:flex">
-          <p className="text-[17px] font-bold text-ink">{titleFor(path)}</p>
+        <header className="sticky top-0 z-10 hidden h-16 items-center justify-between gap-4 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-8 backdrop-blur-xl md:flex">
+          <p className="font-display text-[17px] font-bold text-ink">{titleFor(path)}</p>
           <HeaderOrg />
         </header>
-        <div className={`mx-auto w-full px-4 pt-6 md:px-8 md:pb-12 md:pt-8 ${nav ? "pb-28" : "pb-10"} ${narrow ? "max-w-md md:max-w-2xl" : "max-w-md md:max-w-none lg:max-w-[80vw]"}`}>
+        <div className={`mx-auto w-full px-4 pt-6 md:px-8 md:pb-12 md:pt-8 ${nav ? "pb-32" : "pb-10"} ${narrow ? "max-w-md md:max-w-2xl" : "max-w-md md:max-w-none lg:max-w-[80vw]"}`}>
           {aside ? (
             <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_300px] xl:gap-8">
               <main className="min-w-0">{children}</main>

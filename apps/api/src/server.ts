@@ -8,6 +8,7 @@ import { churchRoutes } from "./modules/church";
 import { setupRoutes } from "./modules/setup";
 import { disciplerRoutes } from "./modules/disciplers";
 import { relationshipRoutes } from "./modules/relationships";
+import { lineRoutes } from "./modules/line";
 import { assessmentRoutes } from "./modules/assessments";
 import { cycleRoutes } from "./modules/cycles";
 import { planRoutes } from "./modules/plans";
@@ -18,11 +19,13 @@ import { cellRoutes } from "./modules/cells";
 import { fileRoutes } from "./modules/files";
 import { callRoutes } from "./modules/calls";
 import { staffRoutes } from "./modules/staff";
+import { supportRoutes } from "./modules/support";
 import { analyticsRoutes } from "./modules/analytics";
 import { billingRoutes } from "./modules/billing";
 import { journalRoutes } from "./modules/journal";
 import { learningRoutes } from "./modules/learning";
 import { blockRoutes } from "./modules/blocks";
+import { avatarRoutes } from "./modules/avatars";
 import { realtimeRoutes } from "./lib/realtime";
 import { appDb } from "./db/pool";
 import { sql } from "kysely";
@@ -68,6 +71,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(churchRoutes);
   await app.register(disciplerRoutes);
   await app.register(relationshipRoutes);
+  await app.register(lineRoutes);
   await app.register(assessmentRoutes);
   await app.register(cycleRoutes);
   await app.register(planRoutes);
@@ -80,11 +84,13 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(fileRoutes);
   await app.register(callRoutes);
   await app.register(staffRoutes);
+  await app.register(supportRoutes);
   await app.register(analyticsRoutes);
   await app.register(billingRoutes);
   await app.register(journalRoutes);
   await app.register(learningRoutes);
   await app.register(blockRoutes);
+  await app.register(avatarRoutes);
 
   return app;
 }

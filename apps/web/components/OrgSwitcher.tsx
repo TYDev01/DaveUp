@@ -2,11 +2,13 @@
 // Belonging to several organizations: the switcher, and remembering an invite
 // link's code while someone signs in or creates an account.
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import type { MeDto, OrganizationChoiceDto } from "@daveup/shared";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PLAN_NAME, type MeDto, type OrganizationChoiceDto } from "@daveup/shared";
 import { api } from "@/lib/api";
 import { nextStep } from "@/lib/session";
-import { ActionRow, Sheet } from "@/components/ui";
+import { Sheet } from "@/components/ui";
+import { useTheme } from "@/lib/theme";
+import { setTilt, tiltState, type TiltState } from "@/lib/tilt";
 
 const JOIN_KEY = "daveup.joinCode";
 
@@ -80,7 +82,7 @@ export function OrgSwitcher({ me, compact = false, dark = false, alignRight = fa
         </svg>
       </button>
       {open && (
-        <div role="menu" className={`absolute ${alignRight ? "right-0" : "left-0"} top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-surface-line bg-card py-1.5 text-ink shadow-xl`}>
+        <div role="menu" className={`absolute ${alignRight ? "right-0" : "left-0"} top-full z-40 mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl glass-card py-1.5 text-ink shadow-xl`}>
           <p className="px-4 pb-1 pt-2 text-[12px] font-bold uppercase tracking-wider text-ink-faint">Your organizations</p>
           {me.memberships.map((m) => {
             const active = m.churchId === current?.churchId;
@@ -133,78 +135,265 @@ const orgInitials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
 
-const TINTS = ["bg-brand-soft text-ink", "bg-[#6D28D9] text-white", "bg-[#0F766E] text-white", "bg-[#B45309] text-white"];
+/** "Admin and leader", "Member"…: what the person is in an organization. */
+function roleOf(m: OrganizationChoiceDto): string {
+  if (m.suspended) return "Paused";
+  if (m.status === "pending") return "Waiting for approval";
+  if (m.isAdmin && m.isDiscipler) return "Admin and leader";
+  if (m.isAdmin) return "Administrator";
+  if (m.isDiscipler) return "Leader";
+  return "Member";
+}
+
+const Glyph = ({ d, size = 20 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
+const Verified = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" aria-label="Verified" role="img" className="shrink-0">
+    <path fill="#3B82F6" d="M12 1.8l2.4 1.8 3-.2 1 2.8 2.6 1.6-.8 2.9 1.2 2.7-2.3 1.9-.4 3-3 .4-1.9 2.3-2.7-1.2-2.9.8-1.6-2.6-2.8-1-.2-3-1.8-2.4 1.8-2.4.2-3 2.8-1 1.6-2.6 2.9.8z" />
+    <path d="M8 12.3l2.7 2.7L16.3 9.4" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+function Radio({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${on ? "border-[#5B8CFF]" : "border-ink-faint/70"}`}>
+      {on && <span className="h-3 w-3 rounded-full bg-[#5B8CFF]" />}
+    </span>
+  );
+}
+
+const rowCls = "glass-card glass-hover flex w-full items-center gap-3.5 rounded-2xl px-3 py-2.5 text-left";
+
+function Row({ icon, title, sub, href, onClick, trailing, expanded }: { icon: ReactNode; title: ReactNode; sub: string; href?: string; onClick?: () => void; trailing?: ReactNode; expanded?: boolean }) {
+  const body = (
+    <>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-line)] bg-ink/[0.08] text-ink">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 font-display text-[15px] font-bold text-ink">{title}</span>
+        <span className="block text-[12.5px] leading-snug text-ink-muted">{sub}</span>
+      </span>
+      {trailing}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={rowCls}>
+      {body}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} aria-expanded={expanded} className={rowCls}>
+      {body}
+    </button>
+  );
+}
 
 /**
- * Home's organization chip ("MO My Organization ▾"). Opens the organization
- * sheet (N design 203): switch, join another, or create one.
+ * Home's organization button (V3: the navy tile and the name). Opens "Switch
+ * organization": every organization with your role and its plan, joining or
+ * creating another, what moves when you switch, and this device's display
+ * settings.
  */
-export function OrgSheetButton({ me }: { me: MeDto }) {
+export function OrgSheetButton({ me, look = "plain" }: { me: MeDto; /** "tile": the V3 Home header, a navy tile with the building icon. */ look?: "plain" | "tile" }) {
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const current = me.membership;
-  const name = current?.churchName ?? "DaveUp";
+  const name = me.personal ? "Personal use" : current?.churchName ?? "DaveUp";
   return (
     <>
-      <button onClick={() => setOpen(true)} aria-haspopup="dialog" className="flex max-w-full items-center gap-2 text-left">
-        <span className="flex h-7 shrink-0 items-center rounded-lg bg-brand-soft px-1.5 text-[12px] font-extrabold text-ink">{orgInitials(name)}</span>
-        <span className="truncate text-[15px] font-semibold text-ink-muted">{name}</span>
+      <button onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${name}. Switch organization`} className="flex min-h-[44px] max-w-full items-center gap-2 text-left">
+        {look === "tile" ? (
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18)]" aria-hidden>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 2.5v4M10.2 4.3h3.6M5 21v-8.8L12 7.5l7 4.7V21M3.5 21h17M10 21v-4.5a2 2 0 0 1 4 0V21" />
+            </svg>
+          </span>
+        ) : (
+          <span className="flex h-7 shrink-0 items-center rounded-lg bg-brand-soft px-1.5 text-[12px] font-extrabold text-ink">{orgInitials(name)}</span>
+        )}
+        <span className={`truncate font-semibold ${look === "tile" ? "text-[14px] text-ink" : "text-[15px] text-ink-muted"}`}>{name}</span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="shrink-0 text-ink-muted" aria-hidden>
           <path d="M6 9l6 6 6-6" />
         </svg>
       </button>
-      {open && (
-        <Sheet
-          title="Your organizations"
-          onClose={() => setOpen(false)}
-          action={
-            <Link href="/account" className="text-[15px] font-bold text-brand">
-              Manage
-            </Link>
-          }
-        >
-          <div className="space-y-3">
-            {me.memberships.map((m, i) => {
-              const active = m.churchId === current?.churchId;
-              const role = m.suspended ? "Paused" : m.status === "pending" ? "Waiting for approval" : m.isAdmin ? "Administrator" : "Member";
-              return (
-                <ActionRow
-                  key={m.churchId}
-                  tone={active ? "active" : "card"}
-                  onClick={() => {
-                    if (active || busy) return;
-                    setBusy(m.churchId);
-                    void switchOrganization(m.churchId).catch(() => setBusy(null));
-                  }}
-                  icon={<span className={`flex h-12 w-12 items-center justify-center rounded-2xl text-[16px] font-extrabold ${TINTS[i % TINTS.length]}`}>{orgInitials(m.churchName)}</span>}
-                  title={m.churchName}
-                  sub={busy === m.churchId ? "Opening…" : `${role} · ${m.churchCity}`}
-                  trailing={
-                    active ? (
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" className="text-brand" aria-label="Current">
-                        <path d="M20 6L9 17l-5-5" />
-                      </svg>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-            <ActionRow dashed href="/join" icon={<span className="text-[26px] font-light">+</span>} title="Join another organization" sub="Search, enter a code or open an invite link" />
-            <ActionRow
-              dashed
-              href="/register-church"
-              icon={
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M3 7h18v13H3zM8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-              }
-              title="Create an organization"
-              sub="For any organization, campus or network"
-            />
-          </div>
-          <p className="mt-5 text-[14px] text-ink-muted">One account, every organization. Your journal stays with you. Each organization sees only what you share with it.</p>
-        </Sheet>
-      )}
+      {open && <OrgSheet me={me} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+function OrgSheet({ me, onClose }: { me: MeDto; onClose: () => void }) {
+  return (
+    <Sheet title="Switch organization" onClose={onClose}>
+      <OrgOptions me={me} />
+    </Sheet>
+  );
+}
+
+/**
+ * Everything in "Switch organization": your organizations and personal use,
+ * joining or creating one, what moves, display settings and the first-run
+ * screens. Used by the sheet on Home and the Organizations page.
+ */
+export function OrgOptions({ me }: { me: MeDto }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [moves, setMoves] = useState(false);
+  const theme = useTheme();
+  const [tilt, setTiltState] = useState<TiltState | "blocked" | null>(null);
+  const [full, setFull] = useState<{ can: boolean; on: boolean }>({ can: false, on: false });
+  const current = me.personal ? null : me.membership;
+
+  useEffect(() => {
+    setTiltState(tiltState());
+    const sync = () => setFull({ can: !!document.fullscreenEnabled, on: !!document.fullscreenElement });
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  const personal = async () => {
+    if (me.personal || busy) return;
+    setBusy("personal");
+    setError(null);
+    try {
+      await api<MeDto>("/me/personal", { method: "POST" });
+      window.location.assign("/journal");
+    } catch {
+      setBusy(null);
+      setError("Could not switch to personal use. Please try again.");
+    }
+  };
+
+  const pick = (m: OrganizationChoiceDto) => {
+    if (m.churchId === current?.churchId || busy) return;
+    setBusy(m.churchId);
+    setError(null);
+    switchOrganization(m.churchId).catch(() => {
+      setBusy(null);
+      setError("Could not open that organization. Please try again.");
+    });
+  };
+
+  const tiltSub =
+    tilt === "unavailable"
+      ? "Not available on this device"
+      : tilt === "ask"
+        ? "Tap to allow the motion sensor"
+        : tilt === "blocked"
+          ? "Blocked. Allow Motion & Orientation in your browser settings"
+          : tilt === "on"
+            ? "On. Tilt your phone to move in the Pitch game"
+            : "Off. Tap to turn on";
+
+  return (
+    <div className="space-y-2.5">
+      <div className="space-y-2.5" role="radiogroup" aria-label="Your organizations">
+        {me.memberships.map((m) => {
+          const active = m.churchId === current?.churchId;
+          return (
+            <button key={m.churchId} type="button" role="radio" aria-checked={active} onClick={() => pick(m)} disabled={!!busy && busy !== m.churchId} className={`${rowCls} ${active ? "!border-[#5B8CFF]/50" : ""}`}>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-[13px] font-extrabold text-white">{orgInitials(m.churchName)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate font-display text-[15px] font-bold text-ink">
+                    {m.churchName}
+                    {m.churchCity ? `, ${m.churchCity}` : ""}
+                  </span>
+                  {m.verified && <Verified />}
+                </span>
+                <span className="block truncate text-[12.5px] text-ink-muted">{busy === m.churchId ? "Opening…" : `${roleOf(m)} · ${PLAN_NAME[m.plan]}`}</span>
+              </span>
+              <Radio on={active} />
+            </button>
+          );
+        })}
+        {me.memberships.length > 0 && (
+          <button type="button" role="radio" aria-checked={me.personal} onClick={() => void personal()} disabled={!!busy && busy !== "personal"} className={`${rowCls} ${me.personal ? "!border-[#5B8CFF]/50" : ""}`}>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--glass-line)] bg-ink/[0.08] text-ink">
+              <Glyph d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-display text-[15px] font-bold text-ink">Personal use</span>
+              <span className="block text-[12.5px] leading-snug text-ink-muted">{busy === "personal" ? "Opening…" : "Just you and DaveUp"}</span>
+            </span>
+            <Radio on={me.personal} />
+          </button>
+        )}
+      </div>
+        {error && <p className="px-1 text-[13px] text-danger">{error}</p>}
+
+        <Row href="/join" icon={<Glyph d="M12 5v14M5 12h14" />} title="Join an organization" sub="With a code, or request to join" />
+        <Row href="/register-church" icon={<Glyph d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" />} title="Create an organization" sub="For a church, campus or network you lead" />
+
+        <div>
+          <Row
+            onClick={() => setMoves((v) => !v)}
+            expanded={moves}
+            icon={<Glyph d="M7 7h11l-3-3M17 17H6l3 3" />}
+            title="What moves and what stays"
+            sub="When you switch organizations"
+            trailing={<Glyph size={18} d={moves ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} />}
+          />
+          {moves && (
+            <div className="mx-1 mt-2 grid gap-3 rounded-2xl border border-[var(--glass-line)] p-3.5 text-[13px] leading-relaxed text-ink-muted sm:grid-cols-2">
+              <div>
+                <p className="mb-1 font-bold text-ink">Moves with you</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  <li>Your profile and photo</li>
+                  <li>Your journal</li>
+                  <li>Appearance and music on this device</li>
+                </ul>
+              </div>
+              <div>
+                <p className="mb-1 font-bold text-ink">Stays in each organization</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  <li>Your discipler and disciples</li>
+                  <li>Assessments, scores and growth plans</li>
+                  <li>Chats, cells and meetings</li>
+                  <li>Your inner-ring favourites</li>
+                </ul>
+              </div>
+              <p className="sm:col-span-2">Each organization sees only what you do there, and what you choose to share from your journal.</p>
+            </div>
+          )}
+        </div>
+
+        <Row
+          onClick={theme.toggle}
+          icon={<Glyph d={theme.light ? "M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" : "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"} />}
+          title="Appearance"
+          sub={`${theme.light ? "Light" : "Dark"}${theme.choice === "system" ? ", same as device" : ""}. Tap to switch to ${theme.light ? "dark" : "light"}`}
+        />
+        {tilt && (
+          <Row
+            onClick={async () => {
+              if (tilt === "unavailable") return;
+              setTiltState(await setTilt(tilt !== "on"));
+            }}
+            icon={<Glyph d="M9 2.5h6a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM11 18.5h2" />}
+            title="Tilt effects"
+            sub={tiltSub}
+            trailing={tilt === "on" || tilt === "off" ? <Switch on={tilt === "on"} /> : undefined}
+          />
+        )}
+        {full.can && (
+          <Row
+            onClick={() => void (full.on ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})}
+            icon={<Glyph d={full.on ? "M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" : "M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"} />}
+            title={full.on ? "Exit full screen" : "Full screen"}
+            sub={full.on ? "Show the browser bars again" : "Hide the browser bars"}
+          />
+        )}
+        <Row href="/start?replay=1" icon={<Glyph d="M7 4.5v15l12-7.5z" />} title="Replay onboarding" sub="See the first-run screens" />
+    </div>
+  );
+}
+
+function Switch({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${on ? "bg-[#5B8CFF]" : "bg-ink-faint/40"}`}>
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ${on ? "left-[18px]" : "left-0.5"}`} />
+    </span>
   );
 }

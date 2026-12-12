@@ -107,7 +107,7 @@ function Line({ me, people }: { me: MeDto; people: RelationshipDto[] }) {
 
 function ScorePill({ label, value, delta }: { label: string; value: number | null; delta: number | null }) {
   return (
-    <div className="rounded-[8px] border border-surface-line bg-card/70 px-4 py-2.5 text-ink backdrop-blur">
+    <div className="glass-card rounded-2xl px-4 py-2.5 text-ink">
       <p className="text-[13px] font-semibold text-ink-muted">{label}</p>
       <p className="flex items-baseline gap-2">
         <span className="font-display text-[26px] font-extrabold leading-none">{value === null ? "–" : `${value}%`}</span>
@@ -120,14 +120,14 @@ function ScorePill({ label, value, delta }: { label: string; value: number | nul
 /** The white "what is next" card (N designs 6 and 193). */
 function NextCard({ href, eyebrow, title, sub, cta, icon }: { href: string; eyebrow: string; title: string; sub?: string; cta: string; icon: React.ReactNode }) {
   return (
-    <Link href={href} className="flex items-center gap-4 rounded-[8px] bg-white p-4 text-[#041A4D] shadow-[0_20px_40px_-20px_rgba(0,0,0,.6)] transition-transform hover:-translate-y-0.5 md:p-5">
-      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#EEF2FA] text-[#0891B2]">{icon}</span>
+    <Link href={href} className="glass-card glass-hover flex items-center gap-4 rounded-card p-4 text-ink md:p-5">
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-accent/25 bg-accent/15 text-accent">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[12px] font-extrabold tracking-[0.14em] text-[#1E3A8A]">{eyebrow}</span>
-        <span className="block truncate font-display text-[20px] font-extrabold leading-tight">{title}</span>
-        {sub && <span className="block text-[14px] text-[#64748B]">{sub}</span>}
+        <span className="block text-[12px] font-semibold uppercase tracking-[0.12em] text-accent">{eyebrow}</span>
+        <span className="block truncate font-display text-[18px] font-bold leading-tight">{title}</span>
+        {sub && <span className="block text-[13px] text-ink-muted">{sub}</span>}
       </span>
-      <span className="shrink-0 rounded-full bg-[#0B2A80] px-5 py-3 text-[16px] font-bold text-white">{cta}</span>
+      <span className="shrink-0 rounded-full bg-brand px-5 py-3 text-[15px] font-bold text-on-brand">{cta}</span>
     </Link>
   );
 }
@@ -193,7 +193,7 @@ export function HomeHero({ me, rels, greeting, start }: { me: MeDto; rels: Relat
   const newcomer = disciples.length === 0 && (!myDiscipler || myDiscipler.status !== "active");
 
   return (
-    <section className="relative mb-6 text-ink md:overflow-hidden md:rounded-[8px] md:border md:border-surface-line md:bg-card md:px-8 md:pb-8 md:pt-7">
+    <section className="relative mb-6 text-ink md:overflow-hidden md:rounded-2xl md:border md:border-surface-line md:bg-card md:px-8 md:pb-8 md:pt-7">
       <div className="pointer-events-none absolute inset-0 hidden bg-[radial-gradient(500px_300px_at_85%_10%,rgba(1,253,255,.14),transparent_60%)] md:block" aria-hidden />
       <div className="relative">
         {/* Header: organization, greeting, you. */}

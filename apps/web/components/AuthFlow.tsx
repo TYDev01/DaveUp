@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { normalisePhone, type AuthMethodsDto, type MeDto } from "@daveup/shared";
+import type { AuthMethodsDto, MeDto } from "@daveup/shared";
 import { AuthScreen, Button, ErrorText, Field, H1, LinkButton, Loading, TopBar, inputClass } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { afterSignIn, useSession } from "@/lib/session";
@@ -10,7 +10,6 @@ import { takeJoinRedirect } from "./OrgSwitcher";
 import { TermsCheckbox } from "./TermsCheckbox";
 
 type Mode = "signin" | "signup";
-type Method = "email" | "phone";
 type Stage = "enter" | "code";
 
 const MUST_AGREE = "Tick the box to agree to the Terms and Conditions and Privacy Policy";
@@ -60,7 +59,7 @@ function GoogleButton({ label, href, blocked }: { label: string; href: string; b
         else setLeaving(true);
       }}
       aria-busy={leaving}
-      className={`group relative flex min-h-[52px] w-full items-center justify-center rounded-2xl border border-surface-line bg-card px-14 text-[16px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,31,77,0.06)] transition-all duration-150 hover:border-ink-faint hover:bg-surface hover:shadow-[0_2px_8px_rgba(15,31,77,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 active:scale-[0.99] active:shadow-none md:min-h-[48px] ${leaving ? "pointer-events-none opacity-80" : ""}`}
+      className={`group relative flex min-h-[52px] w-full items-center justify-center rounded-2xl glass-card px-14 text-[16px] font-semibold text-ink shadow-[0_1px_2px_rgba(15,31,77,0.06)] transition-all duration-150 hover:border-ink-faint hover:bg-surface hover:shadow-[0_2px_8px_rgba(15,31,77,0.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 active:scale-[0.99] active:shadow-none md:min-h-[48px] ${leaving ? "pointer-events-none opacity-80" : ""}`}
     >
       <span className="absolute left-4 flex h-8 w-8 items-center justify-center md:left-5">
         {leaving ? <span className="h-5 w-5 animate-spin rounded-full border-2 border-surface-line border-t-[#4285F4]" aria-hidden="true" /> : <GoogleMark />}
@@ -71,19 +70,17 @@ function GoogleButton({ label, href, blocked }: { label: string; href: string; b
 }
 
 /**
- * Sign in and sign up. Both use a 6-digit code (no password): email by
- * default, phone as the alternative. Sign-up also asks for your name, so the
- * next step is finding your church.
+ * Sign in and sign up. Both use a 6-digit code sent by email (no password),
+ * or Google when it is set up. Sign-up also asks for your name, so the next
+ * step is finding your organization.
  */
 export function AuthFlow({ mode }: { mode: Mode }) {
   const router = useRouter();
   const { reload } = useSession();
   const methods = useApi<AuthMethodsDto>("/auth/methods");
-  const [method, setMethod] = useState<Method>("email");
   const [stage, setStage] = useState<Stage>("enter");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [agreed, setAgreed] = useState(false);
   const { busy, error, setError, run } = useAction();
@@ -95,7 +92,6 @@ export function AuthFlow({ mode }: { mode: Mode }) {
   }, []);
 
   if (methods.loading) return <Loading />;
-  const phoneOtp = methods.data?.phoneOtp ?? true;
   const signup = mode === "signup";
 
   type SignedIn = { isNew: boolean; needsProfile: boolean };
@@ -111,8 +107,7 @@ export function AuthFlow({ mode }: { mode: Mode }) {
     router.replace(takeJoinRedirect(me) ?? afterSignIn(me));
   };
 
-  const switchTo = (m: Method) => {
-    setMethod(m);
+  const startOver = () => {
     setStage("enter");
     setCode("");
     setError(null);
@@ -122,34 +117,24 @@ export function AuthFlow({ mode }: { mode: Mode }) {
     run(async () => {
       if (signup && fullName.trim().length < 2) throw new Error("Enter your full name");
       if (signup && !agreed) throw new Error(MUST_AGREE);
-      if (method === "email") {
-        if (!/^\S+@\S+\.\S+$/.test(email.trim())) throw new Error("Enter your email address, for example ada@example.com");
-        await api("/auth/email/request", { method: "POST", body: { email } });
-      } else {
-        if (!normalisePhone(phone)) throw new Error("Enter your phone number, for example 0803 000 0000");
-        if (!phoneOtp) return goOn(await api<SignedIn>("/auth/phone", { method: "POST", body: { phone } }));
-        await api("/auth/otp/request", { method: "POST", body: { phone } });
-      }
+      if (!/^\S+@\S+\.\S+$/.test(email.trim())) throw new Error("Enter your email address, for example ada@example.com");
+      await api("/auth/email/request", { method: "POST", body: { email } });
       setStage("code");
       setCode("");
     });
 
   const verify = () =>
     run(async () => {
-      const r =
-        method === "email"
-          ? await api<SignedIn>("/auth/email/verify", { method: "POST", body: { email, code } })
-          : await api<SignedIn>("/auth/otp/verify", { method: "POST", body: { phone, code } });
-      await goOn(r);
+      await goOn(await api<SignedIn>("/auth/email/verify", { method: "POST", body: { email, code } }));
     });
 
   if (stage === "code") {
-    const where = method === "email" ? email.trim().toLowerCase() : normalisePhone(phone);
+    const where = email.trim().toLowerCase();
     return (
       <AuthScreen>
         <TopBar back={true} />
         <form onSubmit={(e) => (e.preventDefault(), void verify())}>
-          <H1 sub={`We sent a 6-digit code to ${where}. It expires in ${method === "email" ? "10" : "5"} minutes.${method === "email" ? " Check your spam folder if you cannot see it." : ""}`}>
+          <H1 sub={`We sent a 6-digit code to ${where}. It expires in 10 minutes. Check your spam folder if you cannot see it.`}>
             Enter your code
           </H1>
           <Field label="6-digit code">
@@ -170,34 +155,22 @@ export function AuthFlow({ mode }: { mode: Mode }) {
           <Button type="button" variant="ghost" className="mt-2" disabled={busy} onClick={() => (setError(null), void sendCode())}>
             Send a new code
           </Button>
-          <Button type="button" variant="ghost" className="mt-1" disabled={busy} onClick={() => switchTo(method)}>
-            {method === "email" ? "Use a different email" : "Use a different number"}
+          <Button type="button" variant="ghost" className="mt-1" disabled={busy} onClick={startOver}>
+            Use a different email
           </Button>
         </form>
       </AuthScreen>
     );
   }
 
-  const valid = (method === "email" ? email.trim().length >= 5 : phone.trim().length >= 7) && (!signup || (fullName.trim().length >= 2 && agreed));
+  const valid = email.trim().length >= 5 && (!signup || (fullName.trim().length >= 2 && agreed));
 
   return (
     <AuthScreen>
       <TopBar back="/" />
       <form onSubmit={(e) => (e.preventDefault(), void sendCode())}>
         <H1
-          sub={
-            signup
-              ? method === "email"
-                ? "Join your organization on DaveUp. We will email you a 6-digit code to confirm it is you."
-                : phoneOtp
-                  ? "Join your organization on DaveUp. We will text you a 6-digit code to confirm it is you."
-                  : "Join your organization on DaveUp with your phone number."
-              : method === "email"
-                ? "Enter your email and we will send you a 6-digit code."
-                : phoneOtp
-                  ? "Enter your phone number and we will text you a 6-digit code."
-                  : "Enter the phone number you use with your organization."
-          }
+          sub={signup ? "Join your organization on DaveUp. We will email you a 6-digit code to confirm it is you." : "Enter your email and we will send you a 6-digit code."}
         >
           {signup ? "Create your account" : "Sign in"}
         </H1>
@@ -210,7 +183,7 @@ export function AuthFlow({ mode }: { mode: Mode }) {
             />
             <div className="my-6 flex items-center gap-3 text-[13px] font-semibold text-ink-faint" aria-hidden="true">
               <span className="h-px flex-1 bg-surface-line" />
-              or use your {method === "email" ? "email" : "phone"}
+              or use your email
               <span className="h-px flex-1 bg-surface-line" />
             </div>
           </>
@@ -220,33 +193,24 @@ export function AuthFlow({ mode }: { mode: Mode }) {
             <input className={inputClass} autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
           </Field>
         )}
-        {method === "email" ? (
-          <Field label="Email address">
-            <input
-              className={inputClass}
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              autoCapitalize="none"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoFocus={!signup}
-            />
-          </Field>
-        ) : (
-          <Field label="Phone number">
-            <input className={inputClass} inputMode="tel" autoComplete="tel" placeholder="0803 000 0000" value={phone} onChange={(e) => setPhone(e.target.value)} autoFocus={!signup} />
-          </Field>
-        )}
+        <Field label="Email address">
+          <input
+            className={inputClass}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus={!signup}
+          />
+        </Field>
         {signup && <TermsCheckbox checked={agreed} onChange={(v) => (setAgreed(v), v && error === MUST_AGREE && setError(null))} />}
         <ErrorText>{error ?? googleProblem ?? methods.error?.message}</ErrorText>
         <Button type="submit" disabled={busy || !valid}>
-          {busy ? "Sending…" : method === "phone" && !phoneOtp ? (signup ? "Create account" : "Sign in") : "Send code"}
+          {busy ? "Sending…" : "Send code"}
         </Button>
-        <button type="button" onClick={() => switchTo(method === "email" ? "phone" : "email")} className="mt-3 w-full py-2 text-center text-[15px] font-semibold text-ink-muted hover:text-brand">
-          {method === "email" ? "Use phone number instead" : "Use email instead"}
-        </button>
       </form>
       {!signup && (
       <p className="mt-4 text-center text-[13px] text-ink-muted">

@@ -62,7 +62,7 @@ export function CellMembers({ conv, onChanged, onLeft }: { conv: ConversationDet
                 <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full text-ink-muted hover:bg-surface" aria-label={`Options for ${m.fullName}`}>
                   ⋯
                 </summary>
-                <div className="absolute right-0 z-10 mt-1 w-48 overflow-hidden rounded-xl border border-surface-line bg-card py-1 shadow-lg">
+                <div className="absolute right-0 z-10 mt-1 w-48 overflow-hidden rounded-xl glass-card py-1 shadow-lg">
                   <button disabled={busy} onClick={() => void setRole(m.personId, m.role === "leader" ? "member" : "leader")} className="block w-full px-3 py-2 text-left text-[14px] hover:bg-surface">
                     {m.role === "leader" ? "Make a member" : "Make a leader"}
                   </button>
