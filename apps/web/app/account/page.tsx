@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { Button, Card, Loading, Row, Screen, TopBar } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
+import { clearDrafts } from "@/lib/drafts";
 import type { BlockedPersonDto, MeDto } from "@daveup/shared";
 import { switchOrganization } from "@/components/OrgSwitcher";
 import { ThemeSetting } from "@/components/ThemeToggle";
@@ -156,6 +157,7 @@ function AccountBody({ me }: { me: MeDto }) {
         onClick={() =>
           run(async () => {
             await api("/auth/logout", { method: "POST" });
+            clearDrafts();
             await reload();
             router.replace("/");
           })

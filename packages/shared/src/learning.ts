@@ -2,6 +2,7 @@
 // and links). Content is DaveUp's (every organization sees it) or one
 // organization's own.
 import { z } from "zod";
+import { CourseSettingsSchema, LessonExtrasSchema, type CourseFormat, type CourseRules, type CourseState, type EnrolmentDto, type IntakeDto, type LessonDetailDto } from "./academy";
 
 export type LibraryScope = "daveup" | "org";
 export type ResourceKind = "file" | "link" | "video";
@@ -41,14 +42,14 @@ export const CourseSchema = z.object({
   scope: z.enum(["daveup", "org"]),
 });
 
-export const CourseUpdateSchema = CourseSchema.omit({ scope: true }).partial();
+export const CourseUpdateSchema = CourseSchema.omit({ scope: true }).partial().merge(CourseSettingsSchema);
 
 export const LessonSchema = z.object({
   title: z.string().trim().min(1, "Give the lesson a title").max(160),
   body: z.string().max(50000).default(""),
   videoUrl: Url.optional().nullable().or(z.literal("").transform(() => null)),
   fileId: z.string().uuid().optional().nullable(),
-});
+}).merge(LessonExtrasSchema);
 
 export const LessonMoveSchema = z.object({ direction: z.enum(["up", "down"]) });
 export const LessonDoneSchema = z.object({ done: z.boolean() });
@@ -102,14 +103,23 @@ export interface CourseSummaryDto {
   completedCount: number;
   canEdit: boolean;
   updatedAt: string;
+  format: CourseFormat;
+  state: CourseState;
+  certificate: boolean;
+  /** In-person sessions in its first intake. */
+  sessionCount: number;
+  /** My place in it, or null. */
+  enrolment: EnrolmentDto | null;
 }
 
 export interface CourseListDto {
   courses: CourseSummaryDto[];
+  /** May create courses: administrators, approved instructors and DaveUp staff. */
+  canTeach: boolean;
   rights: LibraryRightsDto;
 }
 
-export interface LessonDto {
+export interface LessonDto extends LessonDetailDto {
   id: string;
   position: number;
   title: string;
@@ -120,6 +130,15 @@ export interface LessonDto {
 }
 
 export interface CourseDto extends CourseSummaryDto {
+  outcomes: string;
+  instructor: string;
+  /** To message them; null for DaveUp courses. */
+  instructorId: string | null;
+  rules: CourseRules;
+  designId: string | null;
+  reviewNote: string | null;
+  requires: { id: string; title: string; done: boolean } | null;
+  intakes: IntakeDto[];
   lessons: LessonDto[];
 }
 

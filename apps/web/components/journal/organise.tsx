@@ -233,7 +233,11 @@ export function TagEditor({ tags, onChange, suggestions = [] }: { tags: string[]
 }
 
 /** Who can see it, in a few words. */
-export const accessLabel = (e: JournalEntryDto) => (e.sharedWith ? `Shared with ${e.sharedWith.disciplerName.split(" ")[0]}` : "Only me");
+export function accessLabel(e: JournalEntryDto): string {
+  const first = e.sharedWith?.disciplerName.split(" ")[0];
+  if (!first) return e.others ? `Shared with ${e.others}` : "Only me";
+  return `Shared with ${first}${e.others ? ` + ${e.others}` : ""}`;
+}
 
 /** An entry as a card that opens its page (Today's Recent, the Timeline). */
 export function EntryLinkCard({ e, folders }: { e: JournalEntryDto; folders?: JournalFolderDto[] }) {

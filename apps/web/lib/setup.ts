@@ -14,7 +14,7 @@ export function stepInfo(s: OrgSetupDto, key: SetupStepKey): { title: string; hr
     case "structure":
       return { title: `${plural(w.department)} and ${plural(w.cell).toLowerCase()}`, href: "/admin/setup/structure" };
     case "content":
-      return { title: s.orgType === "church" ? "Theology and content" : "Your own content", href: "/training" };
+      return { title: s.orgType === "church" ? "Theology and content" : "Your own content", href: "/resources/teach" };
     case "disciplers":
       return { title: `Approve your first ${plural(w.discipler).toLowerCase()}`, href: "/admin/approvals" };
     case "invite":

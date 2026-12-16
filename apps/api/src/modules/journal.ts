@@ -22,6 +22,7 @@ import {
   JournalMetaSchema,
   JournalShareSchema,
   JournalWeekGoalSchema,
+  templateOf,
   type JournalDue,
   type JournalEntryDetailDto,
   type JournalEntryDto,
@@ -90,6 +91,8 @@ function entryQuery() {
       "pe.id as parent_id",
       "pe.kind as parent_kind",
       "pe.title as parent_title",
+      // People, Spaces and projects it is shared with.
+      sql<string>`(select count(*) from collab_access a where a.entry_id = j.id) + (select count(*) from project_entry p where p.entry_id = j.id)`.as("others"),
     ]);
 }
 
@@ -117,6 +120,7 @@ function toDto(e: EntryRow): JournalEntryDto {
     deletedAt: e.deleted_at?.toISOString() ?? null,
     priority: e.priority,
     doing: e.doing,
+    others: Number(e.others),
     parent: e.parent_id ? { id: e.parent_id, kind: e.parent_kind!, title: e.parent_title } : null,
   };
 }
@@ -238,7 +242,7 @@ async function foldersOf(personId: string): Promise<JournalFoldersDto> {
     sql<{ pinned: string; favourites: string; shared: string; deleted: string }>`
       select count(*) filter (where pinned and deleted_at is null) as pinned,
              count(*) filter (where favourite and deleted_at is null) as favourites,
-             count(*) filter (where shared_relationship_id is not null and deleted_at is null) as shared,
+             count(*) filter (where deleted_at is null and (shared_relationship_id is not null or exists (select 1 from collab_access a where a.entry_id = journal_entry.id) or exists (select 1 from project_entry p where p.entry_id = journal_entry.id))) as shared,
              count(*) filter (where deleted_at is not null) as deleted
       from journal_entry where person_id = ${personId}`.execute(ownerDb),
     sql<{ tag: string; n: string }>`
@@ -275,7 +279,16 @@ function asText(e: JournalEntryDto): string {
     ["why", "Why it matters"],
   ] as const;
   for (const [k, label] of fields) if (d[k]) lines.push(`${label}: ${d[k]}`);
+  const t = templateOf(e.kind, d);
+  const answers = t ? [...t.before, ...t.after].map((f) => [f.label, d.fields?.[f.key] ?? ""] as const).filter(([, v]) => v) : [];
+  for (const [label, v] of answers.filter(([, v]) => !v.includes("\n") && v !== e.body)) lines.push(`${label}: ${v}`);
+  if (d.prayer) lines.push(`Status: ${{ praying: "Praying", waiting: "Waiting", answered: "Answered" }[d.prayer]}${d.answeredOn ? ` (${d.answeredOn})` : ""}`);
   lines.push("", e.body);
+  for (const [label, v] of answers.filter(([, v]) => v.includes("\n"))) lines.push("", label, v);
+  for (const b of d.blocks ?? []) lines.push("", b.label, b.text);
+  (d.options ?? []).forEach((o, i) => lines.push("", `Option ${String.fromCharCode(65 + i)}: ${o.name}`, `Benefit: ${o.benefit}`, `Risk: ${o.risk}`));
+  for (const s of d.sessions ?? []) lines.push("", `${s.title}${s.speaker ? ` (${s.speaker})` : ""}`, ...(s.notes ? [s.notes] : []), ...(s.takeaway ? [`Key takeaway: ${s.takeaway}`] : []));
+  if (d.steps?.length) lines.push("", "Steps:", ...d.steps.map((s) => `- [${s.doneOn ? "x" : " "}] ${s.title}`));
   if (d.milestones?.length) lines.push("", "Milestones:", ...d.milestones.map((m) => `- [${m.doneOn ? "x" : " "}] ${m.title}${m.due ? ` (due ${m.due})` : ""}`));
   return lines.join("\n");
 }
@@ -304,14 +317,14 @@ export async function journalRoutes(app: FastifyInstance) {
     q = f.view === "deleted" ? q.where("j.deleted_at", "is not", null) : q.where("j.deleted_at", "is", null);
     if (f.view === "pinned") q = q.where("j.pinned", "=", true);
     if (f.view === "favourites") q = q.where("j.favourite", "=", true);
-    if (f.view === "shared") q = q.where("j.shared_relationship_id", "is not", null);
+    if (f.view === "shared") q = q.where(sql<boolean>`(j.shared_relationship_id is not null or exists (select 1 from collab_access a where a.entry_id = j.id) or exists (select 1 from project_entry p where p.entry_id = j.id))`);
     if (f.kind) q = q.where("j.kind", "=", f.kind);
     if (f.tag) q = q.where(sql<boolean>`lower(${f.tag}) = any(select lower(x) from unnest(j.tags) x)`);
     if (f.folder) q = f.folder === "unfiled" ? q.where("j.folder_id", "is", null) : q.where("j.folder_id", "=", f.folder);
     if (f.q) {
       const t = likeTerm(f.q);
       q = q.where(
-        sql<boolean>`(coalesce(j.title, '') || ' ' || j.body || ' ' || array_to_string(j.tags, ' ') || ' ' || coalesce(j.details->>'speaker', '') || ' ' || coalesce(j.details->>'scripture', '') || ' ' || coalesce(j.details->>'series', '') || ' ' || coalesce(j.details->>'takeaway', '')) ilike ${t}`,
+        sql<boolean>`(coalesce(j.title, '') || ' ' || j.body || ' ' || array_to_string(j.tags, ' ') || ' ' || coalesce(j.details->>'speaker', '') || ' ' || coalesce(j.details->>'scripture', '') || ' ' || coalesce(j.details->>'series', '') || ' ' || coalesce(j.details->>'takeaway', '') || ' ' || coalesce(j.details->>'fields', '') || ' ' || coalesce(j.details->>'blocks', '') || ' ' || coalesce(j.details->>'sessions', '')) ilike ${t}`,
       );
     }
     if (ranged) {
@@ -559,7 +572,15 @@ export async function journalRoutes(app: FastifyInstance) {
     const m = parse(JournalMetaSchema, req.body);
     const e = await ownEntry(personId, id);
     if ((m.milestones !== undefined || m.current !== undefined) && e.kind !== "goal") throw badRequest("NOT_A_GOAL", "Only goals have milestones and progress");
-    const progress = { ...(m.milestones !== undefined ? { milestones: m.milestones } : {}), ...(m.current !== undefined ? { current: m.current } : {}) };
+    if (m.prayer !== undefined && e.kind !== "prayer") throw badRequest("NOT_A_PRAYER", "Only prayers have this status");
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: config.timeZone });
+    const progress = {
+      ...(m.milestones !== undefined ? { milestones: m.milestones } : {}),
+      ...(m.current !== undefined ? { current: m.current } : {}),
+      ...(m.steps !== undefined ? { steps: m.steps } : {}),
+      // The day it was answered is kept with it.
+      ...(m.prayer !== undefined ? { prayer: m.prayer, ...(m.prayer === "answered" ? { answeredOn: e.details?.answeredOn ?? today } : {}) } : {}),
+    };
     await assertFolder(personId, m.folderId);
     await assertParent(personId, m.parentId, id);
     await ownerDb
@@ -573,7 +594,7 @@ export async function journalRoutes(app: FastifyInstance) {
         // Starting a task opens it again if it was done.
         ...(m.doing !== undefined ? { doing: m.doing, ...(m.doing ? { done_at: null } : {}) } : {}),
         ...(m.parentId !== undefined ? { parent_id: m.parentId } : {}),
-        ...(Object.keys(progress).length ? { details: sql<string>`details || ${JSON.stringify(progress)}::jsonb` } : {}),
+        ...(Object.keys(progress).length ? { details: sql<string>`(case when ${!!m.prayer && m.prayer !== "answered"}::boolean then details - 'answeredOn' else details end) || ${JSON.stringify(progress)}::jsonb` } : {}),
       })
       .where("id", "=", id)
       .where("person_id", "=", personId)
@@ -601,6 +622,8 @@ export async function journalRoutes(app: FastifyInstance) {
     const { personId } = requireAuth(req);
     const { id } = parse(IdParam, req.params);
     await ownEntry(personId, id);
+    await ownerDb.deleteFrom("collab_access").where("entry_id", "=", id).execute();
+    await ownerDb.deleteFrom("project_entry").where("entry_id", "=", id).execute();
     await ownerDb
       .updateTable("journal_entry")
       .set({ deleted_at: new Date(), shared_relationship_id: null, shared_at: null, pinned: false })

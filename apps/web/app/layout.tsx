@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Crimson_Text, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { SessionProvider } from "@/lib/session";
 import { RealtimeProvider } from "@/lib/realtime";
 import { AvatarProvider } from "@/lib/avatars";
@@ -11,6 +11,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 /** Display face for the website's headings (DaveUp.html). */
 const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", display: "swap", weight: ["600", "700", "800"] });
+/** Serif for verse images (Resources). Loaded only when an image is drawn. */
+const crimson = Crimson_Text({ subsets: ["latin"], variable: "--font-crimson", display: "swap", weight: "600", preload: false });
 /** Display face for the app's headings (V3 redesign): Tailwind's `font-display`. */
 const appDisplay = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-app-display", display: "swap", weight: ["500", "600", "700", "800"] });
 
@@ -36,7 +38,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // suppressHydrationWarning: the motion script below adds a class to <html> before React loads.
-    <html lang="en" className={`${inter.variable} ${display.variable} ${appDisplay.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${display.variable} ${appDisplay.variable} ${crimson.variable}`} suppressHydrationWarning>
       <head>
         {/* Turn on homepage motion only when JavaScript runs and reduced motion is not requested.
             If the reveal watcher has not started within 3 seconds, switch it off so nothing stays hidden. */}

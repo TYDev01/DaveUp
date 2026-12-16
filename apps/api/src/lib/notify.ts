@@ -4,7 +4,7 @@
 // never lost and never sent for a change that rolled back. A background sender
 // delivers the queue through Brevo with retries. The queue stores names and
 // links only: never scores, answers, reflections or meeting notes.
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { DB } from "../db/types";
@@ -26,6 +26,28 @@ type Data = {
   "plan.active": { otherName: string; relationshipId: string };
   "meeting.scheduled": { otherName: string; relationshipId: string; at: string; place: string | null };
   "check.open": { otherName: string; relationshipId: string; full: boolean; dueOn: string };
+  "course.decision": { courseId: string; courseTitle: string; outcome: "enrolled" | "waiting" | "declined" };
+  "course.assignment": { courseId: string; courseTitle: string; lessonTitle: string; accepted: boolean };
+  "course.completed": { courseId: string; courseTitle: string; certificateCode: string | null };
+  "course.learner_left": { courseId: string; courseTitle: string; name: string };
+  "course.reviewed": { courseId: string; courseTitle: string; approved: boolean };
+  "admin.course_waiting": { courseId: string; courseTitle: string; name: string };
+  "certificate.revoked": { courseTitle: string; issuer: string };
+  "together.shared": { byName: string; title: string; what: "entry" | "project" | "board" | "note"; level: "view" | "comment" | "edit"; note: string | null; path: string };
+  "together.mention": { byName: string; title: string; path: string };
+  "together.comment": { byName: string; title: string; path: string };
+  "together.task": { byName: string; taskTitle: string; itemTitle: string; path: string };
+  "together.task_answer": { byName: string; taskTitle: string; accepted: boolean; path: string };
+  "together.edit_request": { byName: string; title: string; path: string };
+  "together.edit_answer": { title: string; approved: boolean; path: string };
+  "event.invited": { eventId: string; eventName: string; byName: string };
+  "event.request": { eventId: string; eventName: string; personId: string; name: string };
+  "event.decision": { eventId: string; eventName: string; approved: boolean };
+  "event.material": { eventId: string; eventName: string; title: string };
+  "event.upload": { eventId: string; eventName: string; name: string };
+  "event.mistake": { eventId: string; sessionId: string; sessionTitle: string; name: string };
+  "staff.report": { reason: string };
+  "admin.report": { reason: string };
   "cell.added": { cellName: string; conversationId: string; addedBy: string };
   "church.verified": { churchName: string };
   "church.suspended": { churchName: string };
@@ -130,6 +152,39 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         lines: [hi, `${d.full ? "All 60 questions, as at the baseline." : "Twelve questions, one from each area, about 4 minutes."} It is due ${day(d.dueOn)}. You and ${d.otherName} answer separately and see the change together.`],
         cta: rel("Start"),
       };
+    case "course.decision": {
+      const cta = { label: "Open the course", path: `/resources/academy/${d.courseId}` };
+      if (d.outcome === "declined") return { subject: `About your request: ${d.courseTitle}`, title: "Your request was not approved", lines: [hi, `Your request to join ${d.courseTitle} was not approved this time. Speak with your instructor if you have questions.`] };
+      if (d.outcome === "waiting") return { subject: `You are on the waiting list: ${d.courseTitle}`, title: "You are on the waiting list", lines: [hi, `${d.courseTitle} is full for now. You get a place as soon as one opens.`], cta };
+      return { subject: `You have a place: ${d.courseTitle}`, title: "You are enrolled", lines: [hi, `You now have a place in ${d.courseTitle}.`], cta };
+    }
+    case "course.assignment":
+      return {
+        subject: d.accepted ? `Accepted: ${d.lessonTitle}` : `Changes requested: ${d.lessonTitle}`,
+        title: d.accepted ? "Your assignment was accepted" : "Your instructor asked for changes",
+        lines: [hi, d.accepted ? `Your instructor accepted ${d.lessonTitle} in ${d.courseTitle}.` : `Your instructor left a comment on ${d.lessonTitle} in ${d.courseTitle}. Open it to read the comment and send it again.`],
+        cta: { label: "Open the course", path: `/resources/academy/${d.courseId}` },
+      };
+    case "course.completed":
+      return {
+        subject: `Completed: ${d.courseTitle}`,
+        title: "You finished the course",
+        lines: [hi, `Well done. You have completed ${d.courseTitle}.${d.certificateCode ? " Your certificate is ready." : ""}`],
+        cta: d.certificateCode ? { label: "See your certificate", path: `/resources/certificates/${d.certificateCode}` } : { label: "Open the course", path: `/resources/academy/${d.courseId}` },
+      };
+    case "course.learner_left":
+      return { subject: `${d.name} left ${d.courseTitle}`, title: "A learner has left", lines: [hi, `${d.name} has left ${d.courseTitle}. Their place is free again.`], cta: { label: "See learners", path: `/resources/teach/${d.courseId}/learners` } };
+    case "course.reviewed":
+      return {
+        subject: d.approved ? `Published: ${d.courseTitle}` : `Changes needed: ${d.courseTitle}`,
+        title: d.approved ? "Your course is live" : "Your course was returned",
+        lines: [hi, d.approved ? `An administrator approved ${d.courseTitle}. Learners can now find it.` : `An administrator left a comment on ${d.courseTitle}. Make the changes and send it again.`],
+        cta: { label: "Open the course", path: `/resources/teach/${d.courseId}` },
+      };
+    case "admin.course_waiting":
+      return { subject: `Course to approve: ${d.courseTitle}`, title: "A course is waiting for approval", lines: [hi, `${d.name} sent ${d.courseTitle} for approval. Learners cannot see it until you approve it.`], cta: { label: "Review the course", path: `/resources/teach/${d.courseId}/approve` } };
+    case "certificate.revoked":
+      return { subject: `A certificate was withdrawn: ${d.courseTitle}`, title: "A certificate is no longer valid", lines: [hi, `${d.issuer} has withdrawn your certificate for ${d.courseTitle}. Speak with them if you have questions.`] };
     case "cell.added":
       return {
         subject: `You were added to ${d.cellName}`,
@@ -227,6 +282,40 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         lines: [hi, `${d.fromName} has sent a support message. Open the staff console to read and reply.`],
         cta: { label: "Open the support inbox", path: `/staff/support?person=${d.personId}` },
       };
+    case "together.shared": {
+      const what = { entry: "a journal entry", project: "a project", board: "a vision board", note: "a team note" }[d.what as string] ?? "something";
+      return { subject: `${d.byName} shared ${what} with you`, title: `${d.byName} shared ${what}`, lines: [hi, `${d.title}. You can ${{ view: "read it", comment: "read and comment", edit: "edit it" }[d.level as string]}.`, ...(d.note ? [`"${d.note}"`] : [])], cta: { label: "Open it", path: d.path } };
+    }
+    case "together.mention":
+      return { subject: `${d.byName} mentioned you`, title: `${d.byName} mentioned you`, lines: [hi, d.title], cta: { label: "Open it", path: d.path } };
+    case "together.comment":
+      return { subject: `${d.byName} commented`, title: `${d.byName} commented`, lines: [hi, d.title], cta: { label: "Open it", path: d.path } };
+    case "together.task":
+      return { subject: `${d.byName} assigned you a task`, title: `${d.byName} assigned you a task`, lines: [hi, `${d.taskTitle} (${d.itemTitle}). You can accept or decline it.`], cta: { label: "Open the task", path: d.path } };
+    case "together.task_answer":
+      return { subject: `${d.byName} ${d.accepted ? "accepted" : "declined"} a task`, title: `${d.byName} ${d.accepted ? "accepted" : "declined"} a task`, lines: [hi, d.taskTitle], cta: { label: "Open the task", path: d.path } };
+    case "together.edit_request":
+      return { subject: `${d.byName} asks to edit`, title: `${d.byName} asks to edit`, lines: [hi, d.title], cta: { label: "Answer", path: d.path } };
+    case "together.edit_answer":
+      return { subject: d.approved ? "You can edit now" : "Your access stays the same", title: d.approved ? "You can edit now" : "Your access stays the same", lines: [hi, d.title], cta: { label: "Open it", path: d.path } };
+    case "event.invited":
+      return { subject: `Help run ${d.eventName}`, title: "You are invited to facilitate", lines: [hi, `${d.byName} invited you to help run ${d.eventName}.`], cta: { label: "See the invitation", path: `/journal/events/${d.eventId}` } };
+    case "event.request":
+      return { subject: `${d.name} asked to join ${d.eventName}`, title: "Someone asked to join your event", lines: [hi, `${d.name} asked to join ${d.eventName}.`], cta: { label: "Approve or decline", path: `/journal/events/${d.eventId}/join` } };
+    case "event.decision":
+      return d.approved
+        ? { subject: `You're in: ${d.eventName}`, title: "You can open the event now", lines: [hi, `The organizer approved you for ${d.eventName}.`], cta: { label: "Open the event", path: `/journal/events/${d.eventId}` } }
+        : { subject: `About ${d.eventName}`, title: "Your request was not approved", lines: [hi, `The organizer did not approve your request to join ${d.eventName}. Contact them if this is a mistake.`] };
+    case "event.material":
+      return { subject: `New version: ${d.title}`, title: "Event material updated", lines: [hi, `${d.title} in ${d.eventName} has a new version. Your notes are safe.`], cta: { label: "Open the event", path: `/journal/events/${d.eventId}` } };
+    case "event.upload":
+      return { subject: `${d.name} offered a file for ${d.eventName}`, title: "An upload is waiting for approval", lines: [hi, `${d.name} offered a file for ${d.eventName}.`], cta: { label: "Review it", path: `/journal/events/${d.eventId}/library` } };
+    case "event.mistake":
+      return { subject: `${d.name} reported an attendance mistake`, title: "Attendance needs a look", lines: [hi, `${d.name} says their attendance for ${d.sessionTitle} is wrong.`], cta: { label: "Open attendance", path: `/journal/events/${d.eventId}/sessions/${d.sessionId}` } };
+    case "staff.report":
+      return { subject: `New report: ${d.reason}`, title: "A report needs review", lines: [hi, `Someone sent a report: ${d.reason}.`], cta: { label: "Open reports", path: "/staff/reports" } };
+    case "admin.report":
+      return { subject: `A member sent a report: ${d.reason}`, title: "A report needs your attention", lines: [hi, `A member of your organization reported something: ${d.reason}. DaveUp Support has it too.`], cta: { label: "Open reports", path: "/admin/reports" } };
     case "staff.plan_enquiry":
       return {
         subject: `${d.planName} enquiry: ${d.churchName}, ${d.city}`,
@@ -248,6 +337,9 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 /** Receipts, payment problems, staff enquiries and support replies are sent even when someone turned notification emails off. */
 const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("staff.") || kind === "support.replied";
 
+/** Shown in Activity only: an email for every comment would be noise. */
+const IN_APP_ONLY = new Set(["together.comment", "together.task_answer"]);
+
 /** Minutes to wait after each failed attempt; after the last one the notification is marked failed. */
 const BACKOFF_MINUTES = [1, 5, 30, 120];
 
@@ -262,7 +354,8 @@ export async function deliverPending(limit = 25): Promise<{ sent: number; skippe
       .selectFrom("notification")
       .selectAll()
       .where("status", "=", "pending")
-      .where("next_attempt_at", "<=", new Date())
+      // The database wrote this time, so the database compares it.
+      .where("next_attempt_at", "<=", sql<Date>`clock_timestamp()`)
       .orderBy("created_at")
       .limit(limit)
       .forUpdate()
@@ -278,7 +371,7 @@ export async function deliverPending(limit = 25): Promise<{ sent: number; skippe
     for (const n of due) {
       const p = people.find((x) => x.id === n.person_id);
       const content = contentFor(n.kind, n.data, p?.full_name ?? null);
-      if (!p?.email || !p.email_verified_at || (!p.notify_email && !essential(n.kind)) || !content) {
+      if (!p?.email || !p.email_verified_at || (!p.notify_email && !essential(n.kind)) || !content || IN_APP_ONLY.has(n.kind)) {
         await tx.updateTable("notification").set({ status: "skipped" }).where("id", "=", n.id).execute();
         out.skipped += 1;
         continue;

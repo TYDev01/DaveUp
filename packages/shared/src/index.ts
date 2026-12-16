@@ -13,3 +13,6 @@ export * from "./organization";
 export * from "./line";
 export * from "./support";
 export * from "./care";
+export * from "./bible";
+export * from "./academy";
+export * from "./together";

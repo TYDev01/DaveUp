@@ -180,8 +180,8 @@ export default function Tools() {
       </Group>
 
       <Group title="RESOURCES">
-        <Item href="/library" icon={P.box} title="Resources" sub="Teachings, guides and materials from your organization" />
-        <Item href="/training" icon={P.cap} title="Academy" sub="Courses and lessons" />
+        <Item href="/resources" icon={P.box} title="Resources" sub="Teachings, guides and materials from your organization" />
+        <Item href="/resources/academy" icon={P.cap} title="Academy" sub="Courses and lessons" />
         <Item icon={P.ai} title="AI assistant" sub="Prepare, reflect, plan" soon />
       </Group>
 

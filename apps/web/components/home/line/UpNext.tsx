@@ -131,8 +131,8 @@ export function useUpNext(me: MeDto, rels: RelationshipDto[], hub: AssessmentHub
     if (me.disciplerStatus === null || me.disciplerStatus === "rejected")
       extra.push({ key: "disc-status", when: "Anytime", title: "Disciple others", sub: "Ask your organization for discipler status", href: "/discipler-request", rank: 22 });
     extra.push({ key: "journal", when: "Today", title: "Write in your journal", sub: "What did God show you today?", href: "/journal/new", rank: 23 });
-    extra.push({ key: "training", when: "This week", title: "Take a training", sub: "Short courses to grow and lead", href: "/training", rank: 24 });
-    extra.push({ key: "library", when: "Anytime", title: "Explore the library", sub: "Articles, videos and guides", href: "/library", rank: 25 });
+    extra.push({ key: "training", when: "This week", title: "Take a training", sub: "Short courses to grow and lead", href: "/resources/academy/explore", rank: 24 });
+    extra.push({ key: "library", when: "Anytime", title: "Explore the library", sub: "Articles, videos and guides", href: "/resources/library", rank: 25 });
     items.push(...extra.slice(0, Math.max(0, UP_NEXT_MAX - items.length)));
 
     return items.sort((a, b) => a.rank - b.rank);

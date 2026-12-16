@@ -68,6 +68,18 @@ export function Folders({ counts, onOpenKind }: { counts: Partial<Record<Journal
         </div>
       </section>
 
+      <section>
+        <p className="mb-2 px-1 text-[13px] font-extrabold tracking-[0.1em] text-ink-muted">TOGETHER AND MORE</p>
+        <div className="glass-card divide-y divide-[var(--glass-line)] overflow-hidden rounded-card">
+          <Row href="/journal/shared" lead={icon(paths.users)} title="Shared with me" sub="Entries, projects, boards and notes" />
+          <Row href="/journal/notes" lead={icon(paths.pencil)} title="Team notes" sub="Write together" />
+          <Row href="/journal/boards" lead={icon(paths.star)} title="Vision boards" sub="See it. Plan it. Live it." />
+          <Row href="/journal/events" lead={icon(paths.calendar)} title="Events" sub="Official conferences and trainings" />
+          <Row href="/journal/lookback/past" lead={icon(paths.history)} title="Look-backs" sub="Your months, only you" />
+          <Row href="/journal/materials" lead={icon(paths.download)} title="Storage" sub="Files you have added" />
+        </div>
+      </section>
+
       {d && d.tags.length > 0 && (
         <section>
           <p className="mb-2 px-1 text-[13px] font-extrabold tracking-[0.1em] text-ink-muted">TAGS</p>

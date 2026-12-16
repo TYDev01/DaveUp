@@ -16,9 +16,9 @@ const ACTIVITY_MAX = 80;
 const DAY = 86_400_000;
 
 function groupOf(kind: string): ActivityItemDto["group"] {
-  if (/^(relationship\.(requested|invited|suggested)|admin\.)/.test(kind)) return "requests";
-  if (/^(relationship|plan|meeting|check|discipler)\./.test(kind)) return "growth";
-  if (/^(member|church|cell|billing)\./.test(kind)) return "organization";
+  if (/^(relationship\.(requested|invited|suggested)|admin\.|together\.(task|edit_request)$|event\.(invited|request)$)/.test(kind)) return "requests";
+  if (/^(relationship|plan|meeting|check|discipler|course|certificate)\./.test(kind)) return "growth";
+  if (/^(member|church|cell|billing|event)\./.test(kind)) return "organization";
   return "other";
 }
 

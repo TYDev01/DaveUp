@@ -7,6 +7,7 @@ import { JOURNAL_KIND_LABEL, type JournalEntryDto, type JournalMilestone, type J
 import { Button, ErrorText, Sheet, inputClass } from "@/components/ui";
 import { Check, Svg, paths } from "@/components/glass";
 import { api, useAction } from "@/lib/api";
+import { AssignedToMe, ProjectsList } from "@/components/together/Projects";
 import { dueLabel, todayIso } from "./format";
 
 export const PRIORITY_LABEL: Record<JournalPriority, string> = { low: "Low", medium: "Medium", high: "High" };
@@ -187,8 +188,8 @@ function endOfToday() {
 const chip = (on: boolean) => `min-h-[38px] shrink-0 rounded-full px-3.5 text-[13.5px] font-semibold ${on ? "bg-ink text-surface" : "glass-pill text-ink-muted hover:text-ink"}`;
 
 /** The Plans tab: Tasks, Goals, Projects. */
-export function PlansTab({ plans, onChange }: { plans: JournalEntryDto[]; onChange: (e: JournalEntryDto) => void }) {
-  const [sub, setSub] = useState<"tasks" | "goals" | "projects">("tasks");
+export function PlansTab({ plans, onChange, initial }: { /** Open on this part ("projects"). */ initial?: string | null; plans: JournalEntryDto[]; onChange: (e: JournalEntryDto) => void }) {
+  const [sub, setSub] = useState<"tasks" | "goals" | "projects">(initial === "projects" || initial === "goals" ? initial : "tasks");
   const [show, setShow] = useState<Show>("open");
   const [layout, setLayout] = useState<"list" | "board">("list");
   const [goalTab, setGoalTab] = useState<"active" | "achieved">("active");
@@ -219,6 +220,7 @@ export function PlansTab({ plans, onChange }: { plans: JournalEntryDto[]; onChan
 
       {sub === "tasks" && (
         <>
+          <AssignedToMe />
           <div className="flex items-center justify-between gap-2">
             {layout === "list" ? (
               <label className="flex items-center gap-2 text-[13.5px] font-semibold text-ink-muted">
@@ -289,10 +291,9 @@ export function PlansTab({ plans, onChange }: { plans: JournalEntryDto[]; onChan
       )}
 
       {sub === "projects" && (
-        <>
-          {projects.length === 0 ? (
-            <p className="glass-card rounded-card p-4 text-[14px] text-ink-muted">No projects yet. A project groups the tasks and goals for one piece of work.</p>
-          ) : (
+        // Projects written as Journal entries before shared projects stay where they were.
+        <ProjectsList>
+          {projects.length > 0 && (
             <div className="space-y-3">
               {projects.map((p) => {
                 const kids = childrenOf(p.id);
@@ -312,8 +313,7 @@ export function PlansTab({ plans, onChange }: { plans: JournalEntryDto[]; onChan
               })}
             </div>
           )}
-          <NewButtons kinds={["project"]} />
-        </>
+        </ProjectsList>
       )}
     </div>
   );
