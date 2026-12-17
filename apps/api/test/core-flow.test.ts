@@ -3,6 +3,7 @@
 // the test database.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
+import { sql } from "kysely";
 import { itemsFor, isoDay, addDays, questionsFor } from "@daveup/shared";
 import { migrate } from "../src/db/migrate";
 import { buildServer } from "../src/server";
@@ -717,7 +718,8 @@ describe("email sign-in and notifications", () => {
       expect(row.next_attempt_at.getTime()).toBeGreaterThan(Date.now());
 
       fail = false;
-      await ownerDb.updateTable("notification").set({ next_attempt_at: new Date() }).where("id", "=", n.id).execute();
+      // The database clock decides what is due, so set the time with it too.
+      await ownerDb.updateTable("notification").set({ next_attempt_at: sql<Date>`clock_timestamp()` }).where("id", "=", n.id).execute();
       await deliverPending();
       row = await ownerDb.selectFrom("notification").selectAll().where("id", "=", n.id).executeTakeFirstOrThrow();
       expect(row.status).toBe("sent");

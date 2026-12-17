@@ -92,7 +92,7 @@ npm install
 npm run db:up
 ```
 
-Postgres runs on host port **5433** (not 5432, to avoid clashing with a local install). On first boot, `infra/postgres/init/01-roles.sql` creates:
+Postgres runs on host port **5434** (not 5432 or 5433, to avoid clashing with local installs). On first boot, `infra/postgres/init/01-roles.sql` creates:
 
 - `daveup_owner`: owns the schema and runs migrations
 - `daveup_app`: what the API uses for church data; subject to row-level security
@@ -147,8 +147,8 @@ cp apps/web/.env.example apps/web/.env.local
 | Variable | Default (development) | Notes |
 |---|---|---|
 | `PORT` | `4000` | API port |
-| `OWNER_DATABASE_URL` | `postgres://daveup_owner:daveup_owner_dev@localhost:5433/daveup` | Required in production. Migrations, sign-in, church lookup. Bypasses RLS. |
-| `APP_DATABASE_URL` | `postgres://daveup_app:daveup_app_dev@localhost:5433/daveup` | Required in production. All church-scoped requests. Subject to RLS. |
+| `OWNER_DATABASE_URL` | `postgres://daveup_owner:daveup_owner_dev@localhost:5434/daveup` | Required in production. Migrations, sign-in, church lookup. Bypasses RLS. |
+| `APP_DATABASE_URL` | `postgres://daveup_app:daveup_app_dev@localhost:5434/daveup` | Required in production. All church-scoped requests. Subject to RLS. |
 | `AUTH_SECRET` | `local-dev-secret-not-for-production` | Required in production. Hashes sign-in codes and session tokens. |
 | `SESSION_DAYS` | `30` | Session lifetime |
 | `BREVO_API_KEY` | (unset) | Brevo transactional email. Production needs Brevo or an SMTP server. Without either, development prints emails (and sign-in codes) in the API terminal. |
@@ -527,7 +527,7 @@ node node_modules/tsx/dist/cli.mjs watch apps/api/src/index.ts              # AP
 ```
 
 **Port 5432 is already in use.**
-That's expected: DaveUp's Postgres uses 5433.
+That's expected: DaveUp's Postgres uses 5434.
 
 **Docker commands hang.**
 Docker Desktop may have stopped responding, for example after the disk filled up. Free some space and restart Docker Desktop, then run `npm run db:up` again.
