@@ -6,6 +6,12 @@ export interface ActivityItemDto {
   kind: string;
   /** Requests, plans and meetings with your discipler or disciples, or about your organization. */
   group: "requests" | "growth" | "organization" | "other";
+  /** The part of DaveUp it opens in. */
+  source: "spaces" | "journal" | "resources" | "growth" | "organization";
+  /** Who did it, when it was a person in your organization. */
+  byName: string | null;
+  /** Someone asked to join a space you lead; null once anyone has answered. */
+  request: { spaceId: string; personId: string } | null;
   title: string;
   text: string | null;
   href: string | null;
@@ -18,13 +24,17 @@ export interface ActivityDto {
   unread: number;
 }
 
-/** A birthday someone chose to share, in your current organization. */
+/** A birthday or wedding anniversary someone chose to share, in your current organization. */
 export interface CelebrationDto {
   personId: string;
   fullName: string;
   preferredName: string | null;
   title: string | null;
-  kind: "birthday";
+  kind: "birthday" | "anniversary";
+  /** Anniversaries: how many years. */
+  years: number | null;
+  /** What is happening with this year's greeting (administrators only). */
+  state: "sent" | "skipped" | "scheduled" | "automatic" | null;
   month: number;
   day: number;
   /** 0 today, 1 tomorrow… */
@@ -36,13 +46,3 @@ export interface CelebrationDto {
 
 /** How far ahead Celebrations looks. */
 export const CELEBRATION_DAYS = 60;
-
-/** Merge fields for greeting templates. */
-export function greetingFor(template: string, p: { fullName: string; preferredName: string | null; title: string | null }): string {
-  const first = p.fullName.trim().split(/\s+/)[0] ?? p.fullName;
-  const preferred = p.preferredName?.trim() || first;
-  const titleName = p.title?.trim() ? `${p.title.trim()} ${preferred}` : preferred;
-  return template.replace(/\{preferred_name\}/g, preferred).replace(/\{title_name\}/g, titleName).replace(/\{first_name\}/g, first);
-}
-
-export const DEFAULT_BIRTHDAY_TEMPLATE = "Happy birthday, {title_name}! 🎉 Thanking God for you today. May this year be your best yet.";

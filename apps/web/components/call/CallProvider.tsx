@@ -9,8 +9,10 @@ import { CALL_RING_SECONDS, type CallJoinDto, type CallMedia } from "@daveup/sha
 import { api, ApiError } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
-import { Initials } from "../ui";
+import { connectedSound, endedSound, startRing, stopRing } from "@/lib/sounds";
+import { Av, Ic } from "../spaces/kit";
 import type { ActiveCall } from "./CallScreen";
+import { EndedPanel, PreJoin, type Ended, type Wanted } from "./Panels";
 import { CallIcon } from "./icons";
 
 export { CallIcon };
@@ -21,6 +23,7 @@ interface Incoming {
   callId: string;
   conversationId: string;
   media: CallMedia;
+  fromId: string;
   fromName: string;
   title: string;
 }
@@ -29,46 +32,14 @@ type Active = ActiveCall;
 
 interface CallValue {
   active: { callId: string; conversationId: string } | null;
-  start: (conversationId: string, media: CallMedia, title: string) => Promise<void>;
+  /** Call from a conversation. One person rings at once; a group gets ready first. Already in a call: back to it. */
+  request: (conversationId: string, media: CallMedia, title: string, direct: boolean) => void;
+  /** Join a call that is under way. */
   join: (callId: string, title: string) => Promise<void>;
-  error: string | null;
 }
 
-const Ctx = createContext<CallValue>({ active: null, start: async () => {}, join: async () => {}, error: null });
+const Ctx = createContext<CallValue>({ active: null, request: () => {}, join: async () => {} });
 export const useCalls = () => useContext(Ctx);
-
-/** A soft two-tone ring, made in the browser (no audio file to load). */
-function useRingtone(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    let ctx: AudioContext | null = null;
-    try {
-      ctx = new AudioContext();
-    } catch {
-      return;
-    }
-    const beep = () => {
-      if (!ctx) return;
-      for (const [freq, at] of [[880, 0], [660, 0.25]] as const) {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.frequency.value = freq;
-        g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
-        g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + at + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.22);
-        o.connect(g).connect(ctx.destination);
-        o.start(ctx.currentTime + at);
-        o.stop(ctx.currentTime + at + 0.25);
-      }
-    };
-    beep();
-    const t = setInterval(beep, 2000);
-    return () => {
-      clearInterval(t);
-      void ctx?.close();
-    };
-  }, [on]);
-}
 
 export function CallProvider({ children }: { children: ReactNode }) {
   const { me } = useSession();
@@ -77,10 +48,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const [over, setOver] = useState<Ended | null>(null);
+  const [min, setMin] = useState(false);
   const activeRef = useRef<Active | null>(null);
   activeRef.current = active;
 
-  useRingtone(!!incoming && !active);
+  const ringing = !!incoming && !active;
+  useEffect(() => {
+    if (!ringing) return;
+    startRing("incoming");
+    return stopRing;
+  }, [ringing]);
 
   // Stop ringing after a while even if the "ended" event is missed.
   useEffect(() => {
@@ -94,10 +73,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!a) return;
     activeRef.current = null;
     setActive(null);
+    setMin(false);
     a.room.removeAllListeners();
     void a.room.disconnect();
-    if (message) {
-      setEnded(message);
+    stopRing();
+    endedSound();
+    // Nobody came: a line is enough. Otherwise the summary, with room for notes.
+    if (a.met.size) setOver({ title: a.title, direct: a.direct, people: a.met.size + 1, seconds: Math.max(1, Math.round((Date.now() - a.startedAt) / 1000)) });
+    else {
+      setEnded(message && a.direct ? "No answer" : "Call ended");
       setTimeout(() => setEnded(null), 4000);
     }
   }, []);
@@ -111,7 +95,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   useRealtimeEvent((e) => {
     if (e.type === "call.ring" && e.fromId !== me?.person.id && !activeRef.current) {
-      setIncoming({ callId: e.callId, conversationId: e.conversationId, media: e.media, fromName: e.fromName, title: e.title });
+      setIncoming({ callId: e.callId, conversationId: e.conversationId, media: e.media, fromId: e.fromId, fromName: e.fromName, title: e.title });
+      setWanted(null);
     }
     if (e.type === "call.ended") {
       setIncoming((i) => (i?.callId === e.callId ? null : i));
@@ -130,7 +115,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const connect = useCallback(
-    async (getJoin: () => Promise<CallJoinDto>, title: string) => {
+    async (getJoin: () => Promise<CallJoinDto>, title: string, o: { direct: boolean; mic: boolean; cam: boolean; calling?: boolean }) => {
       if (activeRef.current || connecting) return;
       setError(null);
       setConnecting(true);
@@ -142,13 +127,24 @@ export function CallProvider({ children }: { children: ReactNode }) {
         room.on(lk.RoomEvent.Disconnected, () => {
           if (activeRef.current?.room === room) finish("Call ended");
         });
+        const a: Active = { callId: j.call.id, conversationId: j.call.conversationId, title, media: j.call.media, room, startedAt: Date.now(), canModerate: j.canModerate, direct: o.direct, met: new Set() };
+        const arrived = (id: string) => {
+          if (o.direct && !a.met.size) a.startedAt = Date.now();
+          a.met.add(id);
+          stopRing();
+          connectedSound();
+        };
+        room.on(lk.RoomEvent.ParticipantConnected, (p) => arrived(p.identity));
         await room.connect(j.url, j.token);
-        const a: Active = { callId: j.call.id, conversationId: j.call.conversationId, title, media: j.call.media, room, startedAt: Date.now(), canModerate: j.canModerate };
+        for (const id of room.remoteParticipants.keys()) a.met.add(id);
         activeRef.current = a;
+        setMin(false);
         setActive(a);
+        if (o.direct && o.calling && !a.met.size) startRing("outgoing");
+        else connectedSound();
         try {
-          await room.localParticipant.setMicrophoneEnabled(true);
-          if (j.call.media === "video") await room.localParticipant.setCameraEnabled(true);
+          await room.localParticipant.setMicrophoneEnabled(o.mic);
+          if (o.cam) await room.localParticipant.setCameraEnabled(true);
         } catch {
           setError("Allow microphone and camera access in your browser to be heard and seen.");
         }
@@ -163,17 +159,31 @@ export function CallProvider({ children }: { children: ReactNode }) {
   );
 
   const start = useCallback(
-    (conversationId: string, media: CallMedia, title: string) =>
-      connect(() => api<CallJoinDto>(`/conversations/${conversationId}/calls`, { method: "POST", body: { media } }), title),
+    (conversationId: string, media: CallMedia, title: string, o: { direct: boolean; mic: boolean; cam: boolean }) =>
+      connect(() => api<CallJoinDto>(`/conversations/${conversationId}/calls`, { method: "POST", body: { media } }), title, { ...o, calling: true }),
     [connect],
   );
-  const join = useCallback((callId: string, title: string) => connect(() => api<CallJoinDto>(`/calls/${callId}/join`, { method: "POST" }), title), [connect]);
+  const enter = useCallback((callId: string, title: string, o: { direct: boolean; mic: boolean; cam: boolean }) => connect(() => api<CallJoinDto>(`/calls/${callId}/join`, { method: "POST" }), title, o), [connect]);
+  const request = useCallback(
+    (conversationId: string, media: CallMedia, title: string, direct: boolean) => {
+      if (activeRef.current) return setMin(false);
+      if (direct) void start(conversationId, media, title, { direct, mic: true, cam: media === "video" });
+      else setWanted({ title, media, conversationId });
+    },
+    [start],
+  );
+  const join = useCallback(async (callId: string, title: string) => {
+    if (activeRef.current) return setMin(false);
+    setWanted({ title, media: "video", callId });
+  }, []);
 
   const accept = async () => {
     const i = incoming;
     if (!i) return;
     setIncoming(null);
-    await join(i.callId, i.title);
+    const direct = i.title === i.fromName;
+    if (!direct) return setWanted({ title: i.title, media: i.media, callId: i.callId });
+    await enter(i.callId, i.title, { direct, mic: true, cam: i.media === "video" });
   };
   const decline = async () => {
     const i = incoming;
@@ -182,11 +192,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ active: active ? { callId: active.callId, conversationId: active.conversationId } : null, start, join, error }}>
+    <Ctx.Provider value={{ active: active ? { callId: active.callId, conversationId: active.conversationId } : null, request, join }}>
       {children}
       {incoming && !active && <IncomingCard call={incoming} onAccept={accept} onDecline={decline} busy={connecting} />}
-      {active && <CallScreen call={active} onLeave={leave} />}
-      {connecting && !active && (
+      {active && <CallScreen call={active} min={min} setMin={setMin} onLeave={leave} />}
+      {wanted && !active && (
+        <PreJoin
+          w={wanted}
+          busy={connecting}
+          onClose={() => setWanted(null)}
+          onJoin={async (mic, cam) => {
+            const w = wanted;
+            const o = { direct: false, mic, cam };
+            await (w.callId ? enter(w.callId, w.title, o) : start(w.conversationId!, cam ? "video" : w.media, w.title, o));
+            setWanted(null);
+          }}
+        />
+      )}
+      {over && !active && <EndedPanel e={over} onClose={() => setOver(null)} />}
+      {connecting && !active && !wanted && (
         <Toast>
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Connecting the call…
         </Toast>
@@ -216,29 +240,32 @@ function Toast({ children, onClose, tone = "dark" }: { children: ReactNode; onCl
 
 function IncomingCard({ call, onAccept, onDecline, busy }: { call: Incoming; onAccept: () => void; onDecline: () => void; busy: boolean }) {
   const group = call.title !== call.fromName;
+  const kind = call.media === "video" ? "video" : "voice";
   return (
-    <div role="alertdialog" aria-label={`Incoming call from ${call.fromName}`} className="fixed inset-x-3 top-3 z-[80] mx-auto max-w-sm rounded-card bg-brand-deep p-5 text-white shadow-2xl md:right-6 md:left-auto md:top-6">
-      <div className="flex items-center gap-3">
-        <span className="relative flex">
-          <span className="absolute inset-0 animate-ping rounded-full bg-white/30" />
-          <Initials name={call.title} size={52} />
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-[17px] font-bold">{call.title}</p>
-          <p className="text-[14px] text-white/75">
-            {group ? `${call.fromName} started a ${call.media === "video" ? "video" : "voice"} call` : `Incoming ${call.media === "video" ? "video" : "voice"} call`}
-          </p>
+    <div className="sp sp-host" style={{ zIndex: 85 }}>
+      <div className="sp-call-v sp-inc" role="alertdialog" aria-label={`Incoming ${kind} call from ${call.fromName}`}>
+        <div className="hd">
+          <div style={{ flex: 1 }}>
+            <b>Incoming {kind} call</b>
+            <small>{group ? call.title : "DaveUp"}</small>
+          </div>
         </div>
-      </div>
-      <div className="mt-5 flex gap-3">
-        <button onClick={onDecline} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-danger font-bold hover:bg-danger-dark">
-          {group ? "Dismiss" : "Decline"}
-        </button>
-        <button disabled={busy} onClick={onAccept} className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-ok font-bold hover:brightness-110 disabled:opacity-60">
-          <CallIcon name={call.media === "video" ? "video" : "phone"} size={20} /> {group ? "Join" : "Answer"}
-        </button>
+        <div className="sp-tiles" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, textAlign: "center" }}>
+          <Av id={call.fromId} name={call.fromName} s={120} dot={false} />
+          <h2 style={{ margin: "6px 0 0", fontSize: 26, color: "#fff" }}>{call.fromName}</h2>
+          <small style={{ color: "#9AA6C0", fontSize: 15 }}>{group ? `started a ${kind} call in ${call.title}` : "is calling you…"}</small>
+        </div>
+        <div className="sp-ctl" style={{ gap: 56, alignItems: "flex-start" }}>
+          {([["end", "Decline", onDecline], ["acc", group ? "Join" : "Accept", onAccept]] as const).map(([cls, label, fn]) => (
+            <div key={cls} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+              <button type="button" className={cls} aria-label={label} disabled={busy} autoFocus={cls === "acc"} onClick={fn}>
+                <Ic n={cls === "acc" && call.media === "video" ? "video" : "phone"} s={26} />
+              </button>
+              <small style={{ color: "#fff", fontSize: 13 }}>{label}</small>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
-

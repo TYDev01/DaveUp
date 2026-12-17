@@ -191,7 +191,7 @@ export async function eventRoutes(app: FastifyInstance) {
       minutes: s.minutes,
       place: s.place,
       venue: s.venue,
-      waitingRoom: s.waiting_room,
+      waitingRoom: s.waiting_room, locked: s.locked,
       video: s.video,
       attendance: s.attendance,
       minPercent: s.min_percent,
@@ -497,6 +497,11 @@ export async function eventRoutes(app: FastifyInstance) {
     if (s.ended_at) return { ...base, state: "ended" };
     const t = Date.now();
     if (!host && (t < s.starts_at.getTime() - OPENS_BEFORE || t > s.starts_at.getTime() + s.minutes * MIN + CLOSES_AFTER)) return { ...base, state: "closed" };
+    if (s.locked && !host) {
+      // Whoever was in or already waiting keeps their place; the door is shut for everyone else.
+      const known = await ownerDb.selectFrom("event_attendance").select("room").where("session_id", "=", id).where("person_id", "=", personId).executeTakeFirst();
+      if (!known?.room) return { ...base, state: "locked" };
+    }
     const a = await ownerDb.transaction().execute(async (tx) => {
       await tx.insertInto("event_attendance").values({ session_id: id, person_id: personId }).onConflict((oc) => oc.doNothing()).execute();
       const was = await tx.selectFrom("event_attendance").selectAll().where("session_id", "=", id).where("person_id", "=", personId).forUpdate().executeTakeFirstOrThrow();
@@ -527,6 +532,12 @@ export async function eventRoutes(app: FastifyInstance) {
       if (action === "remove") await removeParticipant(roomName(id), personId).catch(() => {});
     }
     return roster(s);
+  });
+  app.post("/events/sessions/:id/lock", async (req) => {
+    const { s } = await hosted(requireAuth(req).personId, parse(IdParam, req.params).id);
+    const { locked } = parse(z.object({ locked: z.boolean() }), req.body);
+    await ownerDb.updateTable("event_session").set({ locked }).where("id", "=", s.id).execute();
+    return { locked };
   });
   app.post("/events/sessions/:id/end", async (req) => {
     const { s } = await hosted(requireAuth(req).personId, parse(IdParam, req.params).id);

@@ -121,5 +121,7 @@ export function titleFor(path: string): string {
   if (path.startsWith("/journal")) return "Journal";
   if (path.startsWith("/resources")) return "Resources";
   if (path.startsWith("/tools")) return "Tools";
+  if (path.startsWith("/activity")) return "Notifications";
+  if (path.startsWith("/celebrations")) return "Celebrations";
   return "Home";
 }

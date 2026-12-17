@@ -1,8 +1,9 @@
 "use client";
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { MeDto } from "@daveup/shared";
 import { useApi } from "./api";
+import { draftsBelongTo } from "./drafts";
 
 interface SessionValue {
   me: MeDto | null;
@@ -15,6 +16,8 @@ const SessionContext = createContext<SessionValue>({ me: null, loading: true, re
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { data, loading, reload, error } = useApi<MeDto>("/me");
   const me = error?.status === 401 ? null : data;
+  // Before anything below reads a draft.
+  useMemo(() => me && typeof window !== "undefined" && draftsBelongTo(me.person.id), [me?.person.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return <SessionContext.Provider value={{ me, loading, reload }}>{children}</SessionContext.Provider>;
 }
 

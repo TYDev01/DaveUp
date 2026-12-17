@@ -28,7 +28,7 @@ import { departmentNames } from "./setup";
 import { avatarVersionOf } from "./avatars";
 
 async function loadMe(personId: string, activeChurchId: string | null, personal = false): Promise<MeDto> {
-  const person = await ownerDb.selectFrom("person").select(["id", "full_name", "phone", "email", "email_verified_at", "notify_email", "is_super_admin", "birth_month", "birth_day", "birthday_visible", "preferred_name", "title"]).where("id", "=", personId).executeTakeFirstOrThrow();
+  const person = await ownerDb.selectFrom("person").select(["id", "full_name", "phone", "email", "email_verified_at", "notify_email", "is_super_admin", "birth_month", "birth_day", "birthday_visible", "preferred_name", "title", "wedding_on"]).where("id", "=", personId).executeTakeFirstOrThrow();
   const all = await memberships(personId);
   const m = await currentMembership(personId, activeChurchId, personal);
   // For the organization switcher: each organization's plan, and where this person is an approved discipler.
@@ -73,6 +73,7 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
       avatarVersion: await avatarVersionOf(personId),
       birthday: person.birth_month && person.birth_day ? { month: person.birth_month, day: person.birth_day } : null,
       birthdayVisible: person.birthday_visible,
+      weddingOn: person.wedding_on,
       preferredName: person.preferred_name,
       title: person.title,
     },
@@ -207,6 +208,7 @@ export async function churchRoutes(app: FastifyInstance) {
         ...(body.notifyEmail !== undefined ? { notify_email: body.notifyEmail } : {}),
         ...(body.birthday !== undefined ? { birth_month: body.birthday?.month ?? null, birth_day: body.birthday?.day ?? null } : {}),
         ...(body.birthdayVisible !== undefined ? { birthday_visible: body.birthdayVisible } : {}),
+        ...(body.weddingOn !== undefined ? { wedding_on: body.weddingOn } : {}),
         ...(body.preferredName !== undefined ? { preferred_name: body.preferredName || null } : {}),
         ...(body.title !== undefined ? { title: body.title || null } : {}),
         // The first time only: when they agreed.

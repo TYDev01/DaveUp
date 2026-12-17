@@ -3,6 +3,8 @@ import { Bricolage_Grotesque, Crimson_Text, Inter, Plus_Jakarta_Sans } from "nex
 import { SessionProvider } from "@/lib/session";
 import { RealtimeProvider } from "@/lib/realtime";
 import { AvatarProvider } from "@/lib/avatars";
+import { SpacesProvider } from "@/components/spaces/live";
+import { LayersProvider } from "@/components/spaces/kit";
 import { CallProvider } from "@/components/call/CallProvider";
 import { VisitTracker } from "@/components/VisitTracker";
 import { ReminderRunner } from "@/lib/reminders";
@@ -61,9 +63,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <SessionProvider>
           <AvatarProvider>
             <RealtimeProvider>
-              <CallProvider>
-                <ReminderRunner>{children}</ReminderRunner>
-              </CallProvider>
+              <SpacesProvider>
+                <CallProvider>
+                  <LayersProvider>
+                    <ReminderRunner>{children}</ReminderRunner>
+                  </LayersProvider>
+                </CallProvider>
+              </SpacesProvider>
             </RealtimeProvider>
           </AvatarProvider>
         </SessionProvider>

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DisciplerCardDto, RelationshipDto } from "@daveup/shared";
 import { Button, Card, ErrorText, H1, Initials, Loading, Screen, TopBar, inputClass } from "@/components/ui";
@@ -82,6 +83,9 @@ export default function ChooseDiscipler() {
           );
         })}
       </div>
+      <p className="mt-6 text-center text-[14px] text-ink-muted">
+        New to this? See <Link href="/discipleship" className="font-semibold text-ink underline underline-offset-2">how discipleship works</Link>.
+      </p>
     </Screen>
   );
 }

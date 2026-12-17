@@ -259,6 +259,12 @@ describe("official events", () => {
     const csv = await req(ann, "GET", `/events/${e.id}/attendance.csv`);
     expect(csv.body).toContain('"Out Sider","Absent"');
 
+    // A locked meeting lets nobody new in, and only a host may lock it.
+    expect((await req(out, "POST", `/events/sessions/${s}/lock`, { locked: true })).status).toBe(403);
+    expect((await req(ann, "POST", `/events/sessions/${s}/lock`, { locked: true })).body).toEqual({ locked: true });
+    expect((await req(ann, "GET", `/events/${e.id}`)).body.sessions[0].locked).toBe(true);
+    expect((await req(ann, "POST", `/events/sessions/${s}/lock`, { locked: false })).body).toEqual({ locked: false });
+
     // A material that opens later is listed but locked.
     e = (await req(ann, "POST", `/events/${e.id}/materials`, { title: "Manual", url: "https://example.com/m", release: "at", opensAt: "2030-05-01T08:00:00.000Z" })).body;
     await req(ann, "POST", `/events/${e.id}/materials`, { title: "Draft", url: "https://example.com/d", release: "draft" });

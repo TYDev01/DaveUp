@@ -11,7 +11,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { RoomEvent, Track, type Participant, type RemoteTrack, type Room } from "livekit-client";
 import { CALL_REACTIONS } from "@daveup/shared";
 import { api } from "@/lib/api";
-import { Initials } from "../ui";
+import { messageSound } from "@/lib/sounds";
+import { Av, Btn, Ic, Row, Sheet, type IcName } from "../spaces/kit";
 import { CallIcon } from "./icons";
 
 export interface ActiveCall {
@@ -23,6 +24,10 @@ export interface ActiveCall {
   startedAt: number;
   /** A leader in a group call: may mute other people. */
   canModerate: boolean;
+  /** One to one. */
+  direct: boolean;
+  /** Everyone else who has been in it while you were. */
+  met: Set<string>;
 }
 
 type Person = { p: Participant; local: boolean };
@@ -120,31 +125,33 @@ interface TileProps {
   onSelect?: () => void;
   selectLabel?: string;
   onMute?: () => void;
+  hand?: boolean;
   extra?: ReactNode;
 }
 
 /** One person. Fills whatever box it is given; the layout decides the box. */
-function Tile({ p, local, initials = 72, fit = "contain", compact, className = "", onSelect, selectLabel, onMute, extra }: TileProps) {
+function Tile({ p, local, initials = 72, fit = "contain", compact, className = "", onSelect, selectLabel, onMute, hand, extra }: TileProps) {
   const cam = p.getTrackPublication(Track.Source.Camera);
   const camTrack = cam && !cam.isMuted ? cam.track : undefined;
   const micOn = p.isMicrophoneEnabled;
   const Box = onSelect ? "button" : "div";
   return (
-    <div className={`relative h-full w-full min-h-0 min-w-0 overflow-hidden rounded-2xl bg-[#0B1838] ${className}`}>
+    <div className={`relative h-full w-full min-h-0 min-w-0 overflow-hidden rounded-[22px] border border-white/10 bg-[#0E1424] ${className}`}>
       <Box
         {...(onSelect ? { type: "button" as const, onClick: onSelect, "aria-label": selectLabel } : {})}
         className="flex h-full w-full items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
       >
-        {camTrack ? <VideoTrack track={camTrack} mirror={local} fit={fit} /> : <Initials name={p.name || "?"} size={initials} />}
+        {camTrack ? <VideoTrack track={camTrack} mirror={local} fit={fit} /> : <Av id={p.identity} name={p.name || "?"} s={initials} dot={false} />}
       </Box>
       {/* Speaking outline drawn on top, so video never hides it and nothing outside clips it. */}
-      <span className={`pointer-events-none absolute inset-0 rounded-2xl border-2 transition-colors ${p.isSpeaking ? "border-ok" : "border-transparent"}`} />
+      <span className={`pointer-events-none absolute inset-0 rounded-[22px] border-[3px] transition-colors ${p.isSpeaking ? "border-[#5B8CFF]" : "border-transparent"}`} />
       <span
-        className={`pointer-events-none absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-lg bg-black/60 font-semibold ${compact ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-1 text-[13px]"}`}
+        className={`pointer-events-none absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-lg bg-black/60 font-semibold ${compact ? "px-1.5 py-0.5 text-[12px]" : "px-2 py-1 text-[13px]"}`}
       >
-        {!micOn && <CallIcon name="micOff" size={compact ? 11 : 14} />}
+        <Ic n={micOn ? "mic" : "micOff"} s={compact ? 12 : 13} />
         <span className="truncate">{local ? "You" : p.name || "Member"}</span>
-        {isLeader(p) && !compact && <span className="shrink-0 rounded bg-white/20 px-1 text-[10px] font-bold uppercase tracking-wide">Leader</span>}
+        {hand && <span role="img" aria-label="Hand raised"><Ic n="hand" s={13} /></span>}
+        {isLeader(p) && !compact && <span className="shrink-0 rounded bg-white/20 px-1 text-[12px] font-bold tracking-wide">Leader</span>}
       </span>
       {onMute && micOn && !local && (
         <button
@@ -372,26 +379,178 @@ function ReactionLayer({ floating }: { floating: Floating[] }) {
       {floating.map((f) => (
         <div key={f.id} className="absolute bottom-4 flex flex-col items-center" style={{ left: `${f.left}%`, animation: "daveup-rise 3.2s ease-out forwards" }}>
           <span className="text-[40px] leading-none drop-shadow-lg">{f.emoji}</span>
-          <span className="mt-1 max-w-[120px] truncate rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold">{f.name}</span>
+          <span className="mt-1 max-w-[120px] truncate rounded-full bg-black/55 px-2 py-0.5 text-[12px] font-semibold">{f.name}</span>
         </div>
       ))}
     </div>
   );
 }
 
+// ---- Chat and raised hands ----
+// Both travel through the call itself and are gone when it ends.
+
+interface Said { id: number; name: string; mine: boolean; text: string }
+const CHAT_TOPIC = "chat";
+const HAND_TOPIC = "hand";
+
+function useTalk(room: Room) {
+  const [said, setSaid] = useState<Said[]>([]);
+  const [unread, setUnread] = useState(0);
+  const [hands, setHands] = useState<Set<string>>(new Set());
+  const open = useRef(false);
+  const mine = useRef(false);
+  const seq = useRef(0);
+  const post = useCallback((topic: string, v: object) => room.localParticipant.publishData(encoder.encode(JSON.stringify(v)), { reliable: true, topic }).catch(() => {}), [room]);
+  useEffect(() => {
+    const mark = (id: string, up: boolean) =>
+      setHands((h) => {
+        const n = new Set(h);
+        if (up) n.add(id);
+        else n.delete(id);
+        return n;
+      });
+    const onData = (payload: Uint8Array, p?: Participant, _kind?: unknown, topic?: string) => {
+      if (!p || (topic !== CHAT_TOPIC && topic !== HAND_TOPIC)) return;
+      try {
+        const v = JSON.parse(decoder.decode(payload)) as { text?: unknown; up?: unknown };
+        if (topic === HAND_TOPIC) return mark(p.identity, v.up === true);
+        if (typeof v.text !== "string" || !v.text.trim()) return;
+        setSaid((l) => [...l.slice(-199), { id: ++seq.current, name: p.name || "Member", mine: false, text: (v.text as string).slice(0, 1000) }]);
+        messageSound();
+        if (!open.current) setUnread((n) => n + 1);
+      } catch {
+        /* not ours */
+      }
+    };
+    const onGone = (p: Participant) => mark(p.identity, false);
+    // Someone new does not know your hand is up.
+    const onNew = () => mine.current && void post(HAND_TOPIC, { up: true });
+    room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.ParticipantDisconnected, onGone);
+    room.on(RoomEvent.ParticipantConnected, onNew);
+    return () => {
+      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.ParticipantDisconnected, onGone);
+      room.off(RoomEvent.ParticipantConnected, onNew);
+    };
+  }, [room, post]);
+  return {
+    said,
+    unread,
+    hands,
+    raise: () => {
+      mine.current = !mine.current;
+      const up = mine.current;
+      const id = room.localParticipant.identity;
+      setHands((h) => {
+        const n = new Set(h);
+        if (up) n.add(id);
+        else n.delete(id);
+        return n;
+      });
+      void post(HAND_TOPIC, { up });
+    },
+    say: (text: string) => {
+      setSaid((l) => [...l.slice(-199), { id: ++seq.current, name: "You", mine: true, text }]);
+      void post(CHAT_TOPIC, { text });
+    },
+    show: (v: boolean) => {
+      open.current = v;
+      if (v) setUnread(0);
+    },
+  };
+}
+
+function ChatSheet({ said, say, onClose }: { said: Said[]; say: (t: string) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [said.length]);
+  const send = () => {
+    if (!text.trim()) return;
+    say(text.trim().slice(0, 1000));
+    setText("");
+  };
+  return (
+    <Sheet title="In-call chat" onClose={onClose}>
+      <div aria-live="polite" style={{ minHeight: 120, maxHeight: 260, overflow: "auto", display: "flex", flexDirection: "column", gap: 6, padding: "4px 0" }}>
+        {!said.length && <p style={{ color: "var(--t2)", fontSize: 14, textAlign: "center", margin: "28px 0" }}>No messages yet. Chat stays in this meeting.</p>}
+        {said.map((x) => (
+          <div key={x.id} className={`sp-m${x.mine ? " me" : ""}`}>
+            {!x.mine && <span className="nm">{x.name.split(" ")[0]}</span>}
+            <div className="sp-b" style={{ cursor: "default" }}>{x.text}</div>
+          </div>
+        ))}
+        <div ref={end} />
+      </div>
+      <div className="sp-comp" style={{ padding: "8px 0 0", border: 0, background: "transparent" }}>
+        <textarea
+          rows={1}
+          placeholder="Message everyone"
+          aria-label="Message everyone"
+          value={text}
+          maxLength={1000}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <button type="button" className="sp-send" aria-label="Send" disabled={!text.trim()} onClick={send}>
+          <Ic n="send" s={22} />
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+function PeopleSheet({ people, hands, canMute, onMute, onClose }: { people: Person[]; hands: Set<string>; canMute: boolean; onMute: (id?: string) => void; onClose: () => void }) {
+  return (
+    <Sheet title={`People (${people.length})`} onClose={onClose}>
+      {people.map(({ p, local }) => (
+        <Row
+          key={p.identity}
+          lead={<Av id={p.identity} name={p.name || "Member"} />}
+          title={local ? "You" : p.name || "Member"}
+          sub={`${isLeader(p) ? "Leader" : "Participant"}${hands.has(p.identity) ? " · Hand raised" : ""}`}
+          end={
+            canMute && !local && p.isMicrophoneEnabled ? (
+              <Btn small alt onClick={() => onMute(p.identity)}>Mute</Btn>
+            ) : (
+              <Ic n={p.isMicrophoneEnabled ? "mic" : "micOff"} />
+            )
+          }
+        />
+      ))}
+      {canMute && people.length > 1 && (
+        <>
+          <div style={{ height: 12 }} />
+          <Btn alt onClick={() => onMute()}>Mute everyone</Btn>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
 // ---- The screen ----
 
-export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeave: () => void }) {
+export default function CallScreen({ call, min, setMin, onLeave }: { call: ActiveCall; min: boolean; setMin: (v: boolean) => void; onLeave: () => void }) {
   const { room } = call;
   useRoomVersion(room);
   const clock = useClock(call.startedAt);
-  const [min, setMin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pinned, setPinned] = useState<string | null>(null);
   const [hideSelf, setHideSelf] = useState(false);
   const [tray, setTray] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { floating, send } = useReactions(room);
+  const talk = useTalk(room);
+  const [sheet, setSheet] = useState<"chat" | "people" | null>(null);
+  const show = (v: "chat" | "people" | null) => {
+    talk.show(v === "chat");
+    setSheet(v);
+  };
   const selfToggleAt = useRef(0);
 
   const local = room.localParticipant;
@@ -445,6 +604,7 @@ export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeav
       onSelect={() => setPinned(pinned === x.p.identity ? null : x.p.identity)}
       selectLabel={pinned === x.p.identity ? "Back to everyone" : `Enlarge ${x.local ? "yourself" : x.p.name || "this person"}`}
       onMute={call.canModerate ? () => mute(x.p.identity) : undefined}
+      hand={talk.hands.has(x.p.identity)}
     />
   );
 
@@ -452,21 +612,20 @@ export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeav
 
   if (min) {
     return (
-      <div className="fixed bottom-24 right-3 z-[60] flex items-center gap-3 rounded-2xl bg-brand-deep px-4 py-3 text-white shadow-2xl md:bottom-6 md:right-6">
+      <div className="sp sp-host" style={{ inset: "0 0 auto", height: 0, overflow: "visible", zIndex: 65 }}>
         {audioEls}
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-ok" />
-        <button onClick={() => setMin(false)} className="text-left">
-          <span className="block max-w-[180px] truncate text-[14px] font-bold">{call.title}</span>
-          <span className="block text-[12px] text-white/70">
-            {clock} · {people.length} in call
+        <div className="sp-mini" role="region" aria-label="Call under way" style={{ maxWidth: 520, margin: "0 auto" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            <Ic n={call.media === "video" ? "video" : "phone"} s={18} />
+            <b style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{call.title}</b>
+            <b style={{ fontVariantNumeric: "tabular-nums" }}>{clock}</b>
+            {talk.unread > 0 && <b>· {talk.unread} new</b>}
           </span>
-        </button>
-        <button onClick={() => setMin(false)} aria-label="Return to call" className="rounded-full bg-white/10 p-2 hover:bg-white/20">
-          <CallIcon name="max" size={18} />
-        </button>
-        <button onClick={onLeave} aria-label="Leave call" className="rounded-full bg-danger p-2 hover:bg-danger-dark">
-          <CallIcon name="phone" size={18} />
-        </button>
+          <button type="button" onClick={() => setMin(false)}>Return</button>
+          <button type="button" onClick={onLeave} aria-label="End call" style={{ background: "#E5484D" }}>
+            <Ic n="phone" s={18} style={{ transform: "rotate(135deg)" }} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -492,6 +651,13 @@ export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeav
         strip={visible.filter((x) => x !== pinnedPerson).map((x) => tileFor(x, { initials: 40, compact: true, fit: "cover" }))}
       />
     );
+  } else if (call.direct && !remotes.length) {
+    stage = (
+      <div className="flex h-full flex-col items-center justify-center gap-4 rounded-[22px] border border-white/10 bg-[#0E1424] text-center">
+        <Av name={call.title} s={96} dot={false} />
+        <p className="text-[15px] text-[#9AA6C0]">Calling {call.title.split(" ")[0]}…</p>
+      </div>
+    );
   } else if (remotes.length === 1) {
     stage = (
       <div className="relative h-full w-full">
@@ -503,27 +669,22 @@ export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeav
     stage = <Gallery people={visible} tile={(x, s) => tileFor(x, { initials: s.initials })} />;
   }
 
+  const muted = !local.isMicrophoneEnabled;
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-brand-deep text-white" role="dialog" aria-label={`Call: ${call.title}`}>
+    <div className="sp sp-host" style={{ zIndex: 65 }}>
+      <div className="sp-call-v" role="dialog" aria-label={`Call: ${call.title}`}>
       {audioEls}
-      <header className="flex items-center gap-2 px-4 pb-2 pt-4 md:px-8">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[17px] font-bold">{call.title}</p>
-          <p className="text-[13px] text-white/70">{remotes.length === 0 ? "Waiting for others to join…" : `${clock} · ${people.length} in call`}</p>
-        </div>
-        {hideSelf && (
-          <button onClick={() => setHideSelf(false)} className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2 text-[13px] font-semibold hover:bg-white/20">
-            <CallIcon name="eye" size={16} /> Show me
-          </button>
-        )}
-        {call.canModerate && remotes.length > 0 && (
-          <button onClick={() => mute()} className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-2 text-[13px] font-semibold hover:bg-white/20" title="Mute everyone except you">
-            <CallIcon name="micOff" size={16} /> Mute all
-          </button>
-        )}
-        <button onClick={() => setMin(true)} aria-label="Minimise call" title="Back to the app (the call continues)" className="rounded-full bg-white/10 p-2.5 hover:bg-white/20">
-          <CallIcon name="min" size={20} />
+      <header className="hd">
+        <button type="button" className="sp-ib" onClick={() => setMin(true)} aria-label="Minimise call" title="Back to the app (the call continues)">
+          <Ic n="back" s={24} style={{ transform: "rotate(-90deg)" }} />
         </button>
+        <div className="min-w-0 flex-1">
+          <b className="truncate">{call.title}</b>
+          <small style={{ fontVariantNumeric: "tabular-nums" }}>{remotes.length === 0 ? (call.direct ? "Ringing…" : "Waiting for others to join…") : `${clock} · ${people.length} in call`}</small>
+        </div>
+        {hideSelf && <HeadButton n="eye" label="Show me" onClick={() => setHideSelf(false)} />}
+        <HeadButton n="users" label="People" onClick={() => show("people")} count={talk.hands.size} />
+        <HeadButton n="thread" label="Chat" onClick={() => show("chat")} count={talk.unread} />
       </header>
 
       {!room.canPlaybackAudio && (
@@ -559,41 +720,31 @@ export default function CallScreen({ call, onLeave }: { call: ActiveCall; onLeav
         </div>
       )}
 
-      <footer className="flex shrink-0 items-center justify-center gap-2.5 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 md:gap-4 md:pb-8">
-        <RoundButton label={local.isMicrophoneEnabled ? "Mute" : "Unmute"} off={!local.isMicrophoneEnabled} disabled={busy} onClick={() => toggle(() => local.setMicrophoneEnabled(!local.isMicrophoneEnabled))}>
-          <CallIcon name={local.isMicrophoneEnabled ? "mic" : "micOff"} />
-        </RoundButton>
-        <RoundButton label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} off={!local.isCameraEnabled} disabled={busy} onClick={() => toggle(() => local.setCameraEnabled(!local.isCameraEnabled))}>
-          <CallIcon name={local.isCameraEnabled ? "video" : "videoOff"} />
-        </RoundButton>
-        <RoundButton label="Reactions" active={tray} onClick={() => setTray((v) => !v)}>
-          <CallIcon name="react" />
-        </RoundButton>
-        {canShare && (
-          <RoundButton label={local.isScreenShareEnabled ? "Stop sharing" : "Share screen"} active={local.isScreenShareEnabled} disabled={busy} onClick={() => toggle(() => local.setScreenShareEnabled(!local.isScreenShareEnabled))}>
-            <CallIcon name="screen" />
-          </RoundButton>
-        )}
-        <button onClick={onLeave} aria-label="Leave call" title="Leave call" className="flex h-14 w-[72px] items-center justify-center rounded-full bg-danger hover:bg-danger-dark">
-          <span className="rotate-[135deg]">
-            <CallIcon name="phone" />
-          </span>
+      <footer className="sp-ctl">
+        <Control n={muted ? "micOff" : "mic"} label={muted ? "Unmute" : "Mute"} on={muted} disabled={busy} onClick={() => toggle(() => local.setMicrophoneEnabled(muted))} />
+        <Control n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => toggle(() => local.setCameraEnabled(!local.isCameraEnabled))} />
+        {canShare && <Control n="share" label={local.isScreenShareEnabled ? "Stop sharing" : "Share screen"} on={local.isScreenShareEnabled} disabled={busy} onClick={() => toggle(() => local.setScreenShareEnabled(!local.isScreenShareEnabled))} />}
+        {!call.direct && <Control n="hand" label={talk.hands.has(local.identity) ? "Lower hand" : "Raise hand"} on={talk.hands.has(local.identity)} onClick={talk.raise} />}
+        <Control n="smile" label="Reactions" on={tray} onClick={() => setTray((v) => !v)} />
+        <button type="button" className="end" onClick={onLeave} aria-label="End call" title="Leave the call">
+          <Ic n="phone" s={24} style={{ transform: "rotate(135deg)" }} />
         </button>
       </footer>
+      </div>
+      {sheet === "chat" && <ChatSheet said={talk.said} say={talk.say} onClose={() => show(null)} />}
+      {sheet === "people" && <PeopleSheet people={people} hands={talk.hands} canMute={call.canModerate} onMute={mute} onClose={() => show(null)} />}
     </div>
   );
 }
 
-function RoundButton({ children, label, off, active, disabled, onClick }: { children: ReactNode; label: string; off?: boolean; active?: boolean; disabled?: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      className={`flex h-14 w-14 items-center justify-center rounded-full transition-colors disabled:opacity-60 ${off ? "bg-card text-ink" : active ? "bg-ok text-on-brand" : "bg-white/15 hover:bg-white/25"}`}
-    >
-      {children}
-    </button>
-  );
-}
+const Control = ({ n, label, on, disabled, onClick }: { n: IcName; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) => (
+  <button type="button" className={on ? "on" : ""} aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    <Ic n={n} s={24} />
+  </button>
+);
+const HeadButton = ({ n, label, count, onClick }: { n: IcName; label: string; count?: number; onClick: () => void }) => (
+  <button type="button" className="sp-ib" aria-label={count ? `${label}, ${count}` : label} title={label} onClick={onClick}>
+    <Ic n={n} s={22} />
+    {!!count && <span className="sp-dot">{count}</span>}
+  </button>
+);

@@ -8,6 +8,7 @@ import { sql, type Kysely } from "kysely";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { DB } from "../db/types";
+import { publish } from "./realtime";
 import { getEmailSender, renderEmail, type EmailContent } from "./email";
 
 type Data = {
@@ -46,9 +47,25 @@ type Data = {
   "event.material": { eventId: string; eventName: string; title: string };
   "event.upload": { eventId: string; eventName: string; name: string };
   "event.mistake": { eventId: string; sessionId: string; sessionTitle: string; name: string };
+  "space.mention": { byName: string; where: string | null; conversationId: string; messageId: string | null };
+  "space.thread": { byName: string; where: string; conversationId: string; messageId: string };
+  "space.request": { byName: string; spaceName: string; conversationId: string; personId: string };
+  "space.decision": { spaceName: string; approved: boolean; conversationId: string };
+  "space.meeting": { byName: string; title: string; spaceName: string; meetingId: string; at: string };
+  "space.meeting_soon": { title: string; spaceName: string; meetingId: string };
+  "space.meeting_nudge": { byName: string; title: string; meetingId: string };
+  "space.question": { byName: string; spaceName: string; conversationId: string };
+  "space.unsent": { label: string };
+  "space.birthday": { name: string; birthday: boolean; personId: string; on: string };
+  "growth.done": { name: string; title: string; personId: string };
+  "growth.idea": { name: string; title: string; personId: string };
+  "growth.answer": { name: string; title: string; approved: boolean };
+  "growth.task": { name: string; title: string };
+  "growth.update": { name: string; body: string };
+  "growth.remind": { name: string };
   "staff.report": { reason: string };
   "admin.report": { reason: string };
-  "cell.added": { cellName: string; conversationId: string; addedBy: string };
+  "cell.added": { cellName: string; conversationId: string; addedBy: string; what?: string };
   "church.verified": { churchName: string };
   "church.suspended": { churchName: string };
   "church.reinstated": { churchName: string };
@@ -82,6 +99,8 @@ export async function notify<K extends NotificationKind>(db: Kysely<DB>, churchI
     .insertInto("notification")
     .values(ids.map((person_id) => ({ person_id, church_id: churchId, kind, data: JSON.stringify(data) })))
     .execute();
+  // Open apps update their bell at once.
+  if (churchId) for (let i = 0; i < ids.length; i += 150) await publish(db, { churchId, to: ids.slice(i, i + 150), event: { type: "activity" } });
 }
 
 /** Approved administrators of the church in the current tenant transaction. */
@@ -185,12 +204,46 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
       return { subject: `Course to approve: ${d.courseTitle}`, title: "A course is waiting for approval", lines: [hi, `${d.name} sent ${d.courseTitle} for approval. Learners cannot see it until you approve it.`], cta: { label: "Review the course", path: `/resources/teach/${d.courseId}/approve` } };
     case "certificate.revoked":
       return { subject: `A certificate was withdrawn: ${d.courseTitle}`, title: "A certificate is no longer valid", lines: [hi, `${d.issuer} has withdrawn your certificate for ${d.courseTitle}. Speak with them if you have questions.`] };
+    case "space.mention":
+      return { subject: `${d.byName} mentioned you`, title: "You were mentioned", lines: [hi, `${d.byName} mentioned you${d.where ? ` in ${d.where}` : ""}.`], cta: { label: "Open it", path: `/messages/${d.conversationId}${d.messageId ? `/thread/${d.messageId}` : ""}` } };
+    case "space.thread":
+      return { subject: `${d.byName} replied in a thread`, title: "A new reply", lines: [hi, `${d.byName} replied to your thread in ${d.where}.`], cta: { label: "Open the thread", path: `/messages/${d.conversationId}/thread/${d.messageId}` } };
+    case "space.request":
+      return { subject: `${d.byName} asked to join ${d.spaceName}`, title: "Someone asked to join", lines: [hi, `${d.byName} asked to join ${d.spaceName}.`], cta: { label: "Answer the request", path: `/messages/spaces/${d.conversationId}/requests` } };
+    case "space.decision":
+      return d.approved
+        ? { subject: `You are in: ${d.spaceName}`, title: `Welcome to ${d.spaceName}`, lines: [hi, `Your request to join ${d.spaceName} was approved.`], cta: { label: "Open it", path: `/messages/${d.conversationId}` } }
+        : { subject: `About your request: ${d.spaceName}`, title: "Your request was not approved", lines: [hi, `Your request to join ${d.spaceName} was not approved this time.`] };
+    case "space.meeting":
+      return { subject: `${d.title}: ${when(d.at)}`, title: "A meeting is scheduled", lines: [hi, `${d.byName} scheduled ${d.title} with ${d.spaceName} for ${when(d.at)}.`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
+    case "space.meeting_soon":
+      return { subject: `${d.title} starts soon`, title: "A meeting starts soon", lines: [hi, `${d.title} with ${d.spaceName} starts in about 20 minutes.`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
+    case "space.meeting_nudge":
+      return { subject: `Are you coming? ${d.title}`, title: "Are you coming?", lines: [hi, `${d.byName} would like to know if you are coming to ${d.title}.`], cta: { label: "Answer", path: `/messages/meetings/${d.meetingId}` } };
+    case "space.question":
+      return { subject: `${d.byName} asked how you are`, title: "A check-in is waiting for you", lines: [hi, `${d.byName} asked everyone in ${d.spaceName} a question. Only the leaders see your answer.`], cta: { label: "Answer privately", path: `/messages/${d.conversationId}` } };
+    case "space.unsent":
+      return { subject: `A scheduled message was not sent`, title: "A scheduled message was not sent", lines: [hi, `Your message to ${d.label} could not be sent. Open Drafts and scheduled to see why.`], cta: { label: "Open it", path: "/messages/drafts?tab=scheduled" } };
+    case "space.birthday":
+      return { subject: `${d.name}: ${d.birthday ? "birthday" : "wedding anniversary"} today`, title: d.birthday ? "A birthday today" : "An anniversary today", lines: [hi, `It is ${d.name}'s ${d.birthday ? "birthday" : "wedding anniversary"} today.`], cta: { label: "Send a greeting", path: "/celebrations" } };
+    case "growth.done":
+      return { subject: `${d.name} checked in`, title: `${d.name} checked in`, lines: [hi, `${d.name} completed: ${d.title}.`], cta: { label: "See their growth plan", path: `/growth/${d.personId}` } };
+    case "growth.idea":
+      return { subject: `${d.name} added an item for you to approve`, title: "A growth item to approve", lines: [hi, `${d.name} would like to add: ${d.title}.`], cta: { label: "Review it", path: `/growth/${d.personId}` } };
+    case "growth.answer":
+      return { subject: `About your growth item: ${d.title}`, title: d.approved ? "Your growth item was approved" : "Your discipler asked for changes", lines: [hi, d.approved ? `${d.name} approved: ${d.title}.` : `${d.name} asked you to change: ${d.title}.`], cta: { label: "Open my growth plan", path: "/growth" } };
+    case "growth.task":
+      return { subject: `${d.name} added to your growth plan`, title: "A new daily task", lines: [hi, `${d.name} added: ${d.title}.`], cta: { label: "Open my growth plan", path: "/growth" } };
+    case "growth.update":
+      return { subject: `An update from ${d.name}`, title: `An update from ${d.name}`, lines: [hi, d.body.length > 300 ? `${d.body.slice(0, 300)}…` : d.body], cta: { label: "Open my growth plan", path: "/growth" } };
+    case "growth.remind":
+      return { subject: "Your assessment is waiting", title: "Your assessment is waiting", lines: [hi, `${d.name} is looking forward to starting with you. Your 12 short rounds are saved where you left them.`], cta: { label: "Continue my assessment", path: "/assessments" } };
     case "cell.added":
       return {
         subject: `You were added to ${d.cellName}`,
         title: `Welcome to ${d.cellName}`,
-        lines: [hi, `${d.addedBy} added you to the cell ${d.cellName} on DaveUp. You can now chat, share files and join calls with the cell.`],
-        cta: { label: "Open the cell", path: `/messages/${d.conversationId}` },
+        lines: [hi, `${d.addedBy} added you to the ${d.what ?? "cell"} ${d.cellName} on DaveUp. You can now chat, share files and join its calls.`],
+        cta: { label: "Open it", path: `/messages/${d.conversationId}` },
       };
     case "church.verified":
       return {
@@ -338,7 +391,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("staff.") || kind === "support.replied";
 
 /** Shown in Activity only: an email for every comment would be noise. */
-const IN_APP_ONLY = new Set(["together.comment", "together.task_answer"]);
+const IN_APP_ONLY = new Set(["growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);
 
 /** Minutes to wait after each failed attempt; after the last one the notification is marked failed. */
 const BACKOFF_MINUTES = [1, 5, 30, 120];

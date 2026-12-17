@@ -1,14 +1,15 @@
-// Care and community (V3 Tools): Activity and Celebrations.
+// Care and community: Activity (the one list of notifications).
 //
 // Activity reads the person's own notification queue (the same events that
 // email them), so it shows names and links only: never scores, answers or
-// reflections. Celebrations lists birthdays that members of your current
-// organization chose to share, day and month only.
+// reflections. Celebrations are in celebrations.ts.
 import type { FastifyInstance } from "fastify";
 import { sql } from "kysely";
-import { CELEBRATION_DAYS, type ActivityDto, type ActivityItemDto, type CelebrationDto } from "@daveup/shared";
+import { z } from "zod";
+import type { ActivityDto, ActivityItemDto } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
-import { requireAuth, requireMember } from "../lib/context";
+import { requireAuth } from "../lib/context";
+import { parse } from "../lib/errors";
 import { contentFor } from "../lib/notify";
 
 const ACTIVITY_DAYS = 90;
@@ -16,10 +17,18 @@ const ACTIVITY_MAX = 80;
 const DAY = 86_400_000;
 
 function groupOf(kind: string): ActivityItemDto["group"] {
-  if (/^(relationship\.(requested|invited|suggested)|admin\.|together\.(task|edit_request)$|event\.(invited|request)$)/.test(kind)) return "requests";
-  if (/^(relationship|plan|meeting|check|discipler|course|certificate)\./.test(kind)) return "growth";
+  if (/^(relationship\.(requested|invited|suggested)|admin\.|together\.(task|edit_request)$|space\.request|event\.(invited|request)$)/.test(kind)) return "requests";
+  if (/^(relationship|growth|plan|meeting|check|discipler|course|certificate)\./.test(kind)) return "growth";
   if (/^(member|church|cell|billing|event)\./.test(kind)) return "organization";
   return "other";
+}
+
+function sourceOf(kind: string): ActivityItemDto["source"] {
+  if (/^(space|cell)\./.test(kind)) return "spaces";
+  if (/^(together|event)\./.test(kind)) return "journal";
+  if (/^(course|certificate|admin\.course)/.test(kind)) return "resources";
+  if (/^(relationship|growth|plan|meeting|check|discipler)\./.test(kind)) return "growth";
+  return "organization";
 }
 
 /** The next date a day-and-month falls on, from today (29 February moves to 28 in other years). */
@@ -41,7 +50,7 @@ export async function careRoutes(app: FastifyInstance) {
     const me = await ownerDb.selectFrom("person").select(["full_name", "activity_seen_at"]).where("id", "=", personId).executeTakeFirstOrThrow();
     const rows = await ownerDb
       .selectFrom("notification")
-      .select(["id", "kind", "data", "created_at"])
+      .select(["id", "kind", "data", "created_at", "read_at"])
       .where("person_id", "=", personId)
       .where("created_at", ">", new Date(Date.now() - ACTIVITY_DAYS * DAY))
       .orderBy("created_at", "desc")
@@ -49,6 +58,12 @@ export async function careRoutes(app: FastifyInstance) {
       .execute();
     const seen = me.activity_seen_at?.getTime() ?? 0;
     const items: ActivityItemDto[] = [];
+    const asked = rows.filter((r) => r.kind === "space.request").map((r) => r.data as { conversationId: string; personId: string });
+    const waiting = asked.length
+      ? await ownerDb.selectFrom("space_request").select(["conversation_id", "person_id"]).where("status", "=", "waiting").where("conversation_id", "in", asked.map((a) => a.conversationId)).execute()
+      : [];
+    const openRequest = (d: { conversationId: string; personId: string }) =>
+      waiting.some((w) => w.conversation_id === d.conversationId && w.person_id === d.personId) ? { spaceId: d.conversationId, personId: d.personId } : null;
     for (const r of rows) {
       const c = contentFor(r.kind, (r.data ?? {}) as Record<string, unknown>, me.full_name);
       if (!c) continue;
@@ -58,11 +73,14 @@ export async function careRoutes(app: FastifyInstance) {
         id: r.id,
         kind: r.kind,
         group: groupOf(r.kind),
+        source: sourceOf(r.kind),
+        byName: (r.data?.byName as string | undefined) ?? null,
+        request: r.kind === "space.request" ? openRequest(r.data as { conversationId: string; personId: string }) : null,
         title: c.title,
         text,
         href: c.cta?.path ?? null,
         createdAt: r.created_at.toISOString(),
-        unread: r.created_at.getTime() > seen,
+        unread: !r.read_at && r.created_at.getTime() > seen,
       });
     }
     return { items, unread: items.filter((i) => i.unread).length };
@@ -76,6 +94,7 @@ export async function careRoutes(app: FastifyInstance) {
       .innerJoin("person as p", "p.id", "n.person_id")
       .select(sql<number>`count(*)::int`.as("n"))
       .where("n.person_id", "=", personId)
+      .where("n.read_at", "is", null)
       .where("n.created_at", ">", new Date(Date.now() - ACTIVITY_DAYS * DAY))
       .where(sql<boolean>`n.created_at > coalesce(p.activity_seen_at, 'epoch'::timestamptz)`)
       .executeTakeFirstOrThrow();
@@ -88,48 +107,11 @@ export async function careRoutes(app: FastifyInstance) {
     return { unread: 0 };
   });
 
-  /** Birthdays coming up in your current organization, soonest first. */
-  app.get("/celebrations", async (req): Promise<CelebrationDto[]> => {
-    const ctx = await requireMember(req);
-    const rows = await ownerDb
-      .selectFrom("membership as m")
-      .innerJoin("person as p", "p.id", "m.person_id")
-      .select(["p.id", "p.full_name", "p.preferred_name", "p.title", "p.birth_month", "p.birth_day"])
-      .where("m.church_id", "=", ctx.membership.churchId)
-      .where("m.status", "=", "approved")
-      .where("p.birth_month", "is not", null)
-      .where("p.birth_day", "is not", null)
-      .where("p.birthday_visible", "=", true)
-      // Blocks hide people both ways.
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom("person_block as b")
-              .select("b.blocker_id")
-              .where((w) => w.or([w.and([w("b.blocker_id", "=", ctx.personId), w("b.blocked_id", "=", w.ref("p.id"))]), w.and([w("b.blocked_id", "=", ctx.personId), w("b.blocker_id", "=", w.ref("p.id"))])])),
-          ),
-        ),
-      )
-      .execute();
-    const today = new Date();
-    return rows
-      .map((r) => {
-        const n = nextOccurrence(r.birth_month!, r.birth_day!, today);
-        return {
-          personId: r.id,
-          fullName: r.full_name ?? "Member",
-          preferredName: r.preferred_name,
-          title: r.title,
-          kind: "birthday" as const,
-          month: r.birth_month!,
-          day: r.birth_day!,
-          daysUntil: n.days,
-          on: n.on.toISOString().slice(0, 10),
-          isMe: r.id === ctx.personId,
-        };
-      })
-      .filter((c) => c.daysUntil <= CELEBRATION_DAYS)
-      .sort((a, b) => a.daysUntil - b.daysUntil || a.fullName.localeCompare(b.fullName));
+  /** Opened one of them. */
+  app.post("/activity/:id/read", async (req) => {
+    const { personId } = requireAuth(req);
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    await ownerDb.updateTable("notification").set({ read_at: new Date() }).where("id", "=", id).where("person_id", "=", personId).where("read_at", "is", null).execute();
+    return { ok: true };
   });
 }

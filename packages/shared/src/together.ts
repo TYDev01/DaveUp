@@ -90,7 +90,7 @@ export const ReportSchema = z.object({
   reason: z.enum(REPORT_REASONS),
   details: z.string().trim().max(2000).default(""),
   aboutId: uuid.nullable().default(null),
-  targetType: z.enum(["entry", "project", "board", "note", "comment", "event", "person"]),
+  targetType: z.enum(["entry", "project", "board", "note", "comment", "event", "person", "message"]),
   targetId: uuid.nullable().default(null),
   /** Also tell the organization's administrators (never the person reported). */
   tellAdmins: z.boolean().default(false),
@@ -348,13 +348,13 @@ export const EventMaterialVersionSchema = z.object({ fileId: uuid.optional(), li
 export type EventRole = "organizer" | "facilitator" | "attendee";
 export interface EventCardDto { id: string; name: string; kind: EventKind; venue: string; startsOn: string; endsOn: string; churchName: string; role: EventRole; status: "joined" | "requested" | "invited" }
 export interface EventsHomeDto { events: EventCardDto[]; canCreate: boolean; needsPlan: boolean; orgName: string | null }
-export interface EventSessionDto { id: string; title: string; host: string; startsAt: string; minutes: number; place: "online" | "in_person" | "both"; venue: string; waitingRoom: boolean; video: boolean; attendance: boolean; minPercent: number; selfCheckin: boolean; facilitatorId: string | null; ended: boolean; checkinOpen: boolean; canHost: boolean; mine: { present: boolean | null; method: "code" | "online" | "organizer" | null; minutes: number; mistakeSent: boolean } | null }
+export interface EventSessionDto { id: string; title: string; host: string; startsAt: string; minutes: number; place: "online" | "in_person" | "both"; venue: string; waitingRoom: boolean; locked: boolean; video: boolean; attendance: boolean; minPercent: number; selfCheckin: boolean; facilitatorId: string | null; ended: boolean; checkinOpen: boolean; canHost: boolean; mine: { present: boolean | null; method: "code" | "online" | "organizer" | null; minutes: number; mistakeSent: boolean } | null }
 export interface EventMaterialDto { id: string; title: string; presenter: string; sessionId: string | null; sessionTitle: string | null; status: "draft" | "published" | "offered"; opensAt: string | null; open: boolean; download: boolean; version: number; kind: MaterialKind; mime: string | null; size: number | null; addedBy: string; canEdit: boolean; createdAt: string; updatedAt: string }
 export interface EventPersonDto { personId: string; name: string; role: EventRole; status: "joined" | "requested" | "invited" }
 export interface EventDto extends EventCardDto { sessions: EventSessionDto[]; materials: EventMaterialDto[]; uploads: boolean; organizers: string[]; manage: { code: string; codeUntil: string | null; capacity: number; approval: boolean; joined: number; people: EventPersonDto[] } | null }
 export interface EventAttendeeDto { personId: string; name: string; present: boolean | null; method: "code" | "online" | "organizer" | null; minutes: number; room: "waiting" | "in" | "removed" | null; mistake: string | null }
 export interface EventCheckinDto { code: string | null; secondsLeft: number; checkedIn: number; until: string | null }
-export interface EventRoomDto { state: "waiting" | "in" | "removed" | "ended" | "closed"; url: string | null; token: string | null; video: boolean; host: boolean; minutes: number; needed: number }
+export interface EventRoomDto { state: "waiting" | "in" | "removed" | "ended" | "closed" | "locked"; url: string | null; token: string | null; video: boolean; host: boolean; minutes: number; needed: number }
 
 // ---------- Look-backs ----------
 export interface HighlightDto { type: "win" | "prayer" | "milestone" | "gratitude" | "task" | "card"; id: string; title: string }

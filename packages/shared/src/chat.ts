@@ -16,7 +16,9 @@ export const CALL_REACTIONS = ["👍", "❤️", "😂", "🙏", "👏", "🎉",
 /** An unanswered direct call stops ringing after this long. */
 export const CALL_RING_SECONDS = 45;
 
-export type ConversationKind = "direct" | "cell";
+/** Spaces are "general", "dept" and "cell"; channels belong to a space, topics to a channel. */
+export type ConversationKind = "direct" | "group" | "cell" | "dept" | "general" | "channel" | "topic";
+export const isSpaceKind = (k: ConversationKind): k is "cell" | "dept" | "general" => k === "cell" || k === "dept" || k === "general";
 export type CellRole = "leader" | "member";
 export type CallMedia = "audio" | "video";
 export type ChurchStatus = "unverified" | "verified" | "suspended";
@@ -34,6 +36,12 @@ export const SendMessageSchema = z.object({
   body: z.string().trim().min(1, "Write a message").max(MESSAGE_MAX_CHARS, `Messages can be up to ${MESSAGE_MAX_CHARS} characters`),
   /** Client-made id so a retried send is not posted twice. */
   clientId: z.string().uuid().optional(),
+  /** Answer inside a thread, under this message. */
+  threadId: Uuid.nullish(),
+  /** Quote this message. It may be from another conversation ("reply privately"). */
+  replyTo: Uuid.nullish(),
+  /** People named with @ in the words. */
+  mentions: z.array(Uuid).max(50).optional(),
 });
 
 export const EditMessageSchema = z.object({
@@ -67,6 +75,9 @@ export const FileUploadRequestSchema = z.object({
 export const FileCompleteSchema = z.object({
   /** Optional words sent with the file. */
   caption: z.string().trim().max(MESSAGE_MAX_CHARS).optional(),
+  threadId: Uuid.nullish(),
+  /** A voice note, and how long it is. */
+  voiceSeconds: z.number().int().min(1).max(60 * 30).nullish(),
 });
 
 export const StartCallSchema = z.object({ media: z.enum(["audio", "video"]) });
@@ -120,6 +131,25 @@ export interface ConversationSummaryDto {
   lastMessageAt: string;
   archived: boolean;
   activeCall: ActiveCallDto | null;
+  /** Channels and topics: what they belong to, and the space at the top. */
+  parentId: string | null;
+  spaceId: string | null;
+  spaceName: string | null;
+  spaceKind: "cell" | "dept" | "general" | null;
+  photoVersion: string | null;
+  purpose: "fellowship" | "project";
+  emoji: string | null;
+  topicsOn: boolean;
+  everyone: boolean;
+  open: boolean;
+  /** Someone named you in what you have not read. */
+  mentioned: boolean;
+  pinned: boolean;
+  favourite: boolean;
+  muted: boolean;
+  notify: "all" | "mentions" | "mute";
+  /** Put away by this person only. */
+  shelf: "archived" | "cleared" | null;
 }
 
 export interface ConversationMemberDto {
@@ -139,6 +169,14 @@ export interface ConversationDetailDto extends ConversationSummaryDto {
   blockedByMe: boolean;
   /** Direct chats: either person blocked the other, so nobody can send. */
   blocked: boolean;
+  /** Why the viewer cannot write here, in words. Null when they can. */
+  gate: string | null;
+  /** The same for answers in a thread, which a space can allow on its own. */
+  threadGate: string | null;
+  threads: boolean;
+  reactions: boolean;
+  /** Pin for everyone: leaders in a space, anyone in a direct or group chat. */
+  canPin: boolean;
   /** The viewer may start a call here: anyone in a direct chat; in a cell, its leaders, disciplers and admins. */
   canStartCall: boolean;
 }
@@ -172,7 +210,29 @@ export interface MessageDto {
   createdAt: string;
   editedAt: string | null;
   deleted: boolean;
+  threadId: string | null;
+  /** Answers in the thread under this message. */
+  thread: { count: number; lastAt: string } | null;
+  reply: { id: string; name: string; text: string; source: string | null } | null;
+  reactions: { emoji: string; count: number; mine: boolean }[];
+  mentions: { personId: string; name: string }[];
+  pinned: boolean;
+  saved: boolean;
+  forwarded: boolean;
+  /** Sent one by one to the members of this space. */
+  via: string | null;
+  voiceSeconds: number | null;
+  card: MessageCardDto | null;
+  /** Your own messages. Null for everyone else's. */
+  status: "sent" | "delivered" | "read" | null;
 }
+
+/** Something richer than words: a check-in, a meeting's agenda, a Journal entry's copy, a resource. */
+export type MessageCardDto =
+  | { type: "question"; id: string }
+  | { type: "agenda"; id: string }
+  | { type: "entry"; title: string; sub: string; body: string }
+  | { type: "resource"; title: string; sub: string; href: string };
 
 export interface MessagesPageDto {
   messages: MessageDto[];
@@ -212,19 +272,22 @@ export interface CellAdminDto {
 /** Realtime events pushed over the WebSocket at /realtime. */
 export type RealtimeEvent =
   | { type: "hello"; personId: string }
-  | { type: "message"; conversationId: string; seq: number; senderId: string | null }
+  | { type: "message"; conversationId: string; seq: number; senderId: string | null; threadId?: string | null }
   | { type: "message.changed"; conversationId: string; messageId: string }
   | { type: "conversation"; conversationId: string }
   | { type: "read"; conversationId: string; personId: string; seq: number }
+  | { type: "delivered"; conversationId: string; personId: string; seq: number }
   | { type: "typing"; conversationId: string; personId: string; name: string }
   | { type: "call.ring"; callId: string; conversationId: string; media: CallMedia; fromId: string; fromName: string; title: string }
   | { type: "call.update"; callId: string; conversationId: string }
   | { type: "call.ended"; callId: string; conversationId: string }
+  /** Something new in Notifications. */
+  | { type: "activity" }
   /** DaveUp Support replied: refetch GET /support. */
   | { type: "support" };
 
 /** What the browser may send over the WebSocket. */
-export type RealtimeClientEvent = { type: "typing"; conversationId: string } | { type: "ping" };
+export type RealtimeClientEvent = { type: "typing"; conversationId: string } | { type: "away"; away: boolean } | { type: "ping" };
 
 // ---- Staff console ----
 

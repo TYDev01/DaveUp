@@ -110,8 +110,8 @@ function HeaderOrg() {
     <div className="flex items-center gap-3">
       <Link
         href="/activity"
-        title="Activity"
-        aria-label={activity > 0 ? `Activity, ${activity} new` : "Activity"}
+        title="Notifications"
+        aria-label={activity > 0 ? `Notifications, ${activity} new` : "Notifications"}
         className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)]"
       >
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

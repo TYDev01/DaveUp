@@ -2,6 +2,7 @@ import { config } from "./config";
 import { livekitEnabled } from "./lib/livekit";
 import { closeDbs } from "./db/pool";
 import { startNotificationWorker } from "./lib/notify";
+import { startClockWorker } from "./lib/worker";
 import { buildServer } from "./server";
 import { startCallSweeper } from "./modules/calls";
 import { startBillingWorker } from "./modules/billing";
@@ -20,6 +21,8 @@ const stopWorker = config.notificationWorker ? startNotificationWorker() : async
 const stopSweeper = startCallSweeper();
 // Renewals, grace periods and plan expiry.
 const stopBilling = startBillingWorker();
+// Scheduled messages, meeting reminders and celebrations.
+const stopClock = startClockWorker();
 
 // Graceful shutdown: stop taking requests, finish in-flight ones and the
 // current email batch, close pools. Lets rolling deploys replace instances
@@ -30,6 +33,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     await stopWorker();
     await stopSweeper();
     await stopBilling();
+    await stopClock();
     await closeDbs();
     process.exit(0);
   });
