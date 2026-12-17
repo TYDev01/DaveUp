@@ -10,7 +10,7 @@ import { z } from "zod";
 import { CALL_MAX_PARTICIPANTS, CALL_RING_SECONDS, CallMuteSchema, StartCallSchema, type ActiveCallDto, type CallJoinDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb, withTenant, type Tx } from "../db/pool";
-import { activeCalls, isCallLeader, personName, postMessage, requireConversationMember, requireNotBlocked, requireWritable } from "../lib/chat";
+import { activeCalls, isCallLeader, personName, postMessage, requireConversationMember, requireNotBlocked, titleOf } from "../lib/chat";
 import { requireMember } from "../lib/context";
 import { AppError, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { closeRoom, joinToken, livekitEnabled, muteMicrophone, roomParticipants } from "../lib/livekit";
@@ -97,14 +97,14 @@ export async function callRoutes(app: FastifyInstance) {
     const churchId = ctx.membership.churchId;
     const out = await withTenant(churchId, async (tx) => {
       const { conv, member } = await requireConversationMember(tx, id, ctx.personId);
-      const role = { leader: await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin), group: conv.kind === "cell" };
+      const role = { leader: await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin), group: conv.kind !== "direct" };
       // Lock the conversation so two people pressing "call" together share one call.
       await tx.selectFrom("conversation").select("id").where("id", "=", id).forUpdate().execute();
       const existing = await tx.selectFrom("call_session").selectAll().where("conversation_id", "=", id).where("ended_at", "is", null).executeTakeFirst();
       if (existing) return joinCall(tx, existing, ctx.personId, role);
-      requireWritable(conv);
+      if (conv.archived_at) throw forbidden("This space is archived, so calls are off.");
       await requireNotBlocked(tx, conv, ctx.personId);
-      if (!role.leader) throw forbidden(conv.kind === "cell" ? "Only the cell's leaders, disciplers and administrators can start a group call. You can join one once it starts." : "Only leaders can start calls. You can answer when a leader calls you.");
+      if (!role.leader) throw forbidden(conv.kind !== "direct" ? "Only leaders, disciplers and administrators can start a group call. You can join one once it starts." : "Only leaders can start calls. You can answer when a leader calls you.");
       const callId = crypto.randomUUID();
       const call = await tx
         .insertInto("call_session")
@@ -117,7 +117,7 @@ export async function callRoutes(app: FastifyInstance) {
         churchId,
         conversationId: id,
         exclude: ctx.personId,
-        event: { type: "call.ring", callId, conversationId: id, media, fromId: ctx.personId, fromName: name, title: conv.kind === "cell" ? conv.name! : name },
+        event: { type: "call.ring", callId, conversationId: id, media, fromId: ctx.personId, fromName: name, title: conv.kind !== "direct" ? await titleOf(tx, conv, ctx.personId) : name },
       });
       return joinCall(tx, call, ctx.personId, role);
     });
@@ -144,7 +144,7 @@ export async function callRoutes(app: FastifyInstance) {
       if (!call) throw notFound("Call not found");
       const { conv, member } = await requireConversationMember(tx, call.conversation_id, ctx.personId);
       if (call.ended_at) throw conflict("CALL_ENDED", "This call has ended");
-      const role = { leader: await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin), group: conv.kind === "cell" };
+      const role = { leader: await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin), group: conv.kind !== "direct" };
       return joinCall(tx, call, ctx.personId, role);
     });
   });
@@ -163,7 +163,7 @@ export async function callRoutes(app: FastifyInstance) {
       if (!c) throw notFound("Call not found");
       const { conv, member } = await requireConversationMember(tx, c.conversation_id, ctx.personId);
       if (c.ended_at) throw conflict("CALL_ENDED", "This call has ended");
-      if (conv.kind !== "cell" || !(await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin))) {
+      if (conv.kind === "direct" || !(await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin))) {
         throw forbidden("Only the call's leaders can mute other people");
       }
       return c;

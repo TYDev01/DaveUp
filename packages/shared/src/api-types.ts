@@ -22,6 +22,8 @@ export interface PersonDto {
   birthday: { month: number; day: number } | null;
   /** False hides the birthday from Celebrations. */
   birthdayVisible: boolean;
+  /** Wedding day, YYYY-MM-DD; shown with the birthday, never without permission. */
+  weddingOn: string | null;
   /** What friends call them, used in greetings ("Dear Tunde"). */
   preferredName: string | null;
   /** Pastor, Dr, Deaconess and so on. */

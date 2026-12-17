@@ -1,129 +1,151 @@
 "use client";
-// Activity (V3 "activity"): requests, growth steps and organization news that
-// concern you, newest first, with the unread ones marked. Opening it clears
-// the dot on the bell. Message replies and mentions stay in Spaces.
-import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+// Notifications (Dv.html "activity"): one inbox for Spaces, Journal,
+// Resources and your growth. Each stays marked until you open it, or mark
+// them all. Requests to join a space you lead are answered right here.
+import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import type { ActivityDto, ActivityItemDto } from "@daveup/shared";
 import { Loading, Screen } from "@/components/ui";
-import { Empty, ICONS, Ico, PageHead, Tabs, ago } from "@/components/care/kit";
+import { shortWhen } from "@/components/chat/kit";
+import { Btn, Chips, Empty, Err, Grp, IconBtn, Li, Row, Sec, Set, Skel, Tile, View, useLayers, type IcName } from "@/components/spaces/kit";
+import { NotifySettings } from "@/components/spaces/Settings";
+import { activityChanged } from "@/lib/activity";
 import { api, useApi } from "@/lib/api";
-import { markActivitySeen } from "@/lib/activity";
+import { useRealtimeEvent } from "@/lib/realtime";
 import { useGuard } from "@/lib/session";
 
-type Tab = "all" | ActivityItemDto["group"];
-
-const ICON_OF: Record<ActivityItemDto["group"], string> = {
-  requests: ICONS.users,
-  growth: ICONS.target,
-  organization: ICONS.shield,
-  other: ICONS.bell,
+type Tab = "all" | "requests" | ActivityItemDto["source"];
+const SOURCE: Record<ActivityItemDto["source"], [string, IcName]> = {
+  spaces: ["Spaces", "thread"],
+  journal: ["Journal", "edit"],
+  resources: ["Resources", "file"],
+  growth: ["Growth", "flag"],
+  organization: ["Organization", "users"],
 };
+const TABS: [Tab, string][] = [["all", "All"], ["spaces", "Spaces"], ["journal", "Journal"], ["resources", "Resources"], ["growth", "Growth"], ["requests", "Requests"]];
+const inTab = (i: ActivityItemDto, t: Tab) => t === "all" || (t === "requests" ? i.group === "requests" || !!i.request : i.source === t);
 
-function dayLabel(iso: string): string {
-  const d = new Date(iso);
-  const today = new Date();
-  if (d.toDateString() === today.toDateString()) return "Today";
+function dayOf(iso: string): "Today" | "Yesterday" | "Earlier" {
+  const d = new Date(iso).toDateString();
   const y = new Date();
+  if (d === y.toDateString()) return "Today";
   y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  const week = new Date();
-  week.setDate(week.getDate() - 7);
-  return d > week ? "This week" : "Earlier";
+  return d === y.toDateString() ? "Yesterday" : "Earlier";
 }
 
-export default function ActivityPage() {
+export default function Notifications() {
   const { me, ready } = useGuard("person");
   const data = useApi<ActivityDto>(ready ? "/activity" : null);
   const [tab, setTab] = useState<Tab>("all");
-  const marked = useRef(false);
-
-  // Mark everything seen once the list has shown, but keep this visit's dots.
-  useEffect(() => {
-    if (!data.data || marked.current) return;
-    marked.current = true;
-    if (data.data.unread > 0) api("/activity/seen", { method: "POST" }).then(markActivitySeen, () => {});
-  }, [data.data]);
-
-  const items = useMemo(() => (data.data?.items ?? []).filter((i) => tab === "all" || i.group === tab), [data.data, tab]);
-  const groups = useMemo(() => {
-    const out: [string, ActivityItemDto[]][] = [];
-    for (const i of items) {
-      const l = dayLabel(i.createdAt);
-      const g = out.find(([k]) => k === l);
-      if (g) g[1].push(i);
-      else out.push([l, [i]]);
-    }
-    return out;
-  }, [items]);
-
+  const [error, setError] = useState<string | null>(null);
+  /** Requests answered just now. */
+  const [answered, setAnswered] = useState<Record<string, "Approved" | "Declined">>({});
+  const { open } = useLayers();
+  const router = useRouter();
+  useRealtimeEvent((e) => e.type === "activity" && void data.reload().catch(() => {}));
+  const items = useMemo(() => data.data?.items ?? [], [data.data]);
   if (!ready || !me) return <Loading />;
-  const counts = (g: Tab) => (data.data?.items ?? []).filter((i) => g === "all" || i.group === g).length;
+
+  const member = me.membership?.status === "approved";
+  const unread = (t: Tab) => items.filter((i) => i.unread && inTab(i, t)).length;
+  const shown = items.filter((i) => inTab(i, tab));
+  const days = (["Today", "Yesterday", "Earlier"] as const).map((d) => [d, shown.filter((i) => dayOf(i.createdAt) === d)] as const);
+  const mark = (id: string | null) => data.setData((d) => (d ? { items: d.items.map((i) => (id && i.id !== id ? i : { ...i, unread: false })), unread: id ? Math.max(0, d.unread - 1) : 0 } : d));
+
+  const readAll = async () => {
+    mark(null);
+    try {
+      await api("/activity/seen", { method: "POST" });
+    } catch (e) {
+      setError((e as Error).message);
+      void data.reload();
+    }
+    activityChanged();
+  };
+  const readOne = (i: ActivityItemDto) => {
+    if (!i.unread) return;
+    mark(i.id);
+    void api(`/activity/${i.id}/read`, { method: "POST" }).then(activityChanged, () => {});
+  };
+  const answer = async (i: ActivityItemDto, approve: boolean) => {
+    setError(null);
+    try {
+      await api(`/spaces/${i.request!.spaceId}/requests/${i.request!.personId}`, { method: "POST", body: { approve } });
+      setAnswered((a) => ({ ...a, [i.id]: approve ? "Approved" : "Declined" }));
+      readOne(i);
+    } catch (e) {
+      setError((e as Error).message);
+      void data.reload();
+    }
+  };
 
   return (
-    <Screen nav narrow>
-      <PageHead
-        title="Activity"
-        back="/home"
-        action={
-          <Link href="/account" aria-label="Notification settings" className="glass-pill flex h-11 w-11 items-center justify-center rounded-full text-ink">
-            <Ico d={ICONS.gear} size={20} />
-          </Link>
-        }
-      />
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        options={[
-          ["all", "All"],
-          ["requests", `Requests${counts("requests") ? ` · ${counts("requests")}` : ""}`],
-          ["growth", "Growth"],
-          ["organization", "Organization"],
-        ]}
-      />
-      {data.loading && !data.data ? (
-        <Loading />
-      ) : data.error ? (
-        <p className="py-10 text-center text-[15px] text-ink-muted">Activity could not load. Try again in a moment.</p>
-      ) : !items.length ? (
-        <Empty icon={ICONS.bell} title="Nothing new" text="Requests, growth plan steps, meetings and news from your organization appear here." />
-      ) : (
-        groups.map(([label, list]) => (
-          <section key={label}>
-            <p className="mb-2 mt-6 px-1 text-[13px] font-extrabold tracking-[0.12em] text-ink-muted first:mt-0">{label.toUpperCase()}</p>
-            <div className="glass-card divide-y divide-[var(--glass-line)] overflow-hidden rounded-card">
-              {list.map((i) => {
-                const body = (
-                  <>
-                    <span className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${i.unread ? "border-[#5B8CFF]/40 bg-[#5B8CFF]/15 text-[#8FB0FF]" : "border-[var(--glass-line)] bg-ink/[0.06] text-ink"}`}>
-                      <Ico d={ICON_OF[i.group]} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className={`block text-[15.5px] leading-snug text-ink ${i.unread ? "font-bold" : "font-semibold"}`}>{i.title}</span>
-                      {i.text && <span className="mt-0.5 line-clamp-2 block text-[13.5px] leading-snug text-ink-muted">{i.text}</span>}
-                    </span>
-                    <span className="flex shrink-0 flex-col items-end gap-1.5">
-                      <span className="text-[12.5px] text-ink-muted">{ago(i.createdAt)}</span>
-                      {i.unread && <span className="h-2.5 w-2.5 rounded-full bg-[#5B8CFF]" aria-label="New" />}
-                    </span>
-                  </>
-                );
-                const cls = "flex w-full items-start gap-3.5 px-4 py-3.5 text-left";
-                return i.href ? (
-                  <Link key={i.id} href={i.href} className={`${cls} hover:bg-[var(--glass-fill-hover)]`}>
-                    {body}
-                  </Link>
-                ) : (
-                  <div key={i.id} className={cls}>
-                    {body}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        ))
-      )}
-      <p className="mt-8 px-1 text-[13px] leading-relaxed text-ink-muted">Activity keeps 90 days. Replies and mentions in chats stay in Spaces. Scores, answers and reflections never appear here.</p>
+    <Screen fill nav>
+      <div className="sp">
+        <View
+          title="Notifications"
+          back="/home"
+          right={<IconBtn n="check2" s={20} fill label="Mark all as read" disabled={!unread("all")} onClick={() => void readAll()} />}
+          tabs={<Chips items={TABS.map(([id, label]) => [id, unread(id) ? `${label} · ${unread(id)}` : label] as const)} value={tab} onChange={setTab} />}
+        >
+          <Err onClose={() => setError(null)}>{error}</Err>
+          {!data.data ? (
+            data.error ? <Empty n="wifi" title="Could not load notifications">{data.error.message}</Empty> : <Skel />
+          ) : !shown.length ? (
+            <Empty n="bell" title="Nothing here yet">Mentions, requests, tasks, classes and reminders appear here.</Empty>
+          ) : (
+            days.map(
+              ([day, list]) =>
+                list.length > 0 && (
+                  <section key={day}>
+                    <Sec>{day}</Sec>
+                    <Grp>
+                      {list.map((i) => {
+                        const done = answered[i.id];
+                        const ask = !!i.request && !done;
+                        return (
+                          <Row
+                            key={i.id}
+                            top
+                            lead={<Tile n={SOURCE[i.source][1]} s={48} />}
+                            title={<span style={{ whiteSpace: "normal", fontWeight: i.unread ? 700 : 600 }}>{i.title}</span>}
+                            sub={i.text ?? undefined}
+                            sub2={
+                              <>
+                                {SOURCE[i.source][0]}
+                                {ask && (
+                                  <span style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                                    <Btn small onClick={() => void answer(i, true)}>Approve</Btn>
+                                    <Btn small alt onClick={() => void answer(i, false)}>Decline</Btn>
+                                  </span>
+                                )}
+                                {done && <b style={{ display: "block", marginTop: 6, fontSize: 13 }}>{done}</b>}
+                              </>
+                            }
+                            onClick={ask || done || (!i.href && !i.unread) ? undefined : () => (readOne(i), i.href && router.push(i.href))}
+                            end={
+                              <span className="end">
+                                <span className="when">{shortWhen(i.createdAt)}</span>
+                                {i.unread && <i className="sp-un" role="img" aria-label="Unread" />}
+                              </span>
+                            }
+                          />
+                        );
+                      })}
+                    </Grp>
+                  </section>
+                ),
+            )
+          )}
+          <Set style={{ margin: "16px 16px 0" }}>
+            {member ? (
+              <Li icon="bell" title="Notification settings" sub="Sounds, mentions and quiet hours" onClick={() => open(() => <NotifySettings />)} />
+            ) : (
+              <Li icon="bell" title="Notification settings" sub="Emails and account" href="/account" />
+            )}
+          </Set>
+        </View>
+      </div>
     </Screen>
   );
 }

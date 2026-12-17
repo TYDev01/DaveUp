@@ -11,7 +11,7 @@ export function KindTile({ kind }: { kind: JournalKind }) {
   const tone = kindTone(kind);
   return (
     <Link
-      href={`/journal/new?kind=${kind}`}
+      href={kind === "project" ? "/journal/projects/new" : `/journal/new?kind=${kind}`}
       className="glass-card glass-hover flex min-h-[84px] flex-col justify-between rounded-2xl p-2.5 text-left"
     >
       <IconTile tone={tone} size={26} radius="rounded-lg" className="mb-1.5 !border-transparent">

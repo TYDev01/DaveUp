@@ -1,70 +1,89 @@
-// Shared pieces of chat, cells, files and calls: access checks, message
+// Shared pieces of chat, spaces, files and calls: access checks, message
 // shapes, posting a message, and conversation summaries.
-import { sql } from "kysely";
-import type { ActiveCallDto, ConversationDetailDto, ConversationSummaryDto, FileDto, MessageDto } from "@daveup/shared";
+import { sql, type Selectable } from "kysely";
+import { chatPrefs, firstNameOf, isSpaceKind, type ActiveCallDto, type ConversationDetailDto, type ConversationSummaryDto, type FileDto, type MessageCardDto, type MessageDto } from "@daveup/shared";
 import { ownerDb, type Tx } from "../db/pool";
+import type { ConversationMemberTable, ConversationTable } from "../db/types";
 import { forbidden, notFound } from "./errors";
 import { publish } from "./realtime";
 
-export type ConversationRow = {
-  id: string;
-  church_id: string;
-  kind: "direct" | "cell";
-  name: string | null;
-  description: string | null;
-  direct_key: string | null;
-  created_by: string;
-  created_at: Date;
-  last_message_at: Date;
-  archived_at: Date | null;
-};
+export type ConversationRow = Selectable<ConversationTable>;
+export type MemberRow = Selectable<ConversationMemberTable>;
 
-export type MemberRow = { role: "leader" | "member"; last_read_seq: string };
+/** A conversation as one person meets it. */
+export interface Place {
+  conv: ConversationRow;
+  member: MemberRow | null;
+  /** The space at the top: a channel's space, a topic's channel's space, or the conversation itself. */
+  root: ConversationRow;
+  /** Leads the space, or administers the organization it is in. */
+  manages: boolean;
+}
+
+/** The space a channel or topic belongs to. */
+export async function rootOf(tx: Tx, conv: ConversationRow): Promise<ConversationRow> {
+  let at = conv;
+  while (at.parent_id) at = await tx.selectFrom("conversation").selectAll().where("id", "=", at.parent_id).executeTakeFirstOrThrow();
+  return at;
+}
+
+const memberOf = async (tx: Tx, id: string, personId: string) =>
+  (await tx.selectFrom("conversation_member").selectAll().where("conversation_id", "=", id).where("person_id", "=", personId).executeTakeFirst()) ?? null;
 
 /**
  * Load a conversation the person belongs to. Anyone else gets "not found", so
- * nobody can probe which conversations exist. Church admins may also open a
- * cell they are not in, to manage it (but not read its messages).
+ * nobody can probe which conversations exist. With "adminMayManage", people
+ * who lead the space and the organization's administrators may also open one
+ * they are not in, to manage it (but not read its messages).
  */
-export async function loadConversation(
-  tx: Tx,
-  id: string,
-  personId: string,
-  opts: { adminMayManage?: boolean; isAdmin?: boolean; lock?: boolean } = {},
-): Promise<{ conv: ConversationRow; member: MemberRow | null }> {
+export async function loadConversation(tx: Tx, id: string, personId: string, opts: { adminMayManage?: boolean; isAdmin?: boolean; lock?: boolean } = {}): Promise<Place> {
   let q = tx.selectFrom("conversation").selectAll().where("id", "=", id);
   if (opts.lock) q = q.forUpdate();
   const conv = await q.executeTakeFirst();
   if (!conv) throw notFound("Conversation not found");
-  const member =
-    (await tx.selectFrom("conversation_member").select(["role", "last_read_seq"]).where("conversation_id", "=", id).where("person_id", "=", personId).executeTakeFirst()) ?? null;
-  if (!member && !(opts.adminMayManage && opts.isAdmin && conv.kind === "cell")) throw notFound("Conversation not found");
-  return { conv, member };
+  const member = await memberOf(tx, id, personId);
+  const root = await rootOf(tx, conv);
+  const top = root.id === conv.id ? member : await memberOf(tx, root.id, personId);
+  const manages = isSpaceKind(root.kind) && (!!opts.isAdmin || top?.role === "leader");
+  if (!member && !(opts.adminMayManage && manages)) throw notFound("Conversation not found");
+  return { conv, member, root, manages };
 }
 
 /** Members only. */
-export async function requireConversationMember(tx: Tx, id: string, personId: string) {
-  const r = await loadConversation(tx, id, personId);
-  return { conv: r.conv, member: r.member! };
+export async function requireConversationMember(tx: Tx, id: string, personId: string, isAdmin = false) {
+  const r = await loadConversation(tx, id, personId, { isAdmin });
+  return { ...r, member: r.member! };
 }
 
-export function requireWritable(conv: ConversationRow) {
-  if (conv.archived_at) throw forbidden("This cell is archived. Messages can be read but not sent.");
+/** What to call it in a sentence. */
+export const nounOf = (kind: ConversationRow["kind"]) =>
+  kind === "cell" ? "cell" : kind === "dept" ? "department" : kind === "general" ? "space" : kind === "channel" ? "channel" : kind === "topic" ? "topic" : "conversation";
+
+/** Why this person cannot write here; null when they can. */
+export function gateOf(p: Place, inThread = false): string | null {
+  if (p.conv.archived_at) return `This ${nounOf(p.root.kind)} is archived. You can read it but not send messages.`;
+  if (inThread) return p.root.threads_on ? null : "Replies are turned off in this space.";
+  if (p.root.admins_only && !p.manages) return "Only admins can send messages in this space.";
+  return null;
+}
+export function requirePostable(p: Place, inThread = false) {
+  const why = gateOf(p, inThread);
+  if (why) throw forbidden(why);
 }
 
 /** Cell leaders and church admins manage a cell. */
-export function canManageCell(member: MemberRow | null, isAdmin: boolean): boolean {
+export function canManageCell(member: { role: string } | null, isAdmin: boolean): boolean {
   return isAdmin || member?.role === "leader";
 }
 
 /**
  * Leads calls here. Only leaders start calls; everyone can answer or join one.
- * In a cell: its leaders, the organization's administrators, and approved
- * disciplers who are in the cell. In a one-to-one chat: administrators,
+ * In a space: its leaders, the organization's administrators, and approved
+ * disciplers who are in it. In a one-to-one or group chat: administrators,
  * approved disciplers and cell leaders of the organization.
  */
-export async function isCallLeader(tx: Tx, conv: ConversationRow, member: MemberRow | null, personId: string, isAdmin: boolean): Promise<boolean> {
-  if (conv.kind === "direct") return isAdmin || (await isOrgLeader(tx, conv.church_id, personId));
+export async function isCallLeader(tx: Tx, conv: ConversationRow, member: { role: string } | null, personId: string, isAdmin: boolean): Promise<boolean> {
+  if (conv.kind === "direct" || conv.kind === "group") return isAdmin || (await isOrgLeader(tx, conv.church_id, personId));
   if (canManageCell(member, isAdmin)) return true;
   if (!member) return false;
   return isApprovedDiscipler(tx, conv.church_id, personId);
@@ -75,8 +94,8 @@ async function isApprovedDiscipler(tx: Tx, churchId: string, personId: string): 
   return !!d;
 }
 
-/** An approved discipler, or the leader of any cell, in the organization. */
-async function isOrgLeader(tx: Tx, churchId: string, personId: string): Promise<boolean> {
+/** An approved discipler, or the leader of any cell or department, in the organization. */
+export async function isOrgLeader(tx: Tx, churchId: string, personId: string): Promise<boolean> {
   if (await isApprovedDiscipler(tx, churchId, personId)) return true;
   const cell = await tx
     .selectFrom("conversation_member as m")
@@ -84,10 +103,44 @@ async function isOrgLeader(tx: Tx, churchId: string, personId: string): Promise<
     .select("m.conversation_id")
     .where("m.person_id", "=", personId)
     .where("m.role", "=", "leader")
-    .where("c.kind", "=", "cell")
+    .where("c.kind", "in", ["cell", "dept"])
     .where("c.church_id", "=", churchId)
     .executeTakeFirst();
   return !!cell;
+}
+
+/** A name for a conversation as this person sees it. */
+export async function titleOf(tx: Tx, conv: ConversationRow, personId: string): Promise<string> {
+  if (conv.kind === "channel" || conv.kind === "topic") {
+    const root = await rootOf(tx, conv);
+    return conv.kind === "channel" ? `${root.name} #${conv.name}` : `${root.name}: ${conv.name}`;
+  }
+  if (conv.name) return conv.name;
+  const others = await tx.selectFrom("conversation_member as m").innerJoin("person as p", "p.id", "m.person_id").select("p.full_name").where("m.conversation_id", "=", conv.id).where("m.person_id", "!=", personId).orderBy("p.full_name").limit(12).execute();
+  return groupTitle(others.map((o) => o.full_name ?? "Member"), conv.kind === "direct");
+}
+const groupTitle = (names: string[], direct: boolean) =>
+  direct ? (names[0] ?? "Former member") : names.length === 0 ? "Just you" : names.slice(0, 3).map(firstNameOf).join(", ") + (names.length > 3 ? ` +${names.length - 3}` : "");
+
+/** The one-to-one chat between two members, started if needed. */
+export async function openDirect(tx: Tx, churchId: string, me: string, other: string): Promise<string> {
+  const key = [me, other].sort().join(":");
+  const find = () => tx.selectFrom("conversation").select("id").where("direct_key", "=", key).executeTakeFirst();
+  const there = await find();
+  if (there) return there.id;
+  // If both people open the chat at the same moment, one insert wins and the other reads it.
+  const made = await tx
+    .insertInto("conversation")
+    .values({ church_id: churchId, kind: "direct", direct_key: key, created_by: me })
+    .onConflict((oc) => oc.columns(["church_id", "direct_key"]).where("direct_key", "is not", null).doNothing())
+    .returning("id")
+    .executeTakeFirst();
+  if (!made) return (await find())!.id;
+  await tx
+    .insertInto("conversation_member")
+    .values([me, other].map((p) => ({ conversation_id: made.id, church_id: churchId, person_id: p, role: "member" as const, added_by: me })))
+    .execute();
+  return made.id;
 }
 
 /** Who has blocked whom between two people (either direction counts for messaging). */
@@ -148,6 +201,9 @@ function messageQuery(tx: Tx) {
       "m.created_at",
       "m.edited_at",
       "m.deleted_at",
+      "m.data",
+      "m.thread_id",
+      "m.pinned_at",
       "f.id as file_id",
       "f.name as file_name",
       "f.mime as file_mime",
@@ -164,8 +220,11 @@ function messageQuery(tx: Tx) {
 
 type MessageRow = Awaited<ReturnType<ReturnType<typeof messageQuery>["execute"]>>[number];
 
-export function toMessageDto(r: MessageRow): MessageDto {
+const PLAIN: Pick<MessageDto, "thread" | "reactions" | "saved" | "status"> = { thread: null, reactions: [], saved: false, status: null };
+
+function toMessageDto(r: MessageRow, extra: typeof PLAIN): MessageDto {
   const deleted = !!r.deleted_at;
+  const d = (deleted ? {} : r.data) as Record<string, any>;
   return {
     id: r.id,
     seq: Number(r.seq),
@@ -198,23 +257,85 @@ export function toMessageDto(r: MessageRow): MessageDto {
     createdAt: r.created_at.toISOString(),
     editedAt: r.edited_at?.toISOString() ?? null,
     deleted,
+    threadId: r.thread_id,
+    reply: d.reply ?? null,
+    mentions: ((d.mentions ?? []) as { id: string; name: string }[]).map((m) => ({ personId: m.id, name: m.name })),
+    pinned: !!r.pinned_at && !deleted,
+    forwarded: !!d.forwarded,
+    via: d.via ?? null,
+    voiceSeconds: d.voice ?? null,
+    card: (d.card as MessageCardDto | undefined) ?? null,
+    ...extra,
   };
 }
 
-export async function loadMessages(tx: Tx, conversationId: string, opts: { before?: number; after?: number; limit: number }): Promise<{ rows: MessageDto[]; hasMore: boolean }> {
-  let q = messageQuery(tx).where("m.conversation_id", "=", conversationId);
+/** Add what belongs to the person looking: reactions, threads, saved marks, and ticks on their own messages. */
+async function dress(tx: Tx, rows: MessageRow[], viewer: string): Promise<MessageDto[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const convs = [...new Set(rows.filter((r) => r.sender_id === viewer).map((r) => r.conversation_id))];
+  const [reactions, threads, saved, reach, me] = await Promise.all([
+    tx
+      .selectFrom("message_reaction")
+      .select(["message_id", "emoji", sql<string>`count(*)`.as("n"), sql<boolean>`bool_or(person_id = ${viewer})`.as("mine")])
+      .where("message_id", "in", ids)
+      .groupBy(["message_id", "emoji"])
+      .orderBy(sql`min(created_at)`)
+      .execute(),
+    tx
+      .selectFrom("message")
+      .select(["thread_id", sql<string>`count(*)`.as("n"), sql<Date>`max(created_at)`.as("last")])
+      .where("thread_id", "in", ids)
+      .where("deleted_at", "is", null)
+      .groupBy("thread_id")
+      .execute(),
+    tx.selectFrom("message_saved").select("message_id").where("person_id", "=", viewer).where("message_id", "in", ids).execute(),
+    convs.length
+      ? tx
+          .selectFrom("conversation_member as m")
+          .innerJoin("person as p", "p.id", "m.person_id")
+          .select(["m.conversation_id", sql<string | null>`max(m.last_read_seq) filter (where coalesce((p.chat_prefs->>'receipts')::boolean, true))`.as("read"), sql<string | null>`max(greatest(m.delivered_seq, m.last_read_seq))`.as("got")])
+          .where("m.conversation_id", "in", convs)
+          .where("m.person_id", "!=", viewer)
+          .groupBy("m.conversation_id")
+          .execute()
+      : [],
+    tx.selectFrom("person").select("chat_prefs").where("id", "=", viewer).executeTakeFirst(),
+  ]);
+  const receipts = chatPrefs(me?.chat_prefs).receipts;
+  return rows.map((r) => {
+    const t = threads.find((x) => x.thread_id === r.id);
+    const at = r.sender_id === viewer && !r.deleted_at && !r.thread_id && r.kind !== "system" ? reach.find((x) => x.conversation_id === r.conversation_id) : undefined;
+    const seq = Number(r.seq);
+    return toMessageDto(r, {
+      thread: t ? { count: Number(t.n), lastAt: new Date(t.last).toISOString() } : null,
+      reactions: r.deleted_at ? [] : reactions.filter((x) => x.message_id === r.id).map((x) => ({ emoji: x.emoji, count: Number(x.n), mine: x.mine })),
+      saved: saved.some((x) => x.message_id === r.id),
+      status: r.sender_id !== viewer || r.kind === "system" || r.kind === "call" || r.thread_id ? null : receipts && Number(at?.read ?? 0) >= seq ? "read" : Number(at?.got ?? 0) >= seq ? "delivered" : "sent",
+    });
+  });
+}
+
+/** The conversation itself; answers inside threads are read in the thread. */
+export async function loadMessages(tx: Tx, conversationId: string, viewer: string, opts: { before?: number; after?: number; limit: number }): Promise<{ rows: MessageDto[]; hasMore: boolean }> {
+  let q = messageQuery(tx).where("m.conversation_id", "=", conversationId).where("m.thread_id", "is", null);
   if (opts.after !== undefined) {
     const rows = await q.where("m.seq", ">", String(opts.after)).orderBy("m.seq", "asc").limit(opts.limit + 1).execute();
-    return { rows: rows.slice(0, opts.limit).map(toMessageDto), hasMore: rows.length > opts.limit };
+    return { rows: await dress(tx, rows.slice(0, opts.limit), viewer), hasMore: rows.length > opts.limit };
   }
   if (opts.before !== undefined) q = q.where("m.seq", "<", String(opts.before));
   const rows = await q.orderBy("m.seq", "desc").limit(opts.limit + 1).execute();
-  return { rows: rows.slice(0, opts.limit).reverse().map(toMessageDto), hasMore: rows.length > opts.limit };
+  return { rows: await dress(tx, rows.slice(0, opts.limit).reverse(), viewer), hasMore: rows.length > opts.limit };
 }
 
-export async function loadMessage(tx: Tx, id: string): Promise<MessageDto | null> {
-  const r = await messageQuery(tx).where("m.id", "=", id).executeTakeFirst();
-  return r ? toMessageDto(r) : null;
+export async function loadMessage(tx: Tx, id: string, viewer: string): Promise<MessageDto | null> {
+  return (await dress(tx, await messageQuery(tx).where("m.id", "=", id).execute(), viewer))[0] ?? null;
+}
+export async function loadThread(tx: Tx, rootId: string, viewer: string): Promise<MessageDto[]> {
+  return dress(tx, await messageQuery(tx).where("m.thread_id", "=", rootId).orderBy("m.seq").limit(500).execute(), viewer);
+}
+export async function loadPinned(tx: Tx, conversationId: string, viewer: string): Promise<MessageDto[]> {
+  return dress(tx, await messageQuery(tx).where("m.conversation_id", "=", conversationId).where("m.pinned_at", "is not", null).where("m.deleted_at", "is", null).orderBy("m.pinned_at").limit(50).execute(), viewer);
 }
 
 /**
@@ -232,6 +353,8 @@ export async function postMessage(
     fileId?: string | null;
     callId?: string | null;
     data?: Record<string, unknown>;
+    /** An answer in a thread: it neither moves the conversation up nor counts as unread. */
+    threadId?: string | null;
   },
 ): Promise<{ id: string; seq: number }> {
   const row = await tx
@@ -245,20 +368,35 @@ export async function postMessage(
       file_id: m.fileId ?? null,
       call_id: m.callId ?? null,
       data: JSON.stringify(m.data ?? {}),
+      thread_id: m.threadId ?? null,
     })
     .returning(["id", "seq"])
     .executeTakeFirstOrThrow();
+  if (m.threadId) {
+    await publish(tx, { churchId: m.churchId, conversationId: m.conversationId, event: { type: "message", conversationId: m.conversationId, seq: Number(row.seq), senderId: m.senderId, threadId: m.threadId } });
+    await publish(tx, { churchId: m.churchId, conversationId: m.conversationId, event: { type: "message.changed", conversationId: m.conversationId, messageId: m.threadId } });
+    return { id: row.id, seq: Number(row.seq) };
+  }
   await tx.updateTable("conversation").set({ last_message_at: new Date() }).where("id", "=", m.conversationId).execute();
   if (m.senderId) {
     await tx
       .updateTable("conversation_member")
-      .set({ last_read_seq: sql`greatest(last_read_seq, ${row.seq}::bigint)` as unknown as string })
+      .set({ last_read_seq: sql`greatest(last_read_seq, ${row.seq}::bigint)` as unknown as string, marked_unread: false })
       .where("conversation_id", "=", m.conversationId)
       .where("person_id", "=", m.senderId)
       .execute();
   }
   await publish(tx, { churchId: m.churchId, conversationId: m.conversationId, event: { type: "message", conversationId: m.conversationId, seq: Number(row.seq), senderId: m.senderId } });
   return { id: row.id, seq: Number(row.seq) };
+}
+
+/** Archive or reopen a space and everything inside it. */
+export async function setArchived(tx: Tx, id: string, on: boolean): Promise<void> {
+  const at = on ? new Date() : null;
+  await sql`
+    with recursive inside as (select id from conversation where id = ${id} union all select c.id from conversation c join inside i on c.parent_id = i.id)
+    update conversation set archived_at = ${at} where id in (select id from inside)`.execute(tx);
+  if (!on) await tx.updateTable("conversation_member").set({ shelf: null }).where("conversation_id", "=", id).where("shelf", "=", "cleared").execute();
 }
 
 /** Short system note in a conversation, e.g. "Grace added Paul". */
@@ -314,9 +452,9 @@ export async function activeCalls(tx: Tx, conversationIds: string[]): Promise<Ma
   return out;
 }
 
-function preview(m: { kind: string; body: string | null; deleted_at: Date | null; file_name: string | null; call_media: string | null }): string {
+export function preview(m: { kind: string; body: string | null; deleted_at: Date | null; file_name: string | null; call_media: string | null; data?: Record<string, any> | null }): string {
   if (m.deleted_at) return "Message deleted";
-  if (m.kind === "file") return m.body ? `📎 ${m.body}` : `📎 ${m.file_name ?? "File"}`;
+  if (m.kind === "file") return m.data?.voice ? "Voice note" : m.body || (m.file_name ?? "File");
   if (m.kind === "call") return m.call_media === "video" ? "Video call" : "Voice call";
   return (m.body ?? "").slice(0, 140);
 }
@@ -326,7 +464,24 @@ export async function summaries(tx: Tx, personId: string, onlyIds?: string[]): P
   let q = tx
     .selectFrom("conversation as c")
     .innerJoin("conversation_member as cm", (j) => j.onRef("cm.conversation_id", "=", "c.id").on("cm.person_id", "=", personId))
-    .select(["c.id", "c.kind", "c.name", "c.description", "c.last_message_at", "c.archived_at", "cm.role", "cm.last_read_seq"])
+    // A channel's space, or a topic's channel and then its space.
+    .leftJoin("conversation as p", "p.id", "c.parent_id")
+    .leftJoin("conversation as g", "g.id", "p.parent_id")
+    .leftJoin("conversation_photo as ph", (j) => j.on("ph.conversation_id", "=", sql`coalesce(g.id, p.id, c.id)`))
+    .selectAll("c")
+    .select([
+      "cm.role",
+      "cm.pinned_at",
+      "cm.favourite",
+      "cm.marked_unread",
+      "cm.shelf",
+      "cm.notify",
+      sql<boolean>`(cm.notify = 'mute' or coalesce(cm.muted_until > now(), false))`.as("muted"),
+      sql<string>`coalesce(g.id, p.id, c.id)`.as("root_id"),
+      sql<string | null>`coalesce(g.name, p.name, c.name)`.as("root_name"),
+      sql<ConversationRow["kind"]>`coalesce(g.kind, p.kind, c.kind)`.as("root_kind"),
+      "ph.updated_at as photo_at",
+    ])
     .orderBy("c.last_message_at", "desc");
   if (onlyIds) {
     if (onlyIds.length === 0) return [];
@@ -335,15 +490,17 @@ export async function summaries(tx: Tx, personId: string, onlyIds?: string[]): P
   const convs = await q.execute();
   if (convs.length === 0) return [];
   const ids = convs.map((c) => c.id);
+  const named = convs.filter((c) => c.kind === "direct" || c.kind === "group").map((c) => c.id);
 
-  const [unread, last, members, calls] = await Promise.all([
+  const [unread, last, members, counts, calls] = await Promise.all([
     tx
       .selectFrom("message as m")
       .innerJoin("conversation_member as cm", (j) => j.onRef("cm.conversation_id", "=", "m.conversation_id").on("cm.person_id", "=", personId))
-      .select(["m.conversation_id", (e) => e.fn.countAll<string>().as("n")])
+      .select(["m.conversation_id", (e) => e.fn.countAll<string>().as("n"), sql<boolean>`bool_or(m.data->'mentions' @> ${JSON.stringify([{ id: personId }])}::jsonb)`.as("named")])
       .where("m.conversation_id", "in", ids)
       .whereRef("m.seq", ">", "cm.last_read_seq")
       .where("m.deleted_at", "is", null)
+      .where("m.thread_id", "is", null)
       .where((e) => e.or([e("m.sender_id", "is", null), e("m.sender_id", "!=", personId)]))
       .where("m.kind", "!=", "system")
       .groupBy("m.conversation_id")
@@ -354,43 +511,73 @@ export async function summaries(tx: Tx, personId: string, onlyIds?: string[]): P
       .leftJoin("shared_file as f", "f.id", "m.file_id")
       .leftJoin("call_session as cs", "cs.id", "m.call_id")
       .distinctOn("m.conversation_id")
-      .select(["m.conversation_id", "m.kind", "m.body", "m.deleted_at", "m.created_at", "s.full_name as sender_name", "f.name as file_name", "cs.media as call_media"])
+      .select(["m.conversation_id", "m.kind", "m.body", "m.data", "m.deleted_at", "m.created_at", "m.sender_id", "s.full_name as sender_name", "f.name as file_name", "cs.media as call_media"])
       .where("m.conversation_id", "in", ids)
+      .where("m.thread_id", "is", null)
       .orderBy("m.conversation_id")
       .orderBy("m.seq", "desc")
       .execute(),
+    named.length
+      ? tx
+          .selectFrom("conversation_member as cm")
+          .innerJoin("person as p", "p.id", "cm.person_id")
+          .select(["cm.conversation_id", "cm.person_id", "p.full_name"])
+          .where("cm.conversation_id", "in", named)
+          .where("cm.person_id", "!=", personId)
+          .orderBy("p.full_name")
+          .execute()
+      : [],
     tx
-      .selectFrom("conversation_member as cm")
-      .innerJoin("person as p", "p.id", "cm.person_id")
-      .select(["cm.conversation_id", "cm.person_id", "p.full_name"])
-      .where("cm.conversation_id", "in", ids)
+      .selectFrom("conversation_member")
+      .select(["conversation_id", (e) => e.fn.countAll<string>().as("n")])
+      .where("conversation_id", "in", ids)
+      .groupBy("conversation_id")
       .execute(),
     activeCalls(tx, ids),
   ]);
 
   return convs.map((c) => {
-    const mine = members.filter((m) => m.conversation_id === c.id);
-    const other = c.kind === "direct" ? mine.find((m) => m.person_id !== personId) : undefined;
+    const others = members.filter((m) => m.conversation_id === c.id);
+    const other = c.kind === "direct" ? others[0] : undefined;
     const lm = last.find((l) => l.conversation_id === c.id);
+    const un = unread.find((u) => u.conversation_id === c.id);
+    const space = isSpaceKind(c.root_kind) ? c.root_kind : null;
     return {
       id: c.id,
       kind: c.kind,
-      title: c.kind === "cell" ? c.name! : (other?.full_name ?? "Former member"),
+      title: c.name ?? groupTitle(others.map((o) => o.full_name ?? "Member"), c.kind === "direct"),
       otherPersonId: other?.person_id ?? null,
       description: c.description,
-      memberCount: mine.length,
+      memberCount: Number(counts.find((n) => n.conversation_id === c.id)?.n ?? 0),
       myRole: c.role,
-      unread: Number(unread.find((u) => u.conversation_id === c.id)?.n ?? 0),
-      lastMessage: lm ? { preview: preview(lm), senderName: lm.kind === "system" ? null : lm.sender_name, at: lm.created_at.toISOString() } : null,
+      unread: Number(un?.n ?? 0) || (c.marked_unread ? 1 : 0),
+      mentioned: un?.named ?? false,
+      lastMessage: lm ? { preview: preview(lm), senderName: lm.kind === "system" ? null : lm.sender_id === personId ? "You" : lm.sender_name, at: lm.created_at.toISOString() } : null,
       lastMessageAt: c.last_message_at.toISOString(),
       archived: !!c.archived_at,
       activeCall: calls.get(c.id) ?? null,
+      parentId: c.parent_id,
+      spaceId: space ? c.root_id : null,
+      spaceName: space ? c.root_name : null,
+      spaceKind: space,
+      photoVersion: c.photo_at ? c.photo_at.getTime().toString(36) : null,
+      purpose: c.purpose,
+      emoji: c.emoji,
+      topicsOn: c.topics_on,
+      everyone: c.everyone,
+      open: c.open,
+      pinned: !!c.pinned_at,
+      favourite: c.favourite,
+      muted: c.muted,
+      notify: c.notify,
+      shelf: c.shelf,
     };
   });
 }
 
 /** Everything the conversation screen needs about one conversation. */
-export async function detail(tx: Tx, conv: ConversationRow, member: MemberRow | null, personId: string, isAdmin: boolean): Promise<ConversationDetailDto> {
+export async function detail(tx: Tx, place: Place, personId: string, isAdmin: boolean): Promise<ConversationDetailDto> {
+  const { conv, member, root } = place;
   const people = await tx
     .selectFrom("conversation_member as cm")
     .innerJoin("person as p", "p.id", "cm.person_id")
@@ -405,8 +592,8 @@ export async function detail(tx: Tx, conv: ConversationRow, member: MemberRow | 
   if (member) {
     base = (await summaries(tx, personId, [conv.id]))[0]!;
   } else {
-    // A church admin managing a cell they are not in.
-    const calls = await activeCalls(tx, [conv.id]);
+    // Someone managing a space they are not in.
+    const [calls, photo] = await Promise.all([activeCalls(tx, [conv.id]), tx.selectFrom("conversation_photo").select("updated_at").where("conversation_id", "=", root.id).executeTakeFirst()]);
     base = {
       id: conv.id,
       kind: conv.kind,
@@ -416,20 +603,52 @@ export async function detail(tx: Tx, conv: ConversationRow, member: MemberRow | 
       memberCount: people.length,
       myRole: "member",
       unread: 0,
+      mentioned: false,
       lastMessage: null,
       lastMessageAt: conv.last_message_at.toISOString(),
       archived: !!conv.archived_at,
       activeCall: calls.get(conv.id) ?? null,
+      parentId: conv.parent_id,
+      spaceId: root.id,
+      spaceName: root.name,
+      spaceKind: isSpaceKind(root.kind) ? root.kind : null,
+      photoVersion: photo ? photo.updated_at.getTime().toString(36) : null,
+      purpose: conv.purpose,
+      emoji: conv.emoji,
+      topicsOn: conv.topics_on,
+      everyone: conv.everyone,
+      open: conv.open,
+      pinned: false,
+      favourite: false,
+      muted: false,
+      notify: "all",
+      shelf: null,
     };
   }
   const other = conv.kind === "direct" ? people.find((p) => p.person_id !== personId) : undefined;
   const blocks = other ? await blockState(personId, other.person_id) : { byMe: false, byThem: false };
+  const gone = conv.kind === "direct" && !other?.membership_id;
+  const gate = blocks.byMe
+    ? "You blocked this person. Unblock them from their profile to send messages."
+    : blocks.byThem
+      ? "You cannot message this person."
+      : gone
+        ? "This person is no longer a member of your organization."
+        : !member
+          ? `You are not in this ${nounOf(conv.kind)}. Join it to write here.`
+          : gateOf(place);
+  const threadGate = blocks.byMe || blocks.byThem || gone || !member ? gate : gateOf(place, true);
   return {
     ...base,
     members: people.map((p) => ({ personId: p.person_id, fullName: p.full_name ?? "Member", role: p.role, department: p.department ?? null })),
-    canManage: conv.kind === "cell" && canManageCell(member, isAdmin),
-    canStartCall: !!member && !blocks.byMe && !blocks.byThem && (await isCallLeader(tx, conv, member, personId, isAdmin)),
-    readOnly: conv.kind === "direct" ? !other?.membership_id || blocks.byMe || blocks.byThem : !!conv.archived_at,
+    canManage: place.manages,
+    canPin: place.manages || conv.kind === "direct" || conv.kind === "group",
+    canStartCall: !!member && !conv.archived_at && !blocks.byMe && !blocks.byThem && (await isCallLeader(tx, conv, member, personId, isAdmin)),
+    readOnly: gate !== null,
+    gate,
+    threadGate,
+    threads: root.threads_on,
+    reactions: root.reactions_on,
     blockedByMe: blocks.byMe,
     blocked: blocks.byMe || blocks.byThem,
   };

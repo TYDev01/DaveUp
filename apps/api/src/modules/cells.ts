@@ -8,7 +8,7 @@ import { AddCellMembersSchema, CellRoleSchema, CreateCellSchema, UpdateCellSchem
 import { withTenant, type Tx } from "../db/pool";
 import { audit } from "../lib/audit";
 import { assertRoom } from "../lib/limits";
-import { canManageCell, detail, loadConversation, namesList, personName, systemMessage } from "../lib/chat";
+import { canManageCell, detail, loadConversation, namesList, personName, setArchived, systemMessage } from "../lib/chat";
 import { requireAdmin, requireMember } from "../lib/context";
 import { badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
@@ -34,7 +34,7 @@ async function approvedMembers(tx: Tx, ids: string[]): Promise<Map<string, strin
 
 async function loadCell(tx: Tx, id: string, personId: string, isAdmin: boolean, lock = false) {
   const r = await loadConversation(tx, id, personId, { adminMayManage: true, isAdmin, lock });
-  if (r.conv.kind !== "cell") throw notFound("Cell not found");
+  if (r.conv.kind !== "cell" && r.conv.kind !== "dept") throw notFound("Cell not found");
   return r;
 }
 
@@ -66,7 +66,7 @@ export async function insertCell(
   tx: Tx,
   churchId: string,
   actorId: string,
-  body: { name: string; description?: string | null; leaderIds: string[]; memberIds: string[] },
+  body: { name: string; description?: string | null; leaderIds: string[]; memberIds: string[]; purpose?: "fellowship" | "project"; visibility?: "private" | "org"; endsOn?: string | null },
 ): Promise<{ id: string }> {
   await assertRoom(tx, churchId, "cells");
   const leaderIds = body.leaderIds.length ? body.leaderIds : [(await ownerIfMember(tx, churchId)) ?? actorId];
@@ -74,7 +74,7 @@ export async function insertCell(
   const names = await approvedMembers(tx, [...leaderIds, ...memberIds]);
   const cell = await tx
     .insertInto("conversation")
-    .values({ church_id: churchId, kind: "cell", name: body.name, description: body.description || null, created_by: actorId })
+    .values({ church_id: churchId, kind: "cell", name: body.name, description: body.description || null, created_by: actorId, purpose: body.purpose ?? "fellowship", visibility: body.visibility ?? "private", ends_on: body.endsOn ?? null })
     .returning("id")
     .executeTakeFirstOrThrow();
   await tx
@@ -129,8 +129,8 @@ export async function cellRoutes(app: FastifyInstance) {
     const churchId = ctx.membership.churchId;
     const out = await withTenant(churchId, async (tx) => {
       const cell = await insertCell(tx, churchId, ctx.personId, body);
-      const { conv, member } = await loadCell(tx, cell.id, ctx.personId, true);
-      return detail(tx, conv, member, ctx.personId, true);
+      const place = await loadCell(tx, cell.id, ctx.personId, true);
+      return detail(tx, place, ctx.personId, true);
     });
     reply.code(201);
     return out;
@@ -154,7 +154,7 @@ export async function cellRoutes(app: FastifyInstance) {
       }
       await publish(tx, { churchId, conversationId: id, event: { type: "conversation", conversationId: id } });
       const r = await loadCell(tx, id, ctx.personId, ctx.membership.isAdmin);
-      return detail(tx, r.conv, r.member, ctx.personId, ctx.membership.isAdmin);
+      return detail(tx, r, ctx.personId, ctx.membership.isAdmin);
     });
   });
 
@@ -167,12 +167,12 @@ export async function cellRoutes(app: FastifyInstance) {
       return withTenant(churchId, async (tx) => {
         const { conv } = await loadCell(tx, id, ctx.personId, true, true);
         if ((action === "archive") === !!conv.archived_at) throw conflict("NO_CHANGE", action === "archive" ? "This cell is already archived" : "This cell is not archived");
-        await tx.updateTable("conversation").set({ archived_at: action === "archive" ? new Date() : null }).where("id", "=", id).execute();
+        await setArchived(tx, id, action === "archive");
         await systemMessage(tx, churchId, id, action === "archive" ? "This cell was archived. Its messages and files stay readable." : "This cell was reopened.", { action: `cell.${action}d` });
         await audit(tx, { churchId, actorId: ctx.personId, action: `cell.${action}d`, targetType: "cell", targetId: id });
         await publish(tx, { churchId, conversationId: id, event: { type: "conversation", conversationId: id } });
         const r = await loadCell(tx, id, ctx.personId, true);
-        return detail(tx, r.conv, r.member, ctx.personId, true);
+        return detail(tx, r, ctx.personId, true);
       });
     });
   }
@@ -207,7 +207,7 @@ export async function cellRoutes(app: FastifyInstance) {
         await audit(tx, { churchId, actorId: ctx.personId, action: "cell.members_added", targetType: "cell", targetId: id, data: { count: fresh.length } });
       }
       const r = await loadCell(tx, id, ctx.personId, ctx.membership.isAdmin);
-      return detail(tx, r.conv, r.member, ctx.personId, ctx.membership.isAdmin);
+      return detail(tx, r, ctx.personId, ctx.membership.isAdmin);
     });
   });
 
@@ -231,7 +231,7 @@ export async function cellRoutes(app: FastifyInstance) {
         await publish(tx, { churchId, conversationId: id, event: { type: "conversation", conversationId: id } });
       }
       const r = await loadCell(tx, id, ctx.personId, ctx.membership.isAdmin);
-      return detail(tx, r.conv, r.member, ctx.personId, ctx.membership.isAdmin);
+      return detail(tx, r, ctx.personId, ctx.membership.isAdmin);
     });
   });
 

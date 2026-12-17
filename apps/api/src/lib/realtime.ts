@@ -53,6 +53,8 @@ interface Client {
   churchId: string;
   name: string;
   alive: boolean;
+  /** The app is open but not being looked at. */
+  away: boolean;
   /** conversationId -> last typing event time, to throttle. */
   typingAt: Map<string, number>;
 }
@@ -69,12 +71,36 @@ class Hub {
     let set = this.byPerson.get(c.personId);
     if (!set) this.byPerson.set(c.personId, (set = new Set()));
     set.add(c);
+    void this.mark(c.personId);
+  }
+
+  /** Remember whether this person is here, looking or not. */
+  async mark(personId: string) {
+    const set = [...(this.byPerson.get(personId) ?? [])];
+    const state = !set.length ? ("offline" as const) : set.some((c) => !c.away) ? ("online" as const) : ("away" as const);
+    try {
+      await ownerDb
+        .insertInto("person_presence")
+        .values({ person_id: personId, state, seen_at: new Date() })
+        .onConflict((oc) => oc.column("person_id").doUpdateSet({ state, seen_at: new Date() }))
+        .execute();
+    } catch {
+      // The person was removed, or the server is closing: presence is only a hint.
+    }
+  }
+
+  private async beat() {
+    const here = [...this.byPerson.keys()];
+    if (here.length) await ownerDb.updateTable("person_presence").set({ seen_at: new Date() }).where("person_id", "in", here).execute();
+    // Another instance may have marked them offline when one of two connections closed.
+    for (const r of here.length ? await ownerDb.selectFrom("person_presence").select("person_id").where("person_id", "in", here).where("state", "=", "offline").execute() : []) await this.mark(r.person_id);
   }
 
   remove(c: Client) {
     const set = this.byPerson.get(c.personId);
     set?.delete(c);
     if (set?.size === 0) this.byPerson.delete(c.personId);
+    if (!this.stopped) void this.mark(c.personId);
   }
 
   get size() {
@@ -111,6 +137,7 @@ class Hub {
     await this.connect();
     // Drop sockets that stopped answering pings (closed laptops, lost signal).
     this.heartbeat = setInterval(() => {
+      this.beat().catch((err) => console.error("[realtime] presence failed:", err instanceof Error ? err.message : err));
       for (const set of this.byPerson.values()) {
         for (const c of set) {
           if (!c.alive) {
@@ -195,7 +222,7 @@ export async function realtimeRoutes(app: FastifyInstance) {
       },
     },
     (socket, req: RtRequest) => {
-      const c: Client = { socket, personId: req.rt!.personId, churchId: req.rt!.churchId, name: req.rt!.name, alive: true, typingAt: new Map() };
+      const c: Client = { socket, personId: req.rt!.personId, churchId: req.rt!.churchId, name: req.rt!.name, alive: true, away: false, typingAt: new Map() };
       hub.add(c);
       socket.on("pong", () => (c.alive = true));
       socket.on("close", () => hub.remove(c));
@@ -208,6 +235,10 @@ export async function realtimeRoutes(app: FastifyInstance) {
           return;
         }
         if (msg.type === "ping") return void socket.send('{"type":"pong"}');
+        if (msg.type === "away") {
+          c.away = !!msg.away;
+          return void hub.mark(c.personId);
+        }
         if (msg.type === "typing" && typeof msg.conversationId === "string") void onTyping(c, msg.conversationId);
       });
       socket.send(JSON.stringify({ type: "hello", personId: c.personId } satisfies RealtimeEvent));

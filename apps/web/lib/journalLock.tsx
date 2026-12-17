@@ -5,6 +5,7 @@
 // device: it is not end-to-end encryption.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { clearDrafts } from "./drafts";
 
 const KEY = "daveup.journal.lock";
 const SEEN = "daveup.journal.lastSeen";
@@ -145,6 +146,7 @@ function LockScreen({ onOpen }: { onOpen: () => void }) {
   };
   const signOut = async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
+    clearDrafts();
     turnOff();
     window.location.href = "/signin";
   };

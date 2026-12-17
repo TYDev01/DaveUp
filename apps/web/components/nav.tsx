@@ -52,7 +52,7 @@ export function mainNav(): NavItem[] {
     { href: "/home", label: "Home", short: "Home", icon: icons.heart, also: ["/relationships", "/disciplers", "/invite", "/discipler-request"] },
     { href: "/messages", label: "Spaces", short: "Spaces", icon: icons.chat },
     { href: "/journal", label: "Journal", short: "Journal", icon: icons.pen },
-    { href: "/resources", label: "Resources", short: "Resources", icon: icons.book, also: ["/training", "/library"] },
+    { href: "/resources", label: "Resources", short: "Resources", icon: icons.book },
     { href: "/tools", label: "Tools", short: "Tools", icon: icons.tools, also: ["/assessments", "/account", "/profile"] },
   ];
 }
@@ -86,14 +86,19 @@ export function hasOrganization(me: MeDto | null): boolean {
 
 /**
  * "Just me", or "Personal use" chosen by someone who belongs to organizations:
- * the journal, and a way to an organization (theirs to switch to, or to join
+ * the journal, the Bible and daily verse, and a way to an organization (theirs to switch to, or to join
  * or set one up).
  */
 export function soloNav(me: MeDto | null): NavItem[] {
   const org: NavItem = me?.personal
     ? { href: "/organizations", label: "Your organizations", short: "Organization", icon: icons.church, also: ["/join", "/register-church", "/pending"] }
     : { href: "/start?choose=1", label: "Join or set up an organization", short: "Organization", icon: icons.church, also: ["/join", "/register-church", "/pending"] };
-  return [{ href: "/journal", label: "Journal", short: "Journal", icon: icons.pen }, org];
+  return [
+    { href: "/journal", label: "Journal", short: "Journal", icon: icons.pen },
+    // The daily verse and the Bible need no organization.
+    { href: "/resources", label: "Resources", short: "Resources", icon: icons.book },
+    org,
+  ];
 }
 
 export const accountItem: NavItem = { href: "/account", label: "Account settings", short: "Account", icon: icons.me, also: ["/profile"] };
@@ -114,9 +119,9 @@ export function titleFor(path: string): string {
   if (path.startsWith("/messages")) return "Spaces";
   if (path.startsWith("/support")) return "Support";
   if (path.startsWith("/journal")) return "Journal";
-  if (path.startsWith("/training")) return "Trainings";
-  if (path.startsWith("/library")) return "Library";
   if (path.startsWith("/resources")) return "Resources";
   if (path.startsWith("/tools")) return "Tools";
+  if (path.startsWith("/activity")) return "Notifications";
+  if (path.startsWith("/celebrations")) return "Celebrations";
   return "Home";
 }

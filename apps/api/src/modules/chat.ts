@@ -10,6 +10,7 @@ import {
   MarkReadSchema,
   MESSAGES_PAGE,
   SendMessageSchema,
+  chatPrefs,
   type ChatFeaturesDto,
   type ConversationDetailDto,
   type ConversationSummaryDto,
@@ -18,7 +19,8 @@ import {
   type MessagesPageDto,
 } from "@daveup/shared";
 import { withTenant } from "../db/pool";
-import { blockedEitherWay, blockState, detail, loadConversation, loadMessage, loadMessages, postMessage, requireConversationMember, requireNotBlocked, requireWritable, summaries } from "../lib/chat";
+import { blockedEitherWay, blockState, detail, loadConversation, loadMessage, loadMessages, openDirect, requireConversationMember, requireNotBlocked, requirePostable, summaries } from "../lib/chat";
+import { sendText } from "../lib/send";
 import { requireMember } from "../lib/context";
 import { badRequest, forbidden, notFound, parse } from "../lib/errors";
 import { livekitEnabled } from "../lib/livekit";
@@ -78,8 +80,21 @@ export async function chatRoutes(app: FastifyInstance) {
         .whereRef("m.seq", ">", "cm.last_read_seq")
         .where("m.deleted_at", "is", null)
         .where("m.kind", "!=", "system")
+        .where("m.thread_id", "is", null)
+        // Muted or put away: still unread in the list, but no badge.
+        .where("cm.shelf", "is", null)
+        .where(sql<boolean>`cm.notify <> 'mute' and (cm.muted_until is null or cm.muted_until <= now())`)
         .where((e) => e.or([e("m.sender_id", "is", null), e("m.sender_id", "!=", ctx.personId)]))
         .executeTakeFirst();
+      // An open app asks for this on every new message, so what is waiting has now reached one of their devices.
+      const got = await sql<{ id: string; seq: string; kind: string }>`
+        update conversation_member cm set delivered_seq = s.n
+        from conversation c, lateral (select max(seq) as n from message where conversation_id = c.id) s
+        where cm.person_id = ${ctx.personId} and c.id = cm.conversation_id and s.n > cm.delivered_seq
+        returning c.id, s.n as seq, c.kind`.execute(tx);
+      for (const g of got.rows) {
+        if (g.kind === "direct" || g.kind === "group") await publish(tx, { churchId: ctx.membership.churchId, conversationId: g.id, exclude: ctx.personId, event: { type: "delivered", conversationId: g.id, personId: ctx.personId, seq: Number(g.seq) } });
+      }
       return { total: Number(r?.n ?? 0) };
     });
   });
@@ -96,28 +111,7 @@ export async function chatRoutes(app: FastifyInstance) {
     return withTenant(churchId, async (tx) => {
       const other = await tx.selectFrom("membership").select("id").where("person_id", "=", personId).where("status", "=", "approved").executeTakeFirst();
       if (!other) throw notFound("That person is not a member of your organization");
-      const key = [ctx.personId, personId].sort().join(":");
-      let conv = await tx.selectFrom("conversation").select("id").where("direct_key", "=", key).executeTakeFirst();
-      if (!conv) {
-        // If both people open the chat at the same moment, one insert wins and the other reads it.
-        const created = await tx
-          .insertInto("conversation")
-          .values({ church_id: churchId, kind: "direct", direct_key: key, created_by: ctx.personId })
-          .onConflict((oc) => oc.columns(["church_id", "direct_key"]).where("direct_key", "is not", null).doNothing())
-          .returning("id")
-          .executeTakeFirst();
-        if (created) {
-          await tx
-            .insertInto("conversation_member")
-            .values([ctx.personId, personId].map((p) => ({ conversation_id: created.id, church_id: churchId, person_id: p, role: "member" as const, added_by: ctx.personId })))
-            .execute();
-          conv = created;
-        } else {
-          conv = await tx.selectFrom("conversation").select("id").where("direct_key", "=", key).executeTakeFirstOrThrow();
-        }
-      }
-      const { conv: row, member } = await loadConversation(tx, conv.id, ctx.personId);
-      return detail(tx, row, member, ctx.personId, ctx.membership.isAdmin);
+      return detail(tx, await loadConversation(tx, await openDirect(tx, churchId, ctx.personId, personId), ctx.personId), ctx.personId, ctx.membership.isAdmin);
     });
   });
 
@@ -125,8 +119,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const ctx = await requireMember(req);
     const { id } = parse(IdParam, req.params);
     return withTenant(ctx.membership.churchId, async (tx) => {
-      const { conv, member } = await loadConversation(tx, id, ctx.personId, { adminMayManage: true, isAdmin: ctx.membership.isAdmin });
-      return detail(tx, conv, member, ctx.personId, ctx.membership.isAdmin);
+      return detail(tx, await loadConversation(tx, id, ctx.personId, { adminMayManage: true, isAdmin: ctx.membership.isAdmin }), ctx.personId, ctx.membership.isAdmin);
     });
   });
 
@@ -137,7 +130,7 @@ export async function chatRoutes(app: FastifyInstance) {
     const { before, after } = parse(PageQuery, req.query);
     return withTenant(ctx.membership.churchId, async (tx) => {
       await requireConversationMember(tx, id, ctx.personId);
-      const { rows, hasMore } = await loadMessages(tx, id, { before, after, limit: after !== undefined ? 200 : MESSAGES_PAGE });
+      const { rows, hasMore } = await loadMessages(tx, id, ctx.personId, { before, after, limit: after !== undefined ? 200 : MESSAGES_PAGE });
       return { messages: rows, hasMore };
     });
   });
@@ -148,23 +141,11 @@ export async function chatRoutes(app: FastifyInstance) {
     const body = parse(SendMessageSchema, req.body);
     const churchId = ctx.membership.churchId;
     const out = await withTenant(churchId, async (tx) => {
-      const { conv } = await requireConversationMember(tx, id, ctx.personId);
-      requireWritable(conv);
-      await requireOtherStillMember(tx, conv, ctx.personId);
-      await requireNotBlocked(tx, conv, ctx.personId);
-      if (body.clientId) {
-        // A retried send (for example after a dropped connection) is not posted twice.
-        const dup = await tx
-          .selectFrom("message")
-          .select("id")
-          .where("conversation_id", "=", id)
-          .where("sender_id", "=", ctx.personId)
-          .where(sql<string>`data->>'clientId'`, "=", body.clientId)
-          .executeTakeFirst();
-        if (dup) return (await loadMessage(tx, dup.id))!;
-      }
-      const m = await postMessage(tx, { churchId, conversationId: id, senderId: ctx.personId, kind: "text", body: body.body, data: body.clientId ? { clientId: body.clientId } : {} });
-      return (await loadMessage(tx, m.id))!;
+      const place = await requireConversationMember(tx, id, ctx.personId, ctx.membership.isAdmin);
+      requirePostable(place, !!body.threadId);
+      await requireOtherStillMember(tx, place.conv, ctx.personId);
+      await requireNotBlocked(tx, place.conv, ctx.personId);
+      return (await loadMessage(tx, await sendText(tx, place, ctx.personId, body), ctx.personId))!;
     });
     reply.code(201);
     return out;
@@ -178,7 +159,7 @@ export async function chatRoutes(app: FastifyInstance) {
       const m = await tx.selectFrom("message").select("conversation_id").where("id", "=", id).executeTakeFirst();
       if (!m) throw notFound();
       await requireConversationMember(tx, m.conversation_id, ctx.personId);
-      return (await loadMessage(tx, id))!;
+      return (await loadMessage(tx, id, ctx.personId))!;
     });
   });
 
@@ -191,18 +172,17 @@ export async function chatRoutes(app: FastifyInstance) {
     return withTenant(churchId, async (tx) => {
       const m = await tx.selectFrom("message").selectAll().where("id", "=", id).forUpdate().executeTakeFirst();
       if (!m) throw notFound();
-      const { conv } = await requireConversationMember(tx, m.conversation_id, ctx.personId);
-      requireWritable(conv);
-      if (m.sender_id !== ctx.personId || m.kind !== "text" || m.deleted_at) throw forbidden("You can only edit your own messages");
+      requirePostable(await requireConversationMember(tx, m.conversation_id, ctx.personId, ctx.membership.isAdmin), !!m.thread_id);
+      if (m.sender_id !== ctx.personId || m.kind !== "text" || m.deleted_at || m.data?.card) throw forbidden("You can only edit your own messages");
       if (Date.now() - m.created_at.getTime() > EDIT_HOURS * 3_600_000) throw forbidden(`Messages can be edited for ${EDIT_HOURS} hours`);
       await tx.updateTable("message").set({ body, edited_at: new Date() }).where("id", "=", id).execute();
       await publish(tx, { churchId, conversationId: m.conversation_id, event: { type: "message.changed", conversationId: m.conversation_id, messageId: id } });
-      return (await loadMessage(tx, id))!;
+      return (await loadMessage(tx, id, ctx.personId))!;
     });
   });
 
   /**
-   * Delete a message: the sender can delete their own; in a cell, its leaders
+   * Delete a message: the sender can delete their own; in a space, its leaders
    * and church admins can delete any message. The text is erased, and a shared
    * file is removed from storage.
    */
@@ -214,19 +194,23 @@ export async function chatRoutes(app: FastifyInstance) {
     const out = await withTenant(churchId, async (tx) => {
       const m = await tx.selectFrom("message").selectAll().where("id", "=", id).forUpdate().executeTakeFirst();
       if (!m) throw notFound();
-      const { conv, member } = await requireConversationMember(tx, m.conversation_id, ctx.personId);
-      const moderator = conv.kind === "cell" && (member.role === "leader" || ctx.membership.isAdmin);
-      if (m.sender_id !== ctx.personId && !moderator) throw forbidden("You can only delete your own messages");
+      const { manages } = await requireConversationMember(tx, m.conversation_id, ctx.personId, ctx.membership.isAdmin);
+      if (m.sender_id !== ctx.personId && !manages) throw forbidden("You can only delete your own messages");
       if (m.kind === "system" || m.kind === "call") throw forbidden("This message cannot be deleted");
       if (!m.deleted_at) {
-        await tx.updateTable("message").set({ deleted_at: new Date(), body: null }).where("id", "=", id).execute();
-        if (m.file_id) {
+        await tx.updateTable("message").set({ deleted_at: new Date(), body: null, data: "{}", pinned_at: null, pinned_by: null }).where("id", "=", id).execute();
+        await tx.deleteFrom("message_reaction").where("message_id", "=", id).execute();
+        await tx.deleteFrom("message_saved").where("message_id", "=", id).execute();
+        // A forwarded file stays while another message still shows it.
+        const still = m.file_id ? await tx.selectFrom("message").select("id").where("file_id", "=", m.file_id).where("deleted_at", "is", null).executeTakeFirst() : null;
+        if (m.file_id && !still) {
           const f = await tx.updateTable("shared_file").set({ status: "deleted", deleted_at: new Date() }).where("id", "=", m.file_id).returning("storage_key").executeTakeFirst();
           removeKey = f?.storage_key ?? null;
         }
         await publish(tx, { churchId, conversationId: m.conversation_id, event: { type: "message.changed", conversationId: m.conversation_id, messageId: id } });
+        if (m.thread_id) await publish(tx, { churchId, conversationId: m.conversation_id, event: { type: "message.changed", conversationId: m.conversation_id, messageId: m.thread_id } });
       }
-      return (await loadMessage(tx, id))!;
+      return (await loadMessage(tx, id, ctx.personId))!;
     });
     if (removeKey) {
       await getStorage()
@@ -243,16 +227,20 @@ export async function chatRoutes(app: FastifyInstance) {
     const { seq } = parse(MarkReadSchema, req.body);
     const churchId = ctx.membership.churchId;
     await withTenant(churchId, async (tx) => {
-      await requireConversationMember(tx, id, ctx.personId);
+      const { conv } = await requireConversationMember(tx, id, ctx.personId);
       const r = await tx
         .updateTable("conversation_member")
-        .set({ last_read_seq: sql`greatest(last_read_seq, least(${seq}::bigint, (select coalesce(max(seq), 0) from message where conversation_id = ${id})))` as unknown as string })
+        .set({ last_read_seq: sql`greatest(last_read_seq, least(${seq}::bigint, (select coalesce(max(seq), 0) from message where conversation_id = ${id})))` as unknown as string, marked_unread: false })
         .where("conversation_id", "=", id)
         .where("person_id", "=", ctx.personId)
         .returning("last_read_seq")
         .executeTakeFirstOrThrow();
-      // Other tabs and devices of the same person clear their badges too.
-      await publish(tx, { churchId, to: [ctx.personId], event: { type: "read", conversationId: id, personId: ctx.personId, seq: Number(r.last_read_seq) } });
+      const event = { type: "read" as const, conversationId: id, personId: ctx.personId, seq: Number(r.last_read_seq) };
+      // Other tabs and devices of the same person clear their badges too. In a
+      // personal chat the others see it was read, unless this person turned receipts off.
+      const me = await tx.selectFrom("person").select("chat_prefs").where("id", "=", ctx.personId).executeTakeFirstOrThrow();
+      const tell = (conv.kind === "direct" || conv.kind === "group") && chatPrefs(me.chat_prefs).receipts;
+      await publish(tx, tell ? { churchId, conversationId: id, event } : { churchId, to: [ctx.personId], event });
     });
     return { ok: true };
   });

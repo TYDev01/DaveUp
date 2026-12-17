@@ -75,6 +75,12 @@ export const ProfileUpdateSchema = z
       .nullable()
       .optional(),
     birthdayVisible: z.boolean().optional(),
+    weddingOn: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a date")
+      .refine((v) => !Number.isNaN(Date.parse(v)) && v >= "1920-01-01" && v <= new Date().toISOString().slice(0, 10), "Choose a date in the past")
+      .nullable()
+      .optional(),
     preferredName: z.string().trim().max(40).nullable().optional(),
     title: z.string().trim().max(30).nullable().optional(),
   })

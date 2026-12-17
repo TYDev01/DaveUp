@@ -2,12 +2,13 @@
 // DaveUp Support (V3): the quick-action sheet, and the private thread with
 // the DaveUp team. Replies arrive live, and by email.
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SUPPORT_MESSAGE_MAX, SUPPORT_SHEET_MAX, type SupportMessageDto, type SupportThreadDto } from "@daveup/shared";
 import { api, ApiError, useApi } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { Sheet } from "@/components/ui";
 import { dayLabel, Linkify, time } from "@/components/chat/kit";
+import { Err, Ic, IconBtn, Skel, SupportAv } from "@/components/spaces/kit";
 
 const DRAFT = "daveup.support.draft";
 const readDraft = () => {
@@ -161,80 +162,61 @@ export function SupportThread({ backHref }: { backHref: string }) {
   };
 
   return (
-    <div className="flex h-full min-w-0 flex-col">
-      <header className="relative z-10 flex shrink-0 items-center gap-2.5 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-3 py-2.5 backdrop-blur-xl md:px-5">
-        <Link href={backHref} aria-label="Back" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink hover:bg-[var(--glass-fill-hover)]">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </Link>
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-brand text-on-brand">
-          <SupportGlyph size={20} />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate font-display text-[16.5px] font-bold text-ink">DaveUp Support</span>
-          <span className="block truncate text-[12.5px] text-ink-muted">Only you and the DaveUp team can see this chat</span>
-        </span>
-      </header>
-
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6">
-        <ol className="mx-auto flex max-w-3xl flex-col">
-          <li className="mb-2 mt-1 flex justify-center">
-            <p className="glass-card max-w-sm rounded-2xl px-4 py-3 text-center text-[13.5px] text-ink-muted">
+    <div className="sp">
+      <div className="sp-view">
+        <div className="sp-pad" />
+        <div className="sp-top">
+          <IconBtn n="back" s={24} label="Back" href={backHref} />
+          <span style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+            <SupportAv s={38} />
+            <span style={{ minWidth: 0 }}>
+              <b style={{ display: "block", fontSize: 17 }}>DaveUp Support</b>
+              <small style={{ display: "block", fontSize: 13, color: "var(--t2)" }}>Only you and the DaveUp team can see this chat</small>
+            </span>
+          </span>
+        </div>
+        <div ref={scroller} className="sp-scroll">
+          <div className="sp-msgs sp-wide">
+            <p style={{ margin: "8px auto 12px", maxWidth: 380, textAlign: "center", fontSize: 14, lineHeight: 1.45, color: "var(--t2)" }}>
               Ask anything about DaveUp: your organization, plans, assessments or your account. We usually reply within a day.
             </p>
-          </li>
-          {t.loading && !t.data && <li className="mt-8 text-center text-[14px] text-ink-muted">Loading…</li>}
-          {t.error && <li className="mt-4 text-center text-[14px] text-danger-dark">{t.error.message}</li>}
-          {messages.map((m, i) => {
-            const prev = messages[i - 1];
-            const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
-            const grouped = !newDay && prev && prev.fromStaff === m.fromStaff && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000;
-            return (
-              <li key={m.id}>
-                {newDay && (
-                  <div className="my-4 flex justify-center">
-                    <span className="glass-pill rounded-full px-3.5 py-1 text-[12px] font-semibold text-ink-muted">{dayLabel(m.createdAt)}</span>
+            {t.loading && !t.data && <Skel />}
+            <Err>{t.error?.message}</Err>
+            {messages.map((m, i) => {
+              const prev = messages[i - 1];
+              const newDay = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
+              const named = m.fromStaff && (newDay || !prev?.fromStaff);
+              return (
+                <Fragment key={m.id}>
+                  {newDay && <div className="sp-date">{dayLabel(m.createdAt)}</div>}
+                  <div className={`sp-m${m.fromStaff ? "" : " me"}`}>
+                    {named && <span className="nm">{m.staffName ? `${m.staffName} from DaveUp` : "DaveUp Support"}</span>}
+                    <div className="sp-b" style={{ cursor: "default" }}>
+                      <div className="words">
+                        <Linkify text={m.body} />
+                      </div>
+                      <span className="ts">{time(m.createdAt)}</span>
+                    </div>
                   </div>
-                )}
-                <Bubble m={m} grouped={!!grouped} />
-              </li>
-            );
-          })}
-          {pending.map((p) => (
-            <li key={p.key} className="mt-1 flex justify-end">
-              <div className={`max-w-[80%] rounded-2xl rounded-br-md px-3.5 py-2 text-[15px] text-on-brand ${p.failed ? "bg-danger" : "bg-brand/60"}`}>
-                <p className="whitespace-pre-wrap break-words">{p.body}</p>
-                {p.failed ? (
-                  <button onClick={() => void send(p.body, p.key)} className="mt-1 text-[12px] font-bold underline">
-                    Not sent. Tap to retry
+                </Fragment>
+              );
+            })}
+            {pending.map((p) => (
+              <div key={p.key} className="sp-m me">
+                <div className="sp-b" style={{ cursor: "default", opacity: p.failed ? 1 : 0.6 }}>
+                  <div className="words">{p.body}</div>
+                  {!p.failed && <span className="ts">Sending…</span>}
+                </div>
+                {p.failed && (
+                  <button type="button" style={{ color: "var(--dg)", fontSize: 13, fontWeight: 600, minHeight: 44 }} onClick={() => void send(p.body, p.key)}>
+                    Not sent. Tap to try again
                   </button>
-                ) : (
-                  <p className="mt-0.5 text-right text-[11px] text-on-brand/70">Sending…</p>
                 )}
               </div>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <Composer onSend={(b) => void send(b)} />
-    </div>
-  );
-}
-
-function Bubble({ m, grouped }: { m: SupportMessageDto; grouped: boolean }) {
-  const mine = !m.fromStaff;
-  return (
-    <div className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-0.5" : "mt-3"}`}>
-      <div className={`flex max-w-[85%] flex-col md:max-w-[70%] ${mine ? "items-end" : "items-start"}`}>
-        {!mine && !grouped && <span className="mb-1 ml-3 text-[12px] font-bold text-ink-muted">{m.staffName ? `${m.staffName} from DaveUp` : "DaveUp Support"}</span>}
-        <div className={`rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed ${mine ? "rounded-br-md bg-brand text-on-brand shadow-sm" : "rounded-bl-md border border-[var(--glass-line)] bg-[var(--glass-fill-hover)] text-ink backdrop-blur-md"}`}>
-          <p className="whitespace-pre-wrap break-words">
-            <Linkify text={m.body} />
-          </p>
-          <p className={`mt-0.5 text-right text-[11px] ${mine ? "text-on-brand/70" : "text-ink-faint"}`}>{time(m.createdAt)}</p>
+            ))}
+          </div>
         </div>
+        <Composer onSend={(b) => void send(b)} />
       </div>
     </div>
   );
@@ -248,9 +230,7 @@ function Composer({ onSend }: { onSend: (body: string) => void }) {
     const el = area.current;
     if (!el) return;
     el.style.height = "auto";
-    const full = el.scrollHeight + el.offsetHeight - el.clientHeight;
-    el.style.height = `${Math.min(full, 180)}px`;
-    el.style.overflowY = full > 180 ? "auto" : "hidden";
+    el.style.height = `${Math.min(el.scrollHeight + el.offsetHeight - el.clientHeight, 160)}px`;
   }, [text]);
   const submit = () => {
     const body = text.trim();
@@ -259,30 +239,25 @@ function Composer({ onSend }: { onSend: (body: string) => void }) {
     onSend(body);
   };
   return (
-    <div className="shrink-0 border-t border-[var(--glass-line)] bg-[var(--nav-bg)] px-3 py-2.5 backdrop-blur-xl md:px-5">
-      <div className="mx-auto flex max-w-3xl items-end gap-2">
-        <textarea
-          ref={area}
-          rows={1}
-          value={text}
-          maxLength={SUPPORT_MESSAGE_MAX}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-          placeholder="Message DaveUp Support"
-          aria-label="Message DaveUp Support"
-          className="glass-input max-h-[180px] min-h-[44px] flex-1 resize-none rounded-[22px] px-4 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-faint"
-        />
-        <button onClick={submit} disabled={!text.trim()} aria-label="Send" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-brand shadow-fab transition-opacity hover:opacity-90 disabled:opacity-40 disabled:shadow-none">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
-          </svg>
-        </button>
-      </div>
+    <div className="sp-comp">
+      <textarea
+        ref={area}
+        rows={1}
+        value={text}
+        maxLength={SUPPORT_MESSAGE_MAX}
+        placeholder="Message"
+        aria-label="Message DaveUp Support"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
+            e.preventDefault();
+            submit();
+          }
+        }}
+      />
+      <button type="button" className="sp-send" aria-label="Send" disabled={!text.trim()} onClick={submit}>
+        <Ic n="send" s={22} />
+      </button>
     </div>
   );
 }

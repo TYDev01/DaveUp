@@ -21,6 +21,7 @@ interface VideoGrant {
   canPublish?: boolean;
   canSubscribe?: boolean;
   canPublishData?: boolean;
+  canPublishSources?: string[];
 }
 
 export function signToken(opts: { identity?: string; name?: string; grant: VideoGrant; ttlSeconds: number; metadata?: string }): string {
@@ -40,14 +41,14 @@ export function signToken(opts: { identity?: string; name?: string; grant: Video
 }
 
 /** Token for one person to join one room for one call (valid long enough to connect and stay). */
-export function joinToken(room: string, personId: string, name: string, opts: { leader?: boolean; ttlSeconds?: number } = {}): string {
+export function joinToken(room: string, personId: string, name: string, opts: { leader?: boolean; ttlSeconds?: number; audioOnly?: boolean } = {}): string {
   return signToken({
     identity: personId,
     name,
     ttlSeconds: opts.ttlSeconds ?? 6 * 3600,
     // Everyone in the call can see who leads it.
     metadata: JSON.stringify({ leader: !!opts.leader }),
-    grant: { room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true },
+    grant: { room, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, ...(opts.audioOnly ? { canPublishSources: ["microphone"] } : {}) },
   });
 }
 
@@ -100,4 +101,9 @@ export async function muteMicrophone(room: string, identity: string): Promise<bo
     await roomService("MutePublishedTrack", { room, identity, track_sid: t.sid, muted: true }, { room, roomAdmin: true });
   }
   return mics.length > 0;
+}
+
+/** Disconnect one person from a room. Their token still works, so the caller must also refuse to admit them again. */
+export async function removeParticipant(room: string, identity: string): Promise<void> {
+  await roomService("RemoveParticipant", { room, identity }, { room, roomAdmin: true });
 }

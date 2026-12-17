@@ -73,7 +73,7 @@ export function FileGlyph({ mime, size = 40 }: { mime: string; size?: number }) 
 }
 
 /** Upload one file into a conversation, reporting progress (0 to 1). Returns the posted message. */
-export async function uploadFile(conversationId: string, file: File, onProgress: (p: number) => void, caption?: string): Promise<MessageDto> {
+export async function uploadFile(conversationId: string, file: File, onProgress: (p: number) => void, more: { caption?: string; threadId?: string | null; voiceSeconds?: number } = {}): Promise<MessageDto> {
   const ticket = await api<UploadTicketDto>(`/conversations/${conversationId}/files`, {
     method: "POST",
     body: { name: file.name, mime: file.type || "application/octet-stream", size: file.size },
@@ -89,7 +89,7 @@ export async function uploadFile(conversationId: string, file: File, onProgress:
     xhr.onerror = () => reject(new ApiError(0, "NETWORK", "The upload failed. Check your connection and try again."));
     xhr.send(file);
   });
-  return api<MessageDto>(`/files/${ticket.fileId}/complete`, { method: "POST", body: caption ? { caption } : {} });
+  return api<MessageDto>(`/files/${ticket.fileId}/complete`, { method: "POST", body: more });
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {

@@ -219,7 +219,7 @@ export function LineView({
           <OrgSheetButton me={me} look="tile" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href="/activity" aria-label={activity > 0 ? `Activity, ${activity} new` : "Activity"} className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink">
+          <Link href="/activity" aria-label={activity > 0 ? `Notifications, ${activity} new` : "Notifications"} className="relative flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] text-ink">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" />
               <path d="M10 20a2 2 0 0 0 4 0" />

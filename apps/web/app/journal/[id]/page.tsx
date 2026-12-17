@@ -12,6 +12,9 @@ import { RichText } from "@/components/journal/formParts";
 import { aboutLabel, dueLabel } from "@/components/journal/format";
 import { MoveSheet, TagEditor, accessLabel, folderPath, useJournalFolders } from "@/components/journal/organise";
 import { Milestones, PRIORITY_LABEL, ProgressBar, STATUS_LABEL, TaskRows, goalProgress, setStatus, statusOf, type TaskStatus } from "@/components/journal/plans";
+import { Choice, Steps } from "@/components/journal/TemplateFields";
+import { Answers, PRAYER_LABEL } from "@/components/together/Answers";
+import { EntryMaterials } from "@/components/together/Materials";
 import { api, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
@@ -230,6 +233,27 @@ export default function EntryPage({ params }: { params: Promise<{ id: string }> 
           <RichText text={e.body} />
         </div>
       )}
+      <div className="mt-4 space-y-3 empty:hidden">
+        {e.kind === "prayer" && !deleted && (
+          <>
+            <Choice label="Status" value={d.prayer ?? "praying"} options={(["praying", "waiting", "answered"] as const).map((p) => [p, PRAYER_LABEL[p]] as const)} onChange={(prayer) => void patch({ prayer })} />
+            {d.answeredOn && (
+              <p className="text-[13.5px] text-ink-muted">
+                Answered {new Date(`${d.answeredOn}T12:00`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}.{" "}
+                {!d.fields?.testimony && <Link href={`/journal/${e.id}/edit`} className="font-semibold text-accent hover:underline">Add the testimony</Link>}
+              </p>
+            )}
+          </>
+        )}
+        <Answers kind={e.kind} details={d} body={e.body} status={deleted} />
+        {e.kind === "idea" && !deleted && <Steps d={d} set={(p) => p.steps && void patch({ steps: p.steps })} />}
+        {e.kind === "idea" && !deleted && (
+          <Link href={`/journal/new?${new URLSearchParams({ kind: "strategy", title: (e.title ?? "").slice(0, 120), body: e.body.slice(0, 1500) })}`} className="block min-h-[44px] py-2.5 text-[14px] font-semibold text-accent hover:underline">
+            Develop this idea: start a strategy
+          </Link>
+        )}
+        <EntryMaterials entryId={e.id} canAdd={!deleted} />
+      </div>
       {d.takeaway && (
         <div className="glass-glow mt-4 rounded-xl p-3.5">
           <p className="mb-0.5 flex items-center gap-1.5 text-[12px] font-bold text-glow">
@@ -359,6 +383,7 @@ export default function EntryPage({ params }: { params: Promise<{ id: string }> 
               { label: e.pinned ? "Unpin" : "Pin to the top", icon: paths.pin, run: () => void patch({ pinned: !e.pinned }).then(() => setSheet(null)) },
               { label: e.favourite ? "Remove from favourites" : "Add to favourites", icon: paths.star, run: () => void patch({ favourite: !e.favourite }).then(() => setSheet(null)) },
               { label: "Who can see this?", icon: paths.users, run: () => setSheet("share") },
+              { label: `Share with people or a Space${e.others ? ` · ${e.others}` : ""}`, icon: paths.users, run: () => router.push(`/journal/share/entries/${e.id}`) },
               { label: "Tags", icon: paths.tag, run: () => setSheet("tags") },
               { label: "Move to folder", icon: paths.folder, run: () => setSheet("move") },
               { label: "Export or send a copy", icon: paths.download, run: () => setSheet("export") },
@@ -379,7 +404,7 @@ export default function EntryPage({ params }: { params: Promise<{ id: string }> 
         <Sheet title="Who can see this?" onClose={() => setSheet(null)}>
           <p className="-mt-3 mb-4 text-[13px] font-semibold text-ink-muted">This entry only</p>
           <div role="radiogroup" className="glass-card divide-y divide-[var(--glass-line)] overflow-hidden rounded-card">
-            {[{ id: null as string | null, label: "Only me", sub: "Default for every new entry" }, ...targets.map((t) => ({ id: t.relationshipId as string | null, label: `My discipler: ${t.disciplerName}`, sub: `${t.churchName} · sees this entry, not its folder` }))].map((o) => {
+            {[{ id: null as string | null, label: e.others ? "No discipler" : "Only me", sub: e.others ? "People below still have access" : "Default for every new entry" }, ...targets.map((t) => ({ id: t.relationshipId as string | null, label: `My discipler: ${t.disciplerName}`, sub: `${t.churchName} · sees this entry, not its folder` }))].map((o) => {
               const on = (e.sharedWith?.relationshipId ?? null) === o.id;
               return (
                 <button key={o.id ?? "me"} type="button" role="radio" aria-checked={on} disabled={busy} onClick={() => void share(o.id)} className="flex min-h-[60px] w-full items-center gap-3 px-4 text-left hover:bg-[var(--glass-fill-hover)]">
@@ -392,6 +417,13 @@ export default function EntryPage({ params }: { params: Promise<{ id: string }> 
               );
             })}
           </div>
+          <Link href={`/journal/share/entries/${e.id}`} className="glass-card glass-hover mt-3 flex min-h-[60px] items-center justify-between gap-3 rounded-card px-4">
+            <span>
+              <span className="block text-[15px] font-semibold text-ink">People or a Space</span>
+              <span className="block text-[13px] text-ink-muted">{e.others ? `Shared with ${e.others} now` : "Choose who, and whether they can comment or edit"}</span>
+            </span>
+            <Svg size={15}>{paths.chevron}</Svg>
+          </Link>
           {targets.length === 0 && <p className="mt-3 text-[13.5px] text-ink-muted">Once you have a discipler, you can share one entry at a time with them.</p>}
           <ul className="mt-4 list-disc space-y-1 pl-5 text-[13px] text-ink-muted">
             <li>Moving an entry never changes who can see it.</li>
@@ -407,7 +439,7 @@ export default function EntryPage({ params }: { params: Promise<{ id: string }> 
       {sheet === "export" && <ExportSheet e={e} onClose={() => setSheet(null)} />}
       {sheet === "delete" && (
         <Sheet title="Move to Recently deleted?" onClose={() => setSheet(null)}>
-          <p className="text-[15px] leading-relaxed text-ink-muted">It stays there for {JOURNAL_BIN_DAYS} days, then is deleted for good. {e.sharedWith ? "It also stops being shared." : ""}</p>
+          <p className="text-[15px] leading-relaxed text-ink-muted">It stays there for {JOURNAL_BIN_DAYS} days, then is deleted for good. {e.sharedWith || e.others ? "It also stops being shared." : ""}</p>
           <Button full variant="danger" className="mt-5" disabled={busy} onClick={() => void toBin()}>
             Move to Recently deleted
           </Button>

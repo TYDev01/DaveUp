@@ -128,6 +128,18 @@ export const JournalMilestoneSchema = z.object({
 });
 export type JournalMilestone = z.infer<typeof JournalMilestoneSchema>;
 
+/** Notes on one session of a conference or seminar. */
+export const JournalSessionSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().trim().min(1, "Add a session title").max(120),
+  speaker: shortText(120),
+  on: isoDay.optional(),
+  at: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  notes: shortText(8000),
+  takeaway: shortText(500),
+});
+export type JournalSession = z.infer<typeof JournalSessionSchema>;
+
 /** Type-specific fields. Every field is optional; sermon notes use most of them. */
 export const JournalDetailsSchema = z
   .object({
@@ -152,6 +164,23 @@ export const JournalDetailsSchema = z
     current: z.number().min(0).max(1_000_000_000).optional(),
     target: z.number().min(0).max(1_000_000_000).optional(),
     milestones: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
+    /** Answers to the template's questions (JOURNAL_TEMPLATES), by field key. */
+    fields: z.record(z.string().regex(/^[a-z][a-zA-Z0-9]{0,23}$/), z.string().trim().max(4000)).refine((f) => Object.keys(f).length <= 20, "Too many answers").optional(),
+    /** Parts with a name: song sections and agenda items. */
+    blocks: z.array(z.object({ label: z.string().trim().max(80), text: z.string().trim().max(6000) })).max(30).optional(),
+    /** Strategy: the options being weighed. */
+    options: z.array(z.object({ name: z.string().trim().max(120), benefit: z.string().trim().max(500), risk: z.string().trim().max(500) })).max(8).optional(),
+    /** Small steps ticked off inside the entry (an idea's tests). */
+    steps: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
+    /** Meeting notes: the format, and the sessions of a conference or seminar. */
+    format: z.enum(["meeting", "conference", "seminar"]).optional(),
+    sessions: z.array(JournalSessionSchema).max(40).optional(),
+    /** A picture that goes with the entry, and a voice note. */
+    photoId: z.string().uuid().optional(),
+    voiceId: z.string().uuid().optional(),
+    /** Prayer: where it stands, and the day it was answered. */
+    prayer: z.enum(["praying", "waiting", "answered"]).optional(),
+    answeredOn: isoDay.optional(),
   })
   .strict();
 export type JournalDetails = z.infer<typeof JournalDetailsSchema>;
@@ -205,6 +234,9 @@ export const JournalMetaSchema = z
     /** Goals: tick milestones or move manual progress without making a version. */
     milestones: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
     current: z.number().min(0).max(1_000_000_000).optional(),
+    /** Tick small steps, or say where a prayer stands, without making a version. */
+    steps: z.array(JournalMilestoneSchema).max(JOURNAL_MILESTONES_MAX).optional(),
+    prayer: z.enum(["praying", "waiting", "answered"]).optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), "Nothing to change");
 
@@ -302,6 +334,8 @@ export interface JournalEntryDto {
   deletedAt: string | null;
   priority: JournalPriority | null;
   doing: boolean;
+  /** How many people, Spaces and projects it is shared with, besides a discipler. */
+  others: number;
   /** The goal or project it belongs to. */
   parent: { id: string; kind: JournalKind; title: string | null } | null;
 }
@@ -345,4 +379,133 @@ export interface SharedJournalEntryDto {
   body: string;
   createdAt: string;
   sharedAt: string;
+}
+
+// ---------- Templates ----------
+
+export interface TemplateField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  /** line: one line. text: several. date, or one of a few choices. */
+  type: "line" | "text" | "date" | "choice";
+  options?: readonly string[];
+}
+export interface JournalTemplate {
+  title?: { label: string; placeholder: string };
+  /** The main words. Optional when the questions above it can stand alone. */
+  body: { label: string; placeholder: string; optional?: boolean };
+  before: TemplateField[];
+  after: TemplateField[];
+  photo?: string;
+  voice?: boolean;
+  blocks?: { label: string; add: string; placeholder: string; start: string[] };
+  save: string;
+}
+const line = (key: string, label: string, placeholder = ""): TemplateField => ({ key, label, placeholder, type: "line" });
+const text = (key: string, label: string, placeholder = ""): TemplateField => ({ key, label, placeholder, type: "text" });
+
+/** The questions each kind of entry asks. Kinds that are not here use a plain page. */
+export const JOURNAL_TEMPLATES: Partial<Record<JournalKind, JournalTemplate>> = {
+  reflection: {
+    title: { label: "Title", placeholder: "Add a title" },
+    body: { label: "What happened?", placeholder: "Write freely. Only you can read this." },
+    before: [],
+    after: [text("learned", "What did I learn?", "One thing you see now"), text("next", "What will I do next?", "A step to take")],
+    save: "Save reflection",
+  },
+  win: {
+    title: { label: "My win", placeholder: "What went well?" },
+    body: { label: "What happened?", placeholder: "Tell the story" },
+    before: [],
+    after: [line("helped", "Who helped?", "Add a name"), text("why", "Why it matters", "What changed?"), line("next", "Next step", "Build on this win")],
+    photo: "+ Add a photo",
+    save: "Save win",
+  },
+  gratitude: {
+    body: { label: "A moment to remember (optional)", placeholder: "What made it special?", optional: true },
+    before: [line("one", "I’m grateful for (1)", "Add something"), line("two", "I’m grateful for (2)", "Add something"), line("three", "I’m grateful for (3)", "Add something")],
+    after: [],
+    photo: "+ Add a photo memory",
+    save: "Save gratitude",
+  },
+  insight: {
+    title: { label: "The insight", placeholder: "Say it in one line" },
+    body: { label: "Why it stands out", placeholder: "What did it help me see?" },
+    before: [{ key: "source", label: "Source type", type: "choice", options: ["Book", "Talk", "Person", "Life"] }, line("sourceName", "Source name", "Title or person")],
+    after: [text("apply", "How I’ll apply it", "One practical response")],
+    save: "Save insight",
+  },
+  song: {
+    title: { label: "Song title", placeholder: "Untitled song" },
+    body: { label: "About this song", placeholder: "What stirred it?", optional: true },
+    before: [line("key", "Key", "G"), line("tempo", "Tempo (BPM)", "72")],
+    after: [],
+    blocks: { label: "Section", add: "+ Add section", placeholder: "Write your lyrics here", start: ["Verse 1", "Chorus"] },
+    voice: true,
+    save: "Save song",
+  },
+  idea: {
+    title: { label: "Idea name", placeholder: "Name the idea" },
+    body: { label: "Problem", placeholder: "What needs solving?" },
+    before: [{ key: "stage", label: "Stage", type: "choice", options: ["Spark", "Exploring", "Testing", "Parked"] }],
+    after: [text("possibility", "Possibility", "What could we try?"), line("who", "Who benefits?", "Describe the people")],
+    save: "Save idea",
+  },
+  vision: {
+    title: { label: "Vision title", placeholder: "Name what you see" },
+    body: { label: "Future picture", placeholder: "What does it look like?" },
+    before: [],
+    after: [text("why", "Why it matters", "Who will it help?"), line("horizon", "Time horizon", "December 2029")],
+    photo: "+ Add a vision image",
+    save: "Save vision",
+  },
+  strategy: {
+    title: { label: "Strategy name", placeholder: "Name the decision" },
+    body: { label: "Objective", placeholder: "What must we achieve?" },
+    before: [],
+    after: [text("decision", "Decision", "Which option will we take?"), text("reason", "Reason", "Why this choice?"), { key: "review", label: "Review date", type: "date" }],
+    save: "Save strategy",
+  },
+  prayer: {
+    title: { label: "Title", placeholder: "Name this prayer" },
+    body: { label: "My request", placeholder: "What are you praying about?" },
+    before: [],
+    after: [line("scripture", "Scripture (optional)", "James 1:5")],
+    save: "Save prayer",
+  },
+  meeting: {
+    title: { label: "Meeting title", placeholder: "Add a title" },
+    body: { label: "Notes", placeholder: "Capture the discussion.", optional: true },
+    before: [{ key: "date", label: "Date", type: "date" }, line("attendees", "Attendees", "Add names")],
+    after: [text("decisions", "Decisions", "What did we agree?")],
+    blocks: { label: "Agenda item", add: "+ Add agenda item", placeholder: "What to cover", start: [] },
+    save: "Save meeting",
+  },
+};
+/** Meeting notes for a conference, or for a seminar, workshop or training. */
+export const MEETING_FORMATS: Record<"conference" | "seminar", JournalTemplate> = {
+  conference: {
+    title: { label: "Event name", placeholder: "Add the name" },
+    body: { label: "Event summary", placeholder: "Takeaways and follow-ups", optional: true },
+    before: [line("theme", "Theme", "Add the theme"), line("venue", "Venue", "Add the venue"), { key: "date", label: "Start date", type: "date" }, { key: "end", label: "End date", type: "date" }],
+    after: [line("follow", "Person to follow up", "Add a name"), line("followWhy", "Reason", "Why follow up?")],
+    save: "Save event",
+  },
+  seminar: {
+    title: { label: "Topic", placeholder: "Add the topic" },
+    body: { label: "Notes", placeholder: "Capture the key points.", optional: true },
+    before: [line("trainer", "Facilitator or trainer", "Add a name"), { key: "date", label: "Date", type: "date" }, text("objectives", "Objectives", "What should I be able to do after this?")],
+    after: [line("exercise", "Exercise activity", "Add the activity"), text("answer", "My answer", "Add your answer"), text("result", "Result", "What happened?"), text("questions", "Questions", "Things to ask or explore")],
+    save: "Save notes",
+  },
+};
+export const templateOf = (kind: JournalKind, details: Pick<JournalDetails, "format"> = {}): JournalTemplate | undefined =>
+  kind === "meeting" && details.format && details.format !== "meeting" ? MEETING_FORMATS[details.format] : JOURNAL_TEMPLATES[kind];
+
+/** What an entry says when its main words were left blank: the first answer given. */
+export function bodyFrom(template: JournalTemplate, body: string, d: JournalDetails): string {
+  if (body.trim()) return body.trim();
+  const answers = [...template.before, ...template.after].filter((f) => f.type !== "date" && f.type !== "choice").map((f) => d.fields?.[f.key]);
+  return [...answers, ...(d.blocks ?? []).map((b) => b.text || b.label), ...(d.sessions ?? []).map((s) => s.title)].find((t) => t?.trim())?.trim() ?? "";
 }

@@ -22,12 +22,13 @@ const NAV = [
   { href: "/staff/churches", label: "Organizations", icon: icons.churches },
   { href: "/staff/people", label: "People & staff", icon: icons.people },
   { href: "/staff/support", label: "Support inbox", icon: <path d="M4 13v-1a8 8 0 0 1 16 0v1M3 13h4v6H4.5A1.5 1.5 0 0 1 3 17.5zM21 13h-4v6h2.5a1.5 1.5 0 0 0 1.5-1.5zM19 19c0 1.5-2 2-5 2" /> },
+  { href: "/staff/reports", label: "Reports", icon: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /> },
   { href: "/staff/activity", label: "Activity", icon: icons.activity },
   { href: "/staff/visits", label: "Site visits", icon: <path d="M3 3v18h18M7 15l4-4 3 3 6-6" /> },
   { href: "/staff/marketing", label: "Marketing channels", icon: <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14" /> },
   { href: "/staff/coupons", label: "Coupons", icon: <path d="M20 12V8a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v4a2 2 0 0 1 0 4v4h20v-4a2 2 0 0 1 0-4zM13 6v12" /> },
-  { href: "/training", label: "Training", icon: <path d="M22 9 12 4 2 9l10 5 10-5zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" /> },
-  { href: "/library", label: "Library", icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /> },
+  { href: "/resources/teach", label: "Training", icon: <path d="M22 9 12 4 2 9l10 5 10-5zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" /> },
+  { href: "/resources/teach/library", label: "Library", icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /> },
 ];
 
 const isOn = (path: string, href: string) => path === href || (href !== "/staff" && path.startsWith(href + "/"));

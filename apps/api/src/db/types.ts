@@ -2,6 +2,8 @@
 import type { ColumnType, Generated } from "kysely";
 
 type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
+/** A jsonb object: read parsed, written as JSON text. */
+type Json = ColumnType<Record<string, any>, string | undefined, string>;
 type NullableTimestamp = ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
 
 export interface PersonTable {
@@ -20,8 +22,13 @@ export interface PersonTable {
   preferred_name: string | null;
   title: string | null;
   activity_seen_at: NullableTimestamp;
+  wedding_on: ColumnType<string | null, string | null | undefined, string | null>;
+  chat_prefs: Json;
   journal_week_goal: Generated<number>;
   journal_week_start: Generated<number>;
+  verse_named: Generated<boolean>;
+  verse_name: string | null;
+  verse_topics: Generated<string[]>;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -72,6 +79,7 @@ export interface ChurchTable {
   seats: Generated<number>;
   member_packs: Generated<number>;
   listed: Generated<boolean>;
+  personal_verse: Generated<boolean>;
   contact_email: string | null;
   org_type: Generated<"church" | "campus" | "mentorship" | "apprenticeship">;
   heard_about: string | null;
@@ -111,6 +119,9 @@ export interface MembershipTable {
   decided_by: string | null;
   /** Inner-ring favourites on Home; null until chosen. */
   line_favorites: string[] | null;
+  /** How this organization's leaders address them; empty: their own choice. */
+  called_title: string | null;
+  called_name: string | null;
 }
 
 export interface DisciplerStatusTable {
@@ -278,14 +289,13 @@ export interface NotificationTable {
   last_error: string | null;
   created_at: Timestamp;
   sent_at: NullableTimestamp;
+  read_at: NullableTimestamp;
 }
-
-type Json = ColumnType<Record<string, unknown>, string | undefined, string>;
 
 export interface ConversationTable {
   id: Generated<string>;
   church_id: string;
-  kind: "direct" | "cell";
+  kind: "direct" | "cell" | "group" | "dept" | "general" | "channel" | "topic";
   name: string | null;
   description: string | null;
   direct_key: string | null;
@@ -293,6 +303,138 @@ export interface ConversationTable {
   created_at: Timestamp;
   last_message_at: Timestamp;
   archived_at: NullableTimestamp;
+  parent_id: string | null;
+  purpose: Generated<"fellowship" | "project">;
+  visibility: Generated<"private" | "org">;
+  ends_on: ColumnType<string | null, string | null | undefined, string | null>;
+  emoji: string | null;
+  everyone: Generated<boolean>;
+  open: Generated<boolean>;
+  topics_on: Generated<boolean>;
+  admins_only: Generated<boolean>;
+  threads_on: Generated<boolean>;
+  reactions_on: Generated<boolean>;
+  members_add: Generated<boolean>;
+  code: string | null;
+}
+
+export interface ConversationPhotoTable {
+  conversation_id: string;
+  church_id: string;
+  mime: "image/webp" | "image/jpeg" | "image/png";
+  bytes: Buffer;
+  updated_at: Generated<Date>;
+}
+
+export interface SpaceRequestTable {
+  conversation_id: string;
+  church_id: string;
+  person_id: string;
+  status: Generated<"waiting" | "approved" | "declined">;
+  created_at: Timestamp;
+  decided_by: string | null;
+  decided_at: NullableTimestamp;
+}
+
+export interface MessageReactionTable {
+  message_id: string;
+  church_id: string;
+  person_id: string;
+  emoji: string;
+  created_at: Timestamp;
+}
+
+export interface MessageSavedTable {
+  message_id: string;
+  church_id: string;
+  person_id: string;
+  created_at: Timestamp;
+}
+
+export interface ScheduledMessageTable {
+  id: Generated<string>;
+  church_id: string;
+  person_id: string;
+  send_at: ColumnType<Date, Date | string, Date | string>;
+  label: string;
+  plan: Json;
+  status: Generated<"waiting" | "sent" | "failed">;
+  error: string | null;
+  created_at: Timestamp;
+}
+
+export interface SpaceMeetingTable {
+  id: Generated<string>;
+  church_id: string;
+  conversation_id: string;
+  title: string;
+  starts_at: ColumnType<Date, Date | string, Date | string>;
+  minutes: number;
+  host_id: string;
+  checkin: Generated<boolean>;
+  agenda: ColumnType<{ title: string; minutes: number; personId: string | null }[], string | undefined, string>;
+  reminded_at: NullableTimestamp;
+  nudged_at: NullableTimestamp;
+  cancelled_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface SpaceMeetingPersonTable {
+  meeting_id: string;
+  church_id: string;
+  person_id: string;
+  answer: "going" | "maybe" | "no" | null;
+  seen_at: NullableTimestamp;
+  present_at: NullableTimestamp;
+}
+
+export interface SpaceQuestionTable {
+  id: Generated<string>;
+  church_id: string;
+  conversation_id: string;
+  asked_by: string;
+  question: string;
+  options: ColumnType<{ text: string; flag: boolean }[], string, string>;
+  nudged_at: NullableTimestamp;
+  closed_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface SpaceAnswerTable {
+  question_id: string;
+  church_id: string;
+  person_id: string;
+  choice: number;
+  note: Generated<string>;
+  answered_at: Generated<Date>;
+}
+
+export interface CelebrationSettingTable {
+  church_id: string;
+  birthdays: Generated<boolean>;
+  anniversaries: Generated<boolean>;
+  hour: Generated<number>;
+  general: Generated<boolean>;
+  birthday_text: string;
+  anniversary_text: string;
+  set_by: string;
+  updated_at: Generated<Date>;
+}
+
+export interface CelebrationGreetingTable {
+  church_id: string;
+  person_id: string;
+  kind: "birthday" | "anniversary";
+  year: number;
+  state: "sent" | "skipped" | "scheduled";
+  scheduled_id: string | null;
+  updated_at: Generated<Date>;
+}
+
+export interface PersonPresenceTable {
+  person_id: string;
+  state: "online" | "away" | "offline";
+  seen_at: Generated<Date>;
 }
 
 export interface ConversationMemberTable {
@@ -304,6 +446,13 @@ export interface ConversationMemberTable {
   last_read_seq: ColumnType<string, string | number | undefined, string | number>;
   added_by: string | null;
   added_at: Timestamp;
+  pinned_at: NullableTimestamp;
+  favourite: Generated<boolean>;
+  notify: Generated<"all" | "mentions" | "mute">;
+  muted_until: NullableTimestamp;
+  marked_unread: Generated<boolean>;
+  shelf: "archived" | "cleared" | null;
+  delivered_seq: ColumnType<string, string | number | undefined, string | number>;
 }
 
 export interface SharedFileTable {
@@ -355,6 +504,9 @@ export interface MessageTable {
   created_at: Timestamp;
   edited_at: NullableTimestamp;
   deleted_at: NullableTimestamp;
+  thread_id: string | null;
+  pinned_at: NullableTimestamp;
+  pinned_by: string | null;
 }
 
 type Plan = "basic" | "standard" | "pro" | "campus" | "network";
@@ -501,6 +653,16 @@ export interface CourseTable {
   created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
+  format: Generated<"online" | "in_person" | "both">;
+  outcomes: Generated<string>;
+  review: Generated<"none" | "pending" | "returned">;
+  review_note: string | null;
+  enrol_closed: Generated<boolean>;
+  archived_at: Date | null;
+  requires_id: string | null;
+  rules: Json;
+  certificate: Generated<boolean>;
+  design_id: string | null;
 }
 
 export interface LessonTable {
@@ -511,6 +673,123 @@ export interface LessonTable {
   body: Generated<string>;
   video_url: string | null;
   file_id: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  kind: Generated<"video" | "reading" | "quiz" | "assignment" | "live">;
+  module: Generated<string>;
+  minutes: number | null;
+  transcript: Generated<string>;
+  content: Json;
+}
+
+export interface ChurchInstructorTable {
+  church_id: string;
+  person_id: string;
+  added_by: string;
+  created_at: Timestamp;
+}
+
+export interface CertificateDesignTable {
+  id: Generated<string>;
+  church_id: string | null;
+  name: string;
+  is_default: Generated<boolean>;
+  config: Json;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CourseIntakeTable {
+  id: Generated<string>;
+  course_id: string;
+  name: string;
+  venue: string;
+  places: number;
+  enrol_by: string | null;
+  self_checkin: Generated<boolean>;
+  created_at: Timestamp;
+}
+
+export interface CourseEnrolmentTable {
+  course_id: string;
+  person_id: string;
+  intake_id: string | null;
+  status: "requested" | "enrolled" | "waiting" | "declined" | "left" | "completed";
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  completed_at: Date | null;
+}
+
+export interface ClassSessionTable {
+  id: Generated<string>;
+  course_id: string;
+  intake_id: string | null;
+  lesson_id: string | null;
+  title: string;
+  starts_at: ColumnType<Date, Date | string, Date | string>;
+  checkin_until: Date | null;
+}
+
+export interface ClassAttendanceTable {
+  session_id: string;
+  person_id: string;
+  present: boolean;
+  method: "code" | "instructor";
+  marked_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface QuizAttemptTable {
+  id: Generated<string>;
+  lesson_id: string;
+  person_id: string;
+  correct: number;
+  total: number;
+  passed: boolean;
+  created_at: Timestamp;
+}
+
+export interface LessonSubmissionTable {
+  lesson_id: string;
+  person_id: string;
+  body: string;
+  status: "draft" | "submitted" | "changes" | "accepted";
+  comment: string | null;
+  submitted_at: Date | null;
+  updated_at: Timestamp;
+}
+
+export interface CertificateTable {
+  id: Generated<string>;
+  code: string;
+  church_id: string | null;
+  course_id: string | null;
+  person_id: string;
+  person_name: string;
+  course_title: string;
+  issuer: string;
+  design: Json;
+  steps: Generated<number>;
+  completed_on: ColumnType<string, string, string>;
+  issued_by: string | null;
+  created_at: Timestamp;
+  revoked_at: Date | null;
+  revoked_by: string | null;
+  revoke_reason: string | null;
+}
+
+export interface MessageGuideTable {
+  id: Generated<string>;
+  church_id: string;
+  title: string;
+  scripture: string;
+  preached_on: ColumnType<string, string, string>;
+  summary: string;
+  reflect: string[];
+  practice: string;
+  status: Generated<"pending" | "returned" | "published">;
+  note: string | null;
+  created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
 }
@@ -568,7 +847,322 @@ export interface SupportMessageTable {
   created_at: Timestamp;
 }
 
+// ---------- The Journal with other people (0026) ----------
+
+export interface JournalFileTable {
+  id: Generated<string>;
+  person_id: string;
+  name: string;
+  mime: string;
+  size_bytes: ColumnType<string, number | string, number | string>;
+  storage_key: string;
+  status: Generated<"pending" | "ready">;
+  created_at: Timestamp;
+}
+
+export interface CollabItemTable {
+  id: Generated<string>;
+  type: "project" | "board" | "note";
+  owner_id: string;
+  church_id: string | null;
+  title: string;
+  config: Json;
+  project_id: string | null;
+  archived_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CollabAccessTable {
+  id: Generated<string>;
+  item_id: string | null;
+  entry_id: string | null;
+  person_id: string | null;
+  conversation_id: string | null;
+  church_id: string;
+  level: "view" | "comment" | "edit";
+  wants_edit: Generated<boolean>;
+  added_by: string;
+  created_at: Timestamp;
+}
+
+export interface CollabLeftTable {
+  person_id: string;
+  access_id: string;
+}
+
+export interface ProjectEntryTable {
+  project_id: string;
+  entry_id: string;
+  created_at: Timestamp;
+}
+
+export interface ProjectFileTable {
+  id: Generated<string>;
+  project_id: string;
+  title: string;
+  file_id: string | null;
+  url: string | null;
+  added_by: string;
+  created_at: Timestamp;
+}
+
+export interface BoardCardTable {
+  id: Generated<string>;
+  board_id: string;
+  kind: "photo" | "statement" | "scripture" | "goal";
+  title: string;
+  description: Generated<string>;
+  area: string | null;
+  photo_id: string | null;
+  target_on: string | null;
+  target_year: number | null;
+  status: Generated<"dreaming" | "doing" | "achieved">;
+  achieved_on: string | null;
+  sensitive: Generated<boolean>;
+  goal_id: string | null;
+  position: number;
+  added_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface NoteSectionTable {
+  id: Generated<string>;
+  note_id: string;
+  name: string;
+  body: Generated<string>;
+  owner_id: string | null;
+  status: Generated<"drafting" | "review" | "done">;
+  review_on: string | null;
+  position: number;
+  revision: Generated<number>;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export interface NoteVersionTable {
+  id: Generated<string>;
+  note_id: string;
+  section_id: string | null;
+  name: string | null;
+  sections: Json;
+  by_id: string | null;
+  created_at: Timestamp;
+}
+
+export interface NotePresenceTable {
+  note_id: string;
+  person_id: string;
+  section_id: string | null;
+  editing: Generated<boolean>;
+  seen_at: Timestamp;
+}
+
+export interface CollabTaskTable {
+  id: Generated<string>;
+  item_id: string;
+  card_id: string | null;
+  title: string;
+  description: Generated<string>;
+  assignee_id: string | null;
+  accepted: Generated<"none" | "waiting" | "accepted" | "declined">;
+  due_at: NullableTimestamp;
+  due_all_day: Generated<boolean>;
+  priority: "low" | "medium" | "high" | null;
+  status: Generated<"todo" | "doing" | "done">;
+  done_at: NullableTimestamp;
+  created_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface CollabCommentTable {
+  id: Generated<string>;
+  item_id: string | null;
+  entry_id: string | null;
+  task_id: string | null;
+  card_id: string | null;
+  parent_id: string | null;
+  author_id: string;
+  quote: string | null;
+  body: string;
+  resolved_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface ContentReportTable {
+  id: Generated<string>;
+  reporter_id: string;
+  about_id: string | null;
+  church_id: string | null;
+  reason: "harassment" | "child" | "spam" | "private" | "other";
+  details: Generated<string>;
+  target_type: string;
+  target_id: string | null;
+  tell_admins: Generated<boolean>;
+  handled_at: NullableTimestamp;
+  handled_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface EventTable {
+  id: Generated<string>;
+  church_id: string;
+  name: string;
+  kind: "conference" | "seminar" | "workshop" | "training";
+  venue: Generated<string>;
+  starts_on: string;
+  ends_on: string;
+  code: string;
+  code_until: string | null;
+  capacity: Generated<number>;
+  approval: Generated<boolean>;
+  uploads: Generated<boolean>;
+  created_by: string;
+  created_at: Timestamp;
+}
+
+export interface EventMemberTable {
+  event_id: string;
+  person_id: string;
+  role: "organizer" | "facilitator" | "attendee";
+  status: "joined" | "requested" | "invited" | "declined" | "left";
+  created_at: Timestamp;
+}
+
+export interface EventSessionTable {
+  id: Generated<string>;
+  event_id: string;
+  title: string;
+  host: Generated<string>;
+  starts_at: Timestamp;
+  minutes: number;
+  place: "online" | "in_person" | "both";
+  venue: Generated<string>;
+  locked: Generated<boolean>;
+  waiting_room: Generated<boolean>;
+  video: Generated<boolean>;
+  attendance: Generated<boolean>;
+  min_percent: Generated<number>;
+  self_checkin: Generated<boolean>;
+  checkin_until: NullableTimestamp;
+  facilitator_id: string | null;
+  ended_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface EventAttendanceTable {
+  session_id: string;
+  person_id: string;
+  present: boolean | null;
+  method: "code" | "online" | "organizer" | null;
+  seconds: Generated<number>;
+  room: "waiting" | "in" | "removed" | null;
+  seen_at: NullableTimestamp;
+  reason: string | null;
+  marked_by: string | null;
+  mistake: string | null;
+  updated_at: Timestamp;
+}
+
+export interface EventMaterialTable {
+  id: Generated<string>;
+  event_id: string;
+  session_id: string | null;
+  title: string;
+  presenter: Generated<string>;
+  file_id: string | null;
+  library_id: string | null;
+  url: string | null;
+  status: Generated<"draft" | "published" | "offered">;
+  opens_at: NullableTimestamp;
+  download: Generated<boolean>;
+  version: Generated<number>;
+  added_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface EventMaterialVersionTable {
+  material_id: string;
+  version: number;
+  file_id: string | null;
+  library_id: string | null;
+  url: string | null;
+  note: Generated<string>;
+  created_at: Timestamp;
+}
+
+export interface JournalMaterialTable {
+  id: Generated<string>;
+  entry_id: string;
+  session_id: string | null;
+  kind: "file" | "audio" | "video" | "link";
+  title: string;
+  speaker: Generated<string>;
+  file_id: string | null;
+  library_id: string | null;
+  url: string | null;
+  created_at: Timestamp;
+}
+
+export interface MaterialNoteTable {
+  id: Generated<string>;
+  person_id: string;
+  material_id: string | null;
+  event_material_id: string | null;
+  version: number | null;
+  page: number | null;
+  seconds: number | null;
+  quote: string | null;
+  body: string;
+  created_at: Timestamp;
+}
+
+export interface JournalLookbackTable {
+  person_id: string;
+  month: string;
+  highlights: Json;
+  well: Generated<string>;
+  learned: Generated<string>;
+  next: Generated<string>;
+  updated_at: Timestamp;
+}
+
+export interface GrowthItemTable {
+  id: Generated<string>;
+  church_id: string | null;
+  person_id: string | null;
+  created_by: string;
+  title: string;
+  area: number;
+  status: Generated<"ok" | "pending" | "changes">;
+  note: string | null;
+  created_at: Timestamp;
+  archived_at: NullableTimestamp;
+}
+
+export interface GrowthLogTable {
+  item_id: string;
+  person_id: string;
+  day: DateString;
+  done_at: Timestamp;
+}
+
+export interface GrowthUpdateTable {
+  id: Generated<string>;
+  church_id: string;
+  from_id: string;
+  to_id: string | null;
+  body: string;
+  created_at: Timestamp;
+}
+
 export interface DB {
+  growth_item: GrowthItemTable;
+  growth_log: GrowthLogTable;
+  growth_update: GrowthUpdateTable;
   person: PersonTable;
   person_avatar: PersonAvatarTable;
   otp_challenge: OtpChallengeTable;
@@ -589,6 +1183,18 @@ export interface DB {
   notification: NotificationTable;
   conversation: ConversationTable;
   conversation_member: ConversationMemberTable;
+  conversation_photo: ConversationPhotoTable;
+  space_request: SpaceRequestTable;
+  message_reaction: MessageReactionTable;
+  message_saved: MessageSavedTable;
+  scheduled_message: ScheduledMessageTable;
+  space_meeting: SpaceMeetingTable;
+  space_meeting_person: SpaceMeetingPersonTable;
+  space_question: SpaceQuestionTable;
+  space_answer: SpaceAnswerTable;
+  celebration_setting: CelebrationSettingTable;
+  celebration_greeting: CelebrationGreetingTable;
+  person_presence: PersonPresenceTable;
   department: DepartmentTable;
   shared_file: SharedFileTable;
   call_session: CallSessionTable;
@@ -604,10 +1210,42 @@ export interface DB {
   course: CourseTable;
   lesson: LessonTable;
   lesson_progress: LessonProgressTable;
+  church_instructor: ChurchInstructorTable;
+  certificate_design: CertificateDesignTable;
+  course_intake: CourseIntakeTable;
+  course_enrolment: CourseEnrolmentTable;
+  class_session: ClassSessionTable;
+  class_attendance: ClassAttendanceTable;
+  quiz_attempt: QuizAttemptTable;
+  lesson_submission: LessonSubmissionTable;
+  certificate: CertificateTable;
+  message_guide: MessageGuideTable;
   person_block: PersonBlockTable;
   coupon: CouponTable;
   coupon_redemption: CouponRedemptionTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;
+  journal_file: JournalFileTable;
+  collab_item: CollabItemTable;
+  collab_access: CollabAccessTable;
+  collab_left: CollabLeftTable;
+  project_entry: ProjectEntryTable;
+  project_file: ProjectFileTable;
+  board_card: BoardCardTable;
+  note_section: NoteSectionTable;
+  note_version: NoteVersionTable;
+  note_presence: NotePresenceTable;
+  collab_task: CollabTaskTable;
+  collab_comment: CollabCommentTable;
+  content_report: ContentReportTable;
+  event: EventTable;
+  event_member: EventMemberTable;
+  event_session: EventSessionTable;
+  event_attendance: EventAttendanceTable;
+  event_material: EventMaterialTable;
+  event_material_version: EventMaterialVersionTable;
+  journal_material: JournalMaterialTable;
+  material_note: MaterialNoteTable;
+  journal_lookback: JournalLookbackTable;
 }

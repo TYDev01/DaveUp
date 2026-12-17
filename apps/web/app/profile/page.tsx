@@ -22,6 +22,7 @@ export default function Profile() {
   const [title, setTitle] = useState("");
   const [month, setMonth] = useState(0);
   const [day, setDay] = useState(0);
+  const [wedding, setWedding] = useState("");
   const [showBirthday, setShowBirthday] = useState(true);
   const { busy, error, run } = useAction();
 
@@ -33,6 +34,7 @@ export default function Profile() {
       setTitle(me.person.title ?? "");
       setMonth(me.person.birthday?.month ?? 0);
       setDay(me.person.birthday?.day ?? 0);
+      setWedding(me.person.weddingOn ?? "");
       setShowBirthday(me.person.birthdayVisible);
     }
   }, [loading, me, router]);
@@ -52,7 +54,7 @@ export default function Profile() {
   const save = () =>
     run(async () => {
       const extra = editing
-        ? { preferredName: preferredName.trim() || null, title: title.trim() || null, birthday: month && day ? { month, day } : null, birthdayVisible: showBirthday }
+        ? { preferredName: preferredName.trim() || null, title: title.trim() || null, birthday: month && day ? { month, day } : null, weddingOn: wedding || null, birthdayVisible: showBirthday }
         : {};
       const updated = await api<MeDto>("/me", { method: "PATCH", body: { fullName, ...extra } });
       await reload();
@@ -99,9 +101,12 @@ export default function Profile() {
                   </select>
                 </div>
               </Field>
+              <Field label="Wedding day" hint="Optional. For anniversary greetings; the year is only used to count how many.">
+                <input type="date" className={inputClass} min="1920-01-01" max={new Date().toISOString().slice(0, 10)} value={wedding} onChange={(e) => setWedding(e.target.value)} />
+              </Field>
               <label className="-mt-2 mb-5 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] px-4 py-3">
                 <span>
-                  <span className="block text-[15px] font-semibold text-ink">Show my birthday</span>
+                  <span className="block text-[15px] font-semibold text-ink">Show my birthday and anniversary</span>
                   <span className="block text-[13px] text-ink-muted">In Celebrations, to people in your organizations</span>
                 </span>
                 <input type="checkbox" className="h-5 w-5 accent-[#5B8CFF]" checked={showBirthday} onChange={(e) => setShowBirthday(e.target.checked)} />

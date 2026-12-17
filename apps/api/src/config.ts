@@ -27,9 +27,9 @@ export const config = {
   isTest,
   port: Number(env.PORT ?? 4000),
   /** Owner connection: migrations, auth and church lookup. Bypasses RLS. */
-  ownerDatabaseUrl: required("OWNER_DATABASE_URL", `postgres://daveup_owner:daveup_owner_dev@localhost:5433/${dbName}`),
+  ownerDatabaseUrl: required("OWNER_DATABASE_URL", `postgres://daveup_owner:daveup_owner_dev@localhost:5434/${dbName}`),
   /** App connection: all church-scoped requests. Subject to RLS. */
-  appDatabaseUrl: required("APP_DATABASE_URL", `postgres://daveup_app:daveup_app_dev@localhost:5433/${dbName}`),
+  appDatabaseUrl: required("APP_DATABASE_URL", `postgres://daveup_app:daveup_app_dev@localhost:5434/${dbName}`),
   /** Secret used to hash OTP codes and session tokens. */
   authSecret: required("AUTH_SECRET", "local-dev-secret-not-for-production"),
   sessionDays: Number(env.SESSION_DAYS ?? 30),

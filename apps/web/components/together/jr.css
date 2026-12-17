@@ -1,0 +1,91 @@
+/* Journal with other people (Dv.html, screens 23 to 156): what the Resources
+   kit (rs.css) does not have. Same colours, sizes and motion. */
+.rs { --bg: #07090f; --pk: #f9a8d4; --lv: #c4b5fd; }
+html.theme-light .rs { --bg: #f4f7fc; --pk: #be185d; --lv: #6d28d9; }
+.jr-top { display: flex; align-items: center; gap: 8px; }
+.jr-top > .t { margin-right: auto; min-width: 0; }
+.jr-top h1 { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+.jr-top h1.lg { font-size: 26px; letter-spacing: -0.5px; line-height: 1.2; }
+.jr-top small { display: block; font-size: 12px; color: var(--t2); }
+.jr-seg { display: flex; background: var(--card); border-radius: 14px; padding: 3px; border: 1px solid var(--rln); }
+.jr-seg > * { flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; border-radius: 12px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; font-weight: 700; color: var(--t2); }
+.jr-seg > :is([aria-pressed="true"], [aria-current]) { background: var(--br); color: #fff; }
+.jr-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.jr-chips.wrap { flex-wrap: wrap; }
+.jr-chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--tile); color: var(--tx); font-size: 12px; font-weight: 700; white-space: nowrap; flex: none; }
+.jr-chip:is([aria-pressed="true"], [aria-current]) { background: var(--br); color: #fff; }
+.jr-chip.ac { color: var(--rac); }
+.jr-av { width: 32px; height: 32px; border-radius: 16px; background: var(--br); color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.jr-av.b { background: var(--wn); color: var(--bg); }
+.jr-av.c { background: var(--pk); color: var(--bg); }
+.jr-av.d { background: var(--lv); color: var(--bg); }
+.jr-line { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.jr-line > .mid { flex: 1; min-width: 0; }
+.jr-line b { font-size: 14px; font-weight: 700; display: block; overflow-wrap: anywhere; }
+.jr-line span.s { font-size: 12px; color: var(--t2); display: block; }
+.rs .jr-line select { width: auto; max-width: 150px; height: 44px; font-size: 13px; font-weight: 700; }
+.jr-tick { width: 44px; height: 44px; margin: -8px 0 -8px -10px; display: flex; align-items: center; justify-content: center; flex: none; }
+.jr-tick i { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--rac); display: flex; align-items: center; justify-content: center; transition: background 0.15s; }
+.jr-tick[aria-pressed="true"] i { background: var(--rac); }
+.jr-cols { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; align-items: flex-start; }
+.jr-col { width: 250px; flex: none; display: flex; flex-direction: column; gap: 8px; scroll-snap-align: start; min-height: 120px; border-radius: 18px; }
+.jr-col.over { outline: 2px dashed var(--rac); outline-offset: 4px; }
+.jr-col > b { font-size: 13px; font-weight: 800; }
+@media (min-width: 760px) { .jr-col { flex: 1; width: auto; } }
+.jr-empty { border: 1px dashed var(--rln); border-radius: 18px; padding: 18px 14px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--t2); }
+
+/* Vision boards */
+.jr-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 640px) { .jr-board { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.jr-vc { height: 180px; border-radius: 18px; overflow: hidden; background: var(--tile); color: var(--tx); display: flex; flex-direction: column; justify-content: flex-end; text-align: left; transition: transform 0.15s; }
+.jr-vc:active { transform: scale(0.98); }
+.jr-vc.b { background: var(--br); color: #fff; }
+.jr-vc.c { background: var(--pk); color: var(--bg); }
+.jr-vc.d { background: var(--wn); color: var(--bg); }
+.jr-vc.e { background: var(--lv); color: var(--bg); }
+.jr-vc img { width: 100%; height: 88px; object-fit: cover; display: block; flex: none; }
+.jr-vc .x { padding: 12px; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; }
+.jr-vc img + .x { padding: 8px 12px; justify-content: flex-start; }
+.jr-vc small { font-size: 12px; font-weight: 800; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.jr-vc b { font-size: 15px; font-weight: 800; line-height: 1.25; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.jr-vc img + .x b { -webkit-line-clamp: 2; }
+.jr-vc em { font-style: normal; font-size: 12px; font-weight: 600; margin-top: 4px; flex: none; }
+.jr-photo { width: 100%; max-height: 320px; object-fit: cover; border-radius: 18px; display: block; }
+
+/* Team notes */
+.jr-sec { border-radius: 16px; background: var(--card); border: 2px solid var(--rln); padding: 8px 14px 12px; transition: border-color 0.2s; }
+.jr-sec.b { border-color: var(--wn); }
+.jr-sec.c { border-color: var(--pk); }
+.jr-sec.me { border-color: var(--rac); }
+.jr-sec .h { display: flex; align-items: center; gap: 8px; }
+.jr-sec .h b { font-size: 14px; font-weight: 800; color: var(--rac); margin-right: auto; overflow-wrap: anywhere; }
+.jr-sec .h button { min-height: 44px; font-size: 12px; font-weight: 700; }
+.rs .jr-sec textarea { border: 0; background: none; padding: 0; min-height: 44px; border-radius: 4px; resize: none; line-height: 1.5; field-sizing: content; }
+.jr-who { font-size: 12px; font-weight: 800; background: var(--wn); color: var(--bg); border-radius: 4px; padding: 1px 5px; }
+.jr-sec.c .jr-who { background: var(--pk); }
+.jr-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+.jr-pre mark { background: color-mix(in srgb, var(--wn) 35%, transparent); color: inherit; border-radius: 3px; }
+
+/* Comments */
+.jr-c { display: flex; gap: 10px; }
+.jr-c.reply { padding-left: 22px; }
+.jr-c .mid { flex: 1; min-width: 0; }
+.jr-c .mid > span { font-size: 12px; color: var(--t2); }
+.jr-c p { font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jr-quote { font-size: 13px; color: var(--t2); border-left: 3px solid var(--rac); padding-left: 10px; overflow-wrap: anywhere; }
+.jr-at { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--rac); border-radius: 14px; overflow: hidden; }
+.jr-at button { min-height: 44px; padding: 0 14px; text-align: left; font-size: 14px; font-weight: 700; }
+.jr-act { display: flex; gap: 14px; }
+.jr-act button { min-height: 44px; font-size: 13px; font-weight: 700; color: var(--rac); }
+
+/* Materials */
+.jr-frame { width: 100%; height: min(62vh, 620px); border: 1px solid var(--rln); border-radius: 18px; background: #fff; }
+.rs audio { width: 100%; }
+.jr-wave { display: flex; align-items: center; gap: 3px; height: 48px; }
+.jr-wave i { flex: 1; border-radius: 2px; background: var(--tile); }
+.jr-wave i.on { background: var(--rac); }
+/* Only the label is a label: what sits under it reads as normal text. */
+.jr-named > .rs-card { font-weight: 400; color: var(--tx); }
+.jr-bar { position: sticky; bottom: 84px; z-index: 5; align-self: center; display: flex; gap: 2px; padding: 4px; border-radius: 18px; background: var(--s0); border: 1px solid var(--rln); box-shadow: 0 10px 30px rgb(0 0 0 / 0.25); }
+.jr-bar button { min-width: 48px; min-height: 44px; padding: 0 12px; border-radius: 14px; font-size: 14px; font-weight: 700; }
+.jr-bar button:active { background: var(--tile); }

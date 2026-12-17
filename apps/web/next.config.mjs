@@ -4,6 +4,14 @@ const apiOrigin = process.env.API_ORIGIN ?? "http://localhost:4000";
 export default {
   reactStrictMode: true,
   transpilePackages: ["@daveup/shared"],
+  // Training and the Library moved into Resources; older links and emails still work.
+  async redirects() {
+    return [
+      { source: "/training/:id", destination: "/resources/academy/:id", permanent: false },
+      { source: "/training", destination: "/resources/academy", permanent: false },
+      { source: "/library", destination: "/resources/library", permanent: false },
+    ];
+  },
   // Same-origin API: the browser calls /api/*, Next forwards to the API server,
   // so the httpOnly session cookie works without CORS.
   async rewrites() {

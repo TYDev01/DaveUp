@@ -1,240 +1,241 @@
 "use client";
-// Celebrations (V3 "celeb"): birthdays coming up in your organization, from
-// people who chose to share theirs (day and month only). Tap someone to send
-// a greeting as a direct message, written from a template you can edit.
-// Templates and "sent" or "skipped" marks are kept on this device.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Celebrations (Dv.html "celeb"): birthdays and wedding anniversaries people
+// chose to share. Administrators can let DaveUp greet each person on the
+// morning of their day, arrange one greeting, or leave someone out this year.
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { DEFAULT_BIRTHDAY_TEMPLATE, greetingFor, type CelebrationDto, type ConversationDetailDto } from "@daveup/shared";
-import { Button, ErrorText, Loading, Screen, Sheet, inputClass } from "@/components/ui";
-import { Avatar } from "@/components/home/line/model";
-import { Empty, Group, ICONS, Ico, Item, PageHead, Sec } from "@/components/care/kit";
+import { CELEBRATION_DEFAULT, mergeFor, type CelebrationDto, type CelebrationSetting, type ConversationDetailDto } from "@daveup/shared";
+import { Loading, Screen } from "@/components/ui";
+import { writeDraft } from "@/components/spaces/drafts";
+import { Av, Btn, Choice, Empty, Err, Grp, Ic, Li, Note, Pick, Picks, Row, Sec, Set, Sheet, Skel, Tabs, Toggle, View, useClose, useLayers, Lbl } from "@/components/spaces/kit";
+import { hourLabel } from "@/components/spaces/Lists";
 import { api, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
-const TPL_KEY = "daveup.celeb.template";
-const MARK_KEY = "daveup.celeb.marks";
-type Mark = "sent" | "skipped";
-
-/** Marks are per person and per year, so next year starts fresh. */
-function useMarks(churchId: string | undefined) {
-  const [marks, setMarks] = useState<Record<string, Mark>>({});
-  const key = `${MARK_KEY}.${churchId ?? "none"}`;
-  useEffect(() => {
-    try {
-      setMarks(JSON.parse(localStorage.getItem(key) ?? "{}"));
-    } catch {
-      setMarks({});
-    }
-  }, [key]);
-  const set = useCallback(
-    (id: string, m: Mark | null) =>
-      setMarks((prev) => {
-        const next = { ...prev };
-        if (m) next[id] = m;
-        else delete next[id];
-        localStorage.setItem(key, JSON.stringify(next));
-        return next;
-      }),
-    [key],
-  );
-  return { marks, set };
-}
-
-const markId = (c: CelebrationDto) => `${c.personId}:${c.on}`;
+type Kind = CelebrationDto["kind"];
 
 function when(c: CelebrationDto): string {
   if (c.daysUntil === 0) return "Today";
   if (c.daysUntil === 1) return "Tomorrow";
-  return new Date(`${c.on}T12:00:00`).toLocaleDateString(undefined, { weekday: c.daysUntil <= 7 ? "long" : undefined, day: "numeric", month: "long" });
+  return new Date(`${c.on}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 }
+const married = (c: CelebrationDto) => `${c.years} year${c.years === 1 ? "" : "s"} married`;
+const what = (c: CelebrationDto) => (c.kind === "birthday" ? "Birthday" : married(c));
+const STATE = { sent: "Sent", skipped: "Skipped", scheduled: "Scheduled", automatic: "Automatic" } as const;
+
+/** The greeting as this person will read it. */
+const greeting = (text: string, c: Pick<CelebrationDto, "fullName" | "title" | "preferredName" | "years">) =>
+  mergeFor(text.replace(/\{years\}/g, String(c.years ?? "")), { fullName: c.fullName, title: c.title, name: c.preferredName });
+const textFor = (s: CelebrationSetting, kind: Kind) => (kind === "birthday" ? s.birthdayText : s.anniversaryText);
 
 export default function Celebrations() {
   const { me, ready } = useGuard("member");
+  const admin = !!me?.membership?.isAdmin;
   const list = useApi<CelebrationDto[]>(ready ? "/celebrations" : null);
-  const { marks, set } = useMarks(me?.membership?.churchId);
-  const [template, setTemplate] = useState(DEFAULT_BIRTHDAY_TEMPLATE);
-  const [open, setOpen] = useState<CelebrationDto | null>(null);
-  const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    const t = localStorage.getItem(TPL_KEY);
-    if (t) setTemplate(t);
-  }, []);
-  const saveTemplate = (t: string) => {
-    setTemplate(t);
-    if (t.trim() && t !== DEFAULT_BIRTHDAY_TEMPLATE) localStorage.setItem(TPL_KEY, t);
-    else localStorage.removeItem(TPL_KEY);
-  };
-
-  const all = list.data ?? [];
-  const groups = useMemo(
-    () =>
-      [
-        ["TODAY", all.filter((c) => c.daysUntil === 0)],
-        ["THIS WEEK", all.filter((c) => c.daysUntil > 0 && c.daysUntil <= 7)],
-        ["LATER", all.filter((c) => c.daysUntil > 7)],
-      ] as const,
-    [all],
-  );
-
+  const set = useApi<CelebrationSetting>(ready && admin ? "/celebrations/settings" : null);
+  const [error, setError] = useState<string | null>(null);
+  const { open } = useLayers();
   if (!ready || !me) return <Loading />;
-  const mine = me.person.birthday;
+
+  const s = set.data ?? CELEBRATION_DEFAULT;
+  const save = async (change: Partial<CelebrationSetting>) => {
+    const before = s;
+    setError(null);
+    set.setData({ ...s, ...change });
+    try {
+      await api("/celebrations/settings", { method: "PUT", body: { ...s, ...change } });
+      void list.reload();
+    } catch (e) {
+      set.setData(before);
+      setError((e as Error).message);
+      throw e;
+    }
+  };
+  const flip = (change: Partial<CelebrationSetting>) => void save(change).catch(() => {});
+  const all = list.data ?? [];
+  const groups = [
+    ["Today", all.filter((c) => c.daysUntil === 0)],
+    ["This week", all.filter((c) => c.daysUntil > 0 && c.daysUntil <= 7)],
+    ["Later", all.filter((c) => c.daysUntil > 7)],
+  ] as const;
 
   return (
-    <Screen nav narrow>
-      <PageHead title="Celebrations" back="/tools" sub="Birthdays coming up in the next two months. Send a greeting on the day." />
+    <Screen fill nav>
+      <div className="sp">
+        <View title="Celebrations" back="/tools">
+          <Err onClose={() => setError(null)}>{error}</Err>
+          {admin && set.data && (
+            <Set style={{ marginBottom: 6 }}>
+              <Toggle icon="cake" title="Birthdays" sub="Greet each person in the morning of their day" on={s.birthdays} onChange={(birthdays) => flip({ birthdays })} />
+              <Toggle icon="heart" title="Anniversaries" sub="Wedding anniversaries people share" on={s.anniversaries} onChange={(anniversaries) => flip({ anniversaries })} />
+              <Li icon="clock" title="Send time" sub={hourLabel(s.hour)} onClick={() => open(() => <TimeSheet value={s.hour} onPick={(hour) => save({ hour })} />)} />
+              <Toggle icon="users" title="Also post in General" sub={s.general ? "A short public greeting too" : "Private message only"} on={s.general} onChange={(general) => flip({ general })} />
+              <Li icon="edit" title="Edit templates" sub="Uses name and title fields" onClick={() => open(() => <TemplatesSheet s={s} all={all} onSave={save} />)} />
+            </Set>
+          )}
+          {admin && (s.birthdays || s.anniversaries) && <Note>Automatic greetings go out as a private message from the administrator who last changed these settings.</Note>}
 
-      <Group>
-        <Item icon={ICONS.edit} title="Message template" sub="Uses name and title fields" onClick={() => setEditing(true)} />
-        <Item
-          icon={ICONS.cake}
-          title={mine ? "Your birthday" : "Add your birthday"}
-          sub={mine ? `${new Date(2000, mine.month - 1, mine.day).toLocaleDateString(undefined, { day: "numeric", month: "long" })} · ${me.person.birthdayVisible ? "Shown to your organization" : "Hidden"}` : "Day and month only. We never ask for the year."}
-          href="/profile#birthday"
-        />
-      </Group>
+          {!list.data ? (
+            list.error ? <Empty n="wifi" title="Could not load celebrations">{list.error.message}</Empty> : <Skel />
+          ) : !all.length ? (
+            <Empty n="cake" title="No celebrations coming up">Birthdays and anniversaries people choose to share appear here.</Empty>
+          ) : (
+            groups.map(
+              ([title, items]) =>
+                items.length > 0 && (
+                  <section key={title}>
+                    <Sec>{title}</Sec>
+                    <Grp>
+                      {items.map((c) => (
+                        <Row
+                          key={`${c.personId}:${c.kind}`}
+                          lead={<Av id={c.personId} name={c.fullName} />}
+                          title={c.isMe ? `${c.fullName} (you)` : c.fullName}
+                          sub={`${what(c)} · ${when(c)}`}
+                          onClick={c.isMe ? undefined : () => open(() => <ItemSheet c={c} admin={admin} s={s} onDone={() => void list.reload()} />)}
+                          end={
+                            c.isMe ? undefined : c.state ? (
+                              <span className="sp-tag">{STATE[c.state]}</span>
+                            ) : (
+                              <span className="sp-tag">
+                                <Ic n="gift" s={12} />
+                                Wish
+                              </span>
+                            )
+                          }
+                        />
+                      ))}
+                    </Grp>
+                  </section>
+                ),
+            )
+          )}
 
-      {list.loading && !list.data ? (
-        <Loading />
-      ) : list.error ? (
-        <p className="py-10 text-center text-[15px] text-ink-muted">Celebrations could not load. Try again in a moment.</p>
-      ) : !all.length ? (
-        <Empty icon={ICONS.cake} title="No celebrations coming up" text="Birthdays people choose to share appear here." />
-      ) : (
-        groups.map(([title, items]) =>
-          items.length ? (
-            <section key={title}>
-              <Sec>{title}</Sec>
-              <Group>
-                {items.map((c) => {
-                  const m = marks[markId(c)];
-                  return (
-                    <Item
-                      key={c.personId}
-                      onClick={c.isMe ? undefined : () => setOpen(c)}
-                      lead={<Avatar name={c.fullName} seed={c.personId} size={44} />}
-                      title={c.isMe ? `${c.fullName} (you)` : c.fullName}
-                      sub={`Birthday · ${when(c)}`}
-                      trailing={
-                        c.isMe ? (
-                          <span className="text-[20px]" aria-hidden>
-                            🎉
-                          </span>
-                        ) : (
-                          <span className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[13px] font-bold ${m ? "border border-[var(--glass-line)] text-ink-muted" : "bg-[#5B8CFF]/15 text-[#8FB0FF]"}`}>
-                            {m === "sent" ? "Sent" : m === "skipped" ? "Skipped" : (
-                              <>
-                                <Ico d={ICONS.gift} size={14} /> Wish
-                              </>
-                            )}
-                          </span>
-                        )
-                      }
-                    />
-                  );
-                })}
-              </Group>
-            </section>
-          ) : null,
-        )
-      )}
-
-      <p className="mt-6 px-1 text-[13px] leading-relaxed text-ink-muted">
-        People can hide their birthday in <Link href="/profile#birthday" className="font-semibold text-ink underline-offset-2 hover:underline">their profile</Link>. Hidden dates never appear here.
-      </p>
-
-      {open && <WishSheet c={open} template={template} mark={marks[markId(open)]} onMark={(m) => set(markId(open), m)} onClose={() => setOpen(null)} />}
-      {editing && <TemplateSheet value={template} onSave={saveTemplate} onClose={() => setEditing(false)} sample={all.find((c) => !c.isMe) ?? null} />}
+          {!me.person.birthday && (
+            <Set style={{ marginTop: 16 }}>
+              <Li icon="cake" title="Add your birthday" sub="Day and month only. We never ask for the year" href="/profile#birthday" />
+            </Set>
+          )}
+          <Note style={{ marginTop: 14 }}>
+            People can hide their birthday and anniversary in{" "}
+            <Link href="/profile#birthday" style={{ color: "var(--tx)", fontWeight: 600, textDecoration: "underline" }}>their profile</Link>. Hidden dates never appear here.
+          </Note>
+        </View>
+      </div>
     </Screen>
   );
 }
 
-function WishSheet({ c, template, mark, onMark, onClose }: { c: CelebrationDto; template: string; mark: Mark | undefined; onMark: (m: Mark | null) => void; onClose: () => void }) {
-  const [text, setText] = useState(() => greetingFor(template, c));
-  const { busy, error, run } = useAction();
-  const send = () =>
-    run(async () => {
-      const conv = await api<ConversationDetailDto>("/conversations/direct", { method: "POST", body: { personId: c.personId } });
-      await api(`/conversations/${conv.id}/messages`, { method: "POST", body: { body: text.trim(), clientId: crypto.randomUUID() } });
-      onMark("sent");
-      onClose();
-    });
+function TimeSheet({ value, onPick }: { value: number; onPick: (h: number) => Promise<void> }) {
+  const close = useClose();
+  const hours = [...new globalThis.Set([7, 8, 9, 12, value])].sort((a, b) => a - b);
   return (
-    <Sheet title={`Birthday · ${c.fullName.split(/\s+/)[0]}`} onClose={onClose}>
-      <div className="mb-5 flex flex-col items-center text-center">
-        <Avatar name={c.fullName} seed={c.personId} size={64} />
-        <p className="mt-3 font-display text-[20px] font-bold text-ink">{c.title ? `${c.title} ${c.fullName}` : c.fullName}</p>
-        <p className="text-[14px] text-ink-muted">Birthday · {when(c)}</p>
-      </div>
-      <label htmlFor="wish" className="mb-1.5 block text-[14px] font-semibold text-ink">
-        Message
-      </label>
-      <textarea id="wish" rows={4} className={`${inputClass} rounded-2xl`} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} />
-      {mark === "sent" && <p className="mt-2 text-[13.5px] text-ink-muted">Already sent. Sending again adds another message.</p>}
-      <ErrorText>{error}</ErrorText>
-      <Button full className="mt-4" disabled={busy || !text.trim()} onClick={() => void send()}>
-        {busy ? "Sending…" : "Send wishes"}
-      </Button>
-      <p className="mt-2 text-center text-[13px] text-ink-muted">Goes as a private message from you.</p>
-      <div className="mt-4 flex justify-center">
-        {mark === "skipped" ? (
-          <button className="text-[14.5px] font-semibold text-ink-muted hover:text-ink" onClick={() => (onMark(null), onClose())}>
-            Include again
-          </button>
-        ) : mark !== "sent" ? (
-          <button className="text-[14.5px] font-semibold text-ink-muted hover:text-ink" onClick={() => (onMark("skipped"), onClose())}>
-            Skip this year
-          </button>
-        ) : null}
-      </div>
+    <Sheet title="Send time">
+      <Set>
+        {hours.map((h) => (
+          <Choice key={h} title={hourLabel(h)} on={h === value} onPick={() => (void onPick(h).catch(() => {}), close())} />
+        ))}
+      </Set>
+      <Note style={{ margin: "12px 6px 0" }}>Uses your organization&apos;s local time.</Note>
     </Sheet>
   );
 }
 
-const FIELDS: [string, string][] = [
-  ["preferred_name", "Preferred name"],
-  ["title_name", "Title and name"],
-  ["first_name", "First name"],
-];
+const FIELDS = [["preferred_name", "Preferred name"], ["title_name", "Title and name"], ["first_name", "First name"]] as const;
 
-function TemplateSheet({ value, onSave, onClose, sample }: { value: string; onSave: (t: string) => void; onClose: () => void; sample: CelebrationDto | null }) {
-  const [t, setT] = useState(value);
-  // Where the caret was last in the box; fields go at the end until it is placed.
-  const caret = useRef<[number, number] | null>(null);
-  const who = sample ?? { fullName: "Sarah Johnson", preferredName: null, title: "Sister" };
-  const remember = (e: { currentTarget: HTMLTextAreaElement }) => (caret.current = [e.currentTarget.selectionStart, e.currentTarget.selectionEnd]);
+function TemplatesSheet({ s, all, onSave }: { s: CelebrationSetting; all: CelebrationDto[]; onSave: (c: Partial<CelebrationSetting>) => Promise<void> }) {
+  const close = useClose();
+  const { busy, error, run } = useAction();
+  const [kind, setKind] = useState<Kind>("birthday");
+  const [text, setText] = useState({ birthday: s.birthdayText, anniversary: s.anniversaryText });
+  const box = useRef<HTMLTextAreaElement>(null);
+  const who = all.find((c) => c.kind === kind && !c.isMe) ?? { fullName: "Sarah Johnson", title: "Sister", preferredName: null, years: kind === "anniversary" ? 5 : null };
+  const fields = kind === "anniversary" ? ([...FIELDS, ["years", "Years"]] as const) : FIELDS;
   const insert = (f: string) => {
-    const [at, end] = caret.current ?? [t.length, t.length];
-    const field = `{${f}}`;
-    setT(t.slice(0, at) + field + t.slice(end));
-    caret.current = [at + field.length, at + field.length];
+    const el = box.current!;
+    const at = el.selectionStart + f.length + 2;
+    setText({ ...text, [kind]: text[kind].slice(0, el.selectionStart) + `{${f}}` + text[kind].slice(el.selectionEnd) });
+    requestAnimationFrame(() => (el.focus(), el.setSelectionRange(at, at)));
   };
   return (
-    <Sheet title="Message template" onClose={onClose}>
-      <label htmlFor="tpl" className="mb-1.5 block text-[14px] font-semibold text-ink">
-        Birthday
-      </label>
-      <textarea id="tpl" rows={4} className={`${inputClass} rounded-2xl`} value={t} onChange={(e) => (setT(e.target.value), remember(e))} onSelect={remember} maxLength={600} />
-      <div className="mt-2 flex flex-wrap gap-2">
-        {FIELDS.map(([f, label]) => (
-          <button key={f} onClick={() => insert(f)} className="rounded-full border border-[var(--glass-line)] bg-[var(--glass-fill)] px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-[var(--glass-fill-hover)]">
-            + {label}
-          </button>
-        ))}
+    <Sheet title="Message templates">
+      <Tabs items={[["birthday", "Birthday"], ["anniversary", "Anniversary"]]} value={kind} onChange={setKind} style={{ margin: "0 0 10px" }} />
+      <textarea ref={box} rows={4} maxLength={600} aria-label="Template" value={text[kind]} onChange={(e) => setText({ ...text, [kind]: e.target.value })} style={{ borderRadius: 16 }} />
+      <div style={{ marginTop: 8 }}>
+        <Picks>
+          {fields.map(([f, label]) => (
+            <Pick key={f} onClick={() => insert(f)}>+ {label}</Pick>
+          ))}
+        </Picks>
       </div>
-      <div className="mt-4 rounded-2xl border border-[var(--glass-line)] bg-[var(--glass-fill)] px-4 py-3">
-        <p className="text-[12px] text-ink-muted">Preview for {who.fullName}</p>
-        <p className="mt-1 text-[14.5px] leading-relaxed text-ink">{greetingFor(t, who)}</p>
+      <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 16, background: "var(--s1)", border: "1px solid var(--ln)", fontSize: 14, lineHeight: 1.45 }}>
+        <small style={{ color: "var(--t2)", fontSize: 12 }}>Preview for {who.fullName}</small>
+        <div>{greeting(text[kind], who)}</div>
       </div>
-      <div className="mt-5 flex gap-3">
-        <Button variant="secondary" onClick={() => setT(DEFAULT_BIRTHDAY_TEMPLATE)}>
-          Reset
-        </Button>
-        <Button full onClick={() => (onSave(t), onClose())} disabled={!t.trim()}>
-          Save
-        </Button>
+      <Err>{error}</Err>
+      <Btn
+        style={{ marginTop: 14 }}
+        disabled={busy || !text.birthday.trim() || !text.anniversary.trim()}
+        onClick={() =>
+          void run(async () => {
+            await onSave({ birthdayText: text.birthday.trim(), anniversaryText: text.anniversary.trim() });
+            close();
+          })
+        }
+      >
+        {busy ? "Saving…" : "Done"}
+      </Btn>
+    </Sheet>
+  );
+}
+
+function ItemSheet({ c, admin, s, onDone }: { c: CelebrationDto; admin: boolean; s: CelebrationSetting; onDone: () => void }) {
+  const close = useClose();
+  const router = useRouter();
+  const { busy, error, run } = useAction();
+  const [text, setText] = useState(() => greeting(textFor(s, c.kind), c));
+  const act = (action: "send" | "schedule" | "skip" | "include") =>
+    void run(async () => {
+      await api("/celebrations/greet", { method: "POST", body: { personId: c.personId, kind: c.kind, action, text: text.trim() } });
+      onDone();
+      close();
+    });
+  // A member's own wish starts as a draft in their chat, to send when they are ready.
+  const write = () =>
+    void run(async () => {
+      const chat = await api<ConversationDetailDto>("/conversations/direct", { method: "POST", body: { personId: c.personId } });
+      writeDraft(chat.id, text.trim());
+      router.push(`/messages/${chat.id}`);
+    });
+  const empty = !text.trim();
+  return (
+    <Sheet title={`${c.kind === "birthday" ? "Birthday" : "Anniversary"} · ${c.fullName}`}>
+      <div className="sp-hero" style={{ paddingTop: 0 }}>
+        <Av id={c.personId} name={c.fullName} s={64} />
+        <h2 style={{ fontSize: 20 }}>{greeting("{title_name}", c)}</h2>
+        <p>
+          {what(c)} · {when(c)}
+        </p>
       </div>
+      <Lbl htmlFor="ci-ta">Message</Lbl>
+      <textarea id="ci-ta" rows={4} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} style={{ borderRadius: 16 }} />
+      <Err>{error}</Err>
+      {c.state === "sent" ? (
+        <p style={{ margin: "10px 4px 0", color: "var(--t2)", fontSize: 14 }}>Already sent.</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 14 }}>
+          <Btn disabled={busy || empty} onClick={admin ? () => act("send") : write}>{busy ? "One moment…" : admin ? "Send now" : "Send wishes"}</Btn>
+          {admin && c.daysUntil > 0 && c.state !== "scheduled" && (
+            <Btn alt disabled={busy || empty} onClick={() => act("schedule")}>
+              Schedule for {c.daysUntil === 1 ? "tomorrow" : when(c)} at {hourLabel(s.hour)}
+            </Btn>
+          )}
+          {admin && (
+            <Btn alt disabled={busy} onClick={() => act(c.state === "skipped" ? "include" : "skip")}>{c.state === "skipped" ? "Include again" : "Skip this year"}</Btn>
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }

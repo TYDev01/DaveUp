@@ -4,6 +4,7 @@ import { AvatarPhoto } from "@/lib/avatars";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { api } from "@/lib/api";
+import { clearDrafts } from "@/lib/drafts";
 import { useSession } from "@/lib/session";
 import { Icon } from "./nav";
 import { Logo } from "./Shell";
@@ -32,11 +33,12 @@ const NAV = [
   { href: "/admin/approvals", label: "Approvals", icon: icons.approvals },
   { href: "/admin/members", label: "Members", icon: icons.members },
   { href: "/admin/cells", label: "Cells", icon: icons.cells },
+  { href: "/admin/reports", label: "Reports", icon: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /> },
   { href: "/admin/billing", label: "Billing", icon: icons.billing },
   { href: "/admin/settings", label: "Settings", icon: icons.settings },
 ];
 
-const TITLES: Record<string, string> = { "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/billing": "Plan and billing", "/admin/settings": "Settings", "/admin/setup": "Setup" };
+const TITLES: Record<string, string> = { "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/reports": "Reports", "/admin/billing": "Plan and billing", "/admin/settings": "Settings", "/admin/setup": "Setup" };
 
 function initialsOf(name: string | null | undefined) {
   return (
@@ -54,6 +56,7 @@ export function useSignOut() {
   const { reload } = useSession();
   return async () => {
     await api("/auth/logout", { method: "POST" });
+    clearDrafts();
     await reload();
     router.replace("/");
   };

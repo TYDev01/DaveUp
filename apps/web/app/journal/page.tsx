@@ -15,6 +15,7 @@ import { TaskList } from "@/components/journal/TaskList";
 import { WeekCard } from "@/components/journal/WeekCard";
 import { isKind, todayLong } from "@/components/journal/format";
 import { EntryLinkCard, useJournalFolders } from "@/components/journal/organise";
+import { AssignedToMe } from "@/components/together/Projects";
 import { PlansTab } from "@/components/journal/plans";
 import { useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
@@ -124,7 +125,8 @@ function Journal() {
             <WeekCard week={data.stats.week} streak={data.stats.streak} />
             <QuickCapture />
             <WrapBanner />
-            <LookbackBanner data={data} />
+            <LookbackBanner />
+            <AssignedToMe />
             {data.dueToday.length > 0 && (
               <section>
                 <SectionHeader title="Due today" meta={`${openDue} ${openDue === 1 ? "item" : "items"}`} />
@@ -152,7 +154,7 @@ function Journal() {
           (plans.loading && !plans.data ? (
             <Loading />
           ) : (
-            <PlansTab plans={plans.data ?? []} onChange={(e) => plans.data && plans.setData(plans.data.map((x) => (x.id === e.id ? e : x)))} />
+            <PlansTab initial={params.get("plans")} plans={plans.data ?? []} onChange={(e) => plans.data && plans.setData(plans.data.map((x) => (x.id === e.id ? e : x)))} />
           ))}
 
         {tab === "folders" && <Folders counts={data.kindCounts} onOpenKind={(k) => go("entries", { kind: k })} />}
