@@ -18,7 +18,7 @@ Churches register on DaveUp and approve their own members and disciplers. Each c
 - [Database](#database)
 - [Testing](#testing)
 - [What is built](#what-is-built)
-- [Chat, cells, calls and files](#chat-cells-calls-and-files)
+- [Spaces, calls and files](#spaces-calls-and-files)
 - [DaveUp staff console](#daveup-staff-console)
 - [Organizations, Journal, Training and Resources](#organizations-journal-training-and-resources)
 - [Key product rules](#key-product-rules)
@@ -284,35 +284,50 @@ npm run typecheck   # all workspaces
   - See the history of admin and discipleship decisions.
   - Remove them from the church.
 - **Settings:** church details, the administrator's account, and sign out.
-- **Cells:** create cells, choose their leaders and members, archive or reopen them. See [Chat, cells, calls and files](#chat-cells-calls-and-files).
+- **Cells:** create cells, choose their leaders and members, archive or reopen them. See [Spaces, calls and files](#spaces-calls-and-files).
 - **Privacy:** the console shows counts and roles only, never assessment answers or reflections.
 
-**Messages and cells** (everyone): direct chats, cell chats, shared files and documents, voice and video calls. See [Chat, cells, calls and files](#chat-cells-calls-and-files).
+**Spaces** (everyone): General, departments, cells, channels and topics, direct and group chats, meetings, check-ins, shared files and voice and video calls. See [Spaces, calls and files](#spaces-calls-and-files).
 
 **DaveUp staff console** (super administrators): verify, suspend and reinstate churches, change plans, find people, grant staff access. See [DaveUp staff console](#daveup-staff-console).
 
-## Chat, cells, calls and files
+## Spaces, calls and files
 
-**Who can talk to whom**
-- **Direct chats:** any approved member can message any other approved member of the **same church**. Never across churches (row-level security enforces it, like everything else).
-- **Cells** are small groups with their own chat, shared files and group calls. Church administrators create cells and choose their leaders. Leaders and administrators add and remove members, rename the cell and make other leaders. Members can leave. A cell always keeps at least one leader.
-- **Administrators** manage any cell from the Church console, but can only read a cell's messages and files if they are in it (they can add themselves).
-- **Archived cells** stay readable but nobody can post or call.
+Spaces is the chat side of the member app, at `/messages` (migration 0027). Everything stays inside one organization: row-level security enforces it, like everything else.
+
+**Kinds of space**
+- **General:** every approved member is in it, led by the administrators. It can't be renamed.
+- **Departments:** administrators create them and choose the head, who leads it. A department holds the people whose profile names it, and the database adds and removes them as profiles change. Others can find it under Browse and ask to join; a leader approves or declines. Renaming a department renames it on people's profiles too. Taking it off the organization's list archives its space.
+- **Cells:** small groups for fellowship, or projects with an end date. Leaders (approved disciplers and the leaders of a cell or department) and administrators create them. A cell is private, or open to the organization: open cells show under Browse and anyone can join. Leaders can let members add people, and can archive a cell (read only) and restore it. Administrators also manage cells from the Church console (`/admin/cells`).
+- **Channels** sit inside a space. A channel includes everyone in the space, or only chosen people (who can join themselves when it is open). A channel can have **topics**: smaller threads of conversation, each with an emoji.
+- **Direct and group chats:** any approved member can message any other. A group chat is made from New message by choosing several people. People can leave a group chat.
+
+**Leaders' settings** for a space: description, admins-only posting, threads on or off, reactions on or off, and a picture. A space can have a join code: anyone in the organization who has it joins straight away (`POST /spaces/join-code`).
 
 **Messages**
 - Text up to 4,000 characters, links made clickable, editable by the sender for 24 hours.
-- The sender can delete their own message; in a cell, leaders and administrators can delete any message. Deleting erases the text (and the file) for good.
-- Unread counts per conversation and in the navigation. People added to a cell start "caught up" and can scroll back through the history.
-- People added to a cell get an email (if they have email notifications on).
+- The sender can delete their own message. In a space, its leaders and administrators can delete any message. Deleting erases the text (and the file) for good.
+- Reactions, replies in a thread, @mentions, pins, saved (Favourite) messages, forwarding, message details (who has it, unless they turned read receipts off) and search across everything you can read.
+- **New message** sends one message to several spaces and people at once. Leaders can message a space's members one by one, with merge fields for names and titles ("Pastor", "Sis." and others, as each organization's leaders choose to address someone). It can go now or be scheduled. A scheduled message is checked again when it goes out, so someone who has left or lost their role cannot send from the past. If it can't be sent, the author is told.
+- Drafts are kept on the device.
+- Unread counts per conversation and in the navigation. People added to a space start "caught up" and can scroll back through the history. People added get an email (if they have email notifications on).
+
+**Meetings.** Leaders schedule a meeting for a space with an agenda (items with minutes and a person), and members answer going, maybe or no. Everyone who hasn't said no is reminded 20 minutes before. Leaders can nudge people who haven't answered, share the agenda in the chat, and turn on check-in: members enter a 6-digit code at the meeting. The meeting itself is the conversation's own call.
+
+**Check-ins.** A leader asks everyone in a space one question with set answers (templates included). It appears as a card in the chat. Each answer is private and only the space's leaders see it. Leaders can nudge people who haven't answered, and close the question.
+
+**Your settings** (`/me/chat-prefs`): sounds, mentions, direct messages, meeting reminders, quiet hours (10 PM to 6 AM on the device's clock), online status and read receipts. Each person can also pin, mute, archive or clear a conversation for themselves only.
+
+**Celebrations** (`/celebrations`): birthdays and wedding anniversaries that members choose to share. An administrator can let DaveUp send greetings on the morning of the day, in that administrator's name.
 
 **Realtime.** Each browser tab keeps one WebSocket to `/api/realtime` (forwarded by Next.js like the rest of `/api`, so the session cookie works). The API publishes events with Postgres `NOTIFY`, inside the transaction that made the change, so nothing is announced for a change that rolled back. Every API instance `LISTEN`s and forwards events to the people connected to it, so it scales across instances with no Redis. Events carry ids and names only: clients fetch content over HTTP, where access is checked.
 
 ### Calls
 
-Voice and video calls in any direct chat or cell, through [LiveKit](https://livekit.io): up to 50 people, screen sharing on desktop, mute and camera controls, and a minimised view so people can keep chatting.
+Voice and video calls in any conversation, through [LiveKit](https://livekit.io): up to 100 people, screen sharing on desktop, mute and camera controls, and a minimised view so people can keep chatting.
 
 - Starting a call posts a call message and rings the other members. A one-to-one call stops ringing after 45 seconds, and ends when either person hangs up or the other declines.
-- A cell call carries on until everyone has left. The API checks LiveKit every 30 seconds, so a call ends even if someone just closes the tab.
+- A group call carries on until everyone has left. The API checks LiveKit every 30 seconds, so a call ends even if someone just closes the tab.
 - The API signs a short-lived LiveKit token per person (no LiveKit SDK on the server). The browser downloads the LiveKit client only when a call starts.
 
 **Set up:** create a project at [cloud.livekit.io](https://cloud.livekit.io) (free tier) or self-host LiveKit, then set `LIVEKIT_URL` (`wss://…`), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the API.
@@ -321,7 +336,7 @@ Voice and video calls in any direct chat or cell, through [LiveKit](https://live
 
 ### Files
 
-Share files and documents (up to 50 MB each) in any chat or cell: attach, drag and drop, or paste. Images show in the chat. PDFs, video and audio open in the browser; anything else downloads. HTML, SVG and other active content is always downloaded, never shown. Each conversation's **Files** tab lists everything shared there.
+Share files and documents (up to 50 MB each) in any conversation: attach, drag and drop, or paste. Images show in the chat. PDFs, video and audio open in the browser; anything else downloads. HTML, SVG and other active content is always downloaded, never shown. Each conversation's **Files** tab lists everything shared there, and Spaces' **Files** view lists recent files from all of them.
 
 - The browser uploads straight to the bucket with a signed link valid for 15 minutes. The API then checks the stored size before posting the file.
 - Downloads go through `/api/files/:id/download`, which checks that the person is in the conversation, then redirects to a signed link valid for 5 minutes.
@@ -383,7 +398,7 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 
 ## Organizations, Journal, Training and Resources
 
-The member app has five sections: **Home** (discipleship and assessments), **Spaces** (chats and cells, at `/messages`), **Journal**, **Training** and **Resource Centre**. On phones, a top bar holds the organization switcher, the console (admins and staff) and the account.
+The member app has five sections: **Home** (discipleship and assessments), **Spaces** (at `/messages`), **Journal**, **Resources** and **Tools**. On phones, a top bar holds the organization switcher, the console (admins and staff) and the account.
 
 **Several organizations, one account (migration 0011).**
 - One email or phone can belong to many organizations. Each signed-in session remembers which one it is looking at (`session.active_church_id`); `POST /me/organization` switches. Every request still runs inside one organization, so chats, cells, calls and people lists never cross between them.
@@ -464,13 +479,20 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Growth plan | `GET /relationships/:id/plan`, `PUT /relationships/:id/plan/draft`, `POST /relationships/:id/plan/draft/confirm`, `DELETE /relationships/:id/plan/draft`, `PUT /practices/:id/days/:day`, `PUT /relationships/:id/reflection` |
 | Meetings | `GET /relationships/:id/meetings`, `POST /relationships/:id/meetings`, `POST /meetings/:id/record`, `POST /meetings/:id/cancel` |
 | Chat | `GET /chat/features`, `GET /people/directory?q=`, `GET /conversations`, `GET /conversations/unread`, `POST /conversations/direct`, `GET /conversations/:id`, `GET/POST /conversations/:id/messages` (`?before=` / `?after=` seq), `POST /conversations/:id/read`, `GET/PATCH/DELETE /messages/:id` |
+| Spaces | `GET /spaces/can`, `GET /spaces/browse`, `POST /spaces`, `GET/PATCH /spaces/:id`, `POST /spaces/:id/{archive,restore,join}`, `POST /spaces/join-code`, `POST/PATCH/DELETE /spaces/:id/people[/:personId]`, `POST /spaces/:id/requests/:personId`, `GET/DELETE /spaces/:id/photo`, `POST /spaces/:id/channels`, `GET/PATCH/DELETE /channels/:id`, `POST /channels/:id/{join,people,topics}`, `PUT /conversations/:id/mine`, `POST /conversations/:id/leave`, `GET /people/:id/profile`, names (`GET /spaces/:id/names`, `POST /people/names`, `PUT /people/:id/names`) |
+| Message actions | `PUT /messages/:id/reactions`, `POST /messages/:id/{pin,save,forward}`, `GET /conversations/:id/pins`, `GET /messages/saved`, `GET /messages/:id/{thread,details}`, `POST /conversations/:id/cards`, `GET /spaces/search` |
+| New message | `POST /broadcast`, `GET/POST /scheduled`, `POST /scheduled/:id/send`, `DELETE /scheduled/:id` |
+| Space meetings | `GET/POST /space-meetings`, `GET /space-meetings/:id`, `PUT /space-meetings/:id/{answer,agenda}`, `POST /space-meetings/:id/{agenda/share,nudge,cancel,check-in}`, `GET /space-meetings/:id/{invitations,code}` |
+| Check-ins | `GET /questions`, `POST /conversations/:id/questions`, `GET /questions/:id`, `PUT /questions/:id/answer`, `GET /questions/:id/results`, `POST /questions/:id/{nudge,close}` |
+| Settings and presence | `GET/PATCH /me/chat-prefs`, `GET /presence` |
+| Celebrations | `GET /celebrations`, `GET/PUT /celebrations/settings`, `POST /celebrations/greet` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
-| Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files` |
-| Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,leave,decline}` |
+| Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
+| Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |
 | Realtime | `GET /realtime` (WebSocket) |
 | Staff | `GET /staff/overview`, `GET /staff/churches?status=&q=`, `GET /staff/churches/:id`, `POST /staff/churches/:id/{status,plan}`, `GET /staff/people?q=` (`?staff=1` lists staff), `POST /staff/super-admins`, `GET /staff/audit` |
 
-Request schemas and response types live in `packages/shared/src/domain.ts`, `plans.ts`, `api-types.ts` and `chat.ts`.
+Request schemas and response types live in `packages/shared/src/domain.ts`, `plans.ts`, `api-types.ts`, `chat.ts` and `spaces.ts`.
 
 ## Web app
 
@@ -483,7 +505,10 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/relationships/[id]` | Request, baseline, then the Results, Growth plan and Meetings tabs (`#plan`, `#meetings`) |
 | `/assessments`, `/assessments/[id]` | Assessments hub and the question flow |
 | `/account` | Member account |
-| `/messages`, `/messages/[id]` | Messages and cells: the list beside the open conversation (phones show one at a time) |
+| `/messages`, `/messages/[id]`, `/messages/[id]/thread/[messageId]` | Spaces: the list beside the open conversation or thread (phones show one at a time) |
+| `/messages/spaces/[id]`, `/messages/channels/[id]`, `/messages/browse` | A space's home (with `/requests` for leaders), a channel's topics, and spaces to join |
+| `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
+| `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
 | `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/activity` | DaveUp staff console |
 
