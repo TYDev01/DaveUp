@@ -5,6 +5,8 @@ import { z } from "zod";
 import {
   CHECK_GRACE_DAYS,
   CYCLE_OPENS_DAYS_BEFORE,
+  CHECK_REMINDER_DAYS,
+  checkReminderStep,
   cycleDueOn,
   cycleCheckRound,
   cycleKind,
@@ -19,7 +21,7 @@ import {
   type ProgressPointDto,
   type RelationshipProgressDto,
 } from "@daveup/shared";
-import { withTenant, type Tx } from "../db/pool";
+import { ownerDb, withTenant, type Tx } from "../db/pool";
 import { audit } from "../lib/audit";
 import { notify } from "../lib/notify";
 import { requireMember } from "../lib/context";
@@ -63,6 +65,90 @@ export async function ensureOpenCycle(tx: Tx, rel: RelRow, now: Date = new Date(
     await notify(tx, rel.church_id, [rel.discipler_id], "check.open", { ...base, otherName: nameOf(rel.disciple_id) });
   }
   return tx.selectFrom("assessment_cycle").selectAll().where("relationship_id", "=", rel.id).where("number", "=", number).executeTakeFirstOrThrow();
+}
+
+/**
+ * The clock job for monthly checks (runs every few minutes, safe on several
+ * instances):
+ * 1. Opens a check that has come within a week of being due for an active pair,
+ *    so both are told even if neither has opened DaveUp.
+ * 2. For a check that is late and not finished, reminds whoever has not
+ *    finished at 3 and 7 days, then tells the other person at 14 days.
+ * A check that is several steps behind (the job was stopped) sends only the
+ * latest step. Paused and ended relationships get nothing.
+ */
+export async function remindChecks(now: Date = new Date()): Promise<{ opened: number; reminded: number }> {
+  let opened = 0;
+  let reminded = 0;
+
+  // 1. Open checks that are due to open, for pairs with none open.
+  const idle = await ownerDb
+    .selectFrom("relationship as r")
+    .select((eb) => [
+      "r.id",
+      "r.church_id",
+      "r.status",
+      "r.activated_at",
+      "r.discipler_id",
+      "r.disciple_id",
+      eb.selectFrom("assessment_cycle as c").select((e) => e.fn.max("c.number").as("n")).whereRef("c.relationship_id", "=", "r.id").as("last_number"),
+    ])
+    .where("r.status", "=", "active")
+    .where("r.activated_at", "is not", null)
+    .where((eb) => eb.not(eb.exists(eb.selectFrom("assessment_cycle as c").select("c.id").whereRef("c.relationship_id", "=", "r.id").where("c.completed_at", "is", null))))
+    .execute();
+  for (const r of idle) {
+    let number = (r.last_number ?? 0) + 1;
+    while (cycleDueOn(r.activated_at!, number).getTime() + CHECK_GRACE_DAYS * DAY < now.getTime()) number += 1;
+    if (cycleDueOn(r.activated_at!, number).getTime() - CYCLE_OPENS_DAYS_BEFORE * DAY > now.getTime()) continue;
+    if (await withTenant(r.church_id, (tx) => ensureOpenCycle(tx, r, now))) opened += 1;
+  }
+
+  // 2. Remind about late checks.
+  const today = isoDay(now);
+  const late = await ownerDb
+    .selectFrom("assessment_cycle as c")
+    .innerJoin("relationship as r", "r.id", "c.relationship_id")
+    .select(["c.id", "c.church_id", "c.relationship_id", "c.kind", "c.due_on", "c.reminder_step", "r.discipler_id", "r.disciple_id"])
+    .where("c.completed_at", "is", null)
+    .where("c.reminder_step", "<", CHECK_REMINDER_DAYS.length)
+    .where("c.due_on", "<=", isoDay(new Date(now.getTime() - CHECK_REMINDER_DAYS[0] * DAY)))
+    .where("r.status", "=", "active")
+    .execute();
+  for (const c of late) {
+    const daysLate = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${c.due_on}T00:00:00Z`)) / DAY);
+    const step = checkReminderStep(daysLate);
+    if (step <= c.reminder_step) continue;
+    reminded += await withTenant(c.church_id, async (tx) => {
+      // Claim the step first, so two instances never both send it.
+      const claimed = await tx
+        .updateTable("assessment_cycle")
+        .set({ reminder_step: step })
+        .where("id", "=", c.id)
+        .where("reminder_step", "<", step)
+        .where("completed_at", "is", null)
+        .returning("id")
+        .executeTakeFirst();
+      if (!claimed) return 0;
+      const tests = await tx.selectFrom("assessment").select(["respondent_id", "status"]).where("cycle_id", "=", c.id).execute();
+      const done = (id: string) => tests.some((t) => t.respondent_id === id && t.status === "submitted");
+      const names = await tx.selectFrom("person").select(["id", "full_name"]).where("id", "in", [c.discipler_id, c.disciple_id]).execute();
+      const nameOf = (id: string) => names.find((n) => n.id === id)?.full_name ?? "the other person";
+      const base = { relationshipId: c.relationship_id, full: c.kind === "full", dueOn: c.due_on };
+      let sent = 0;
+      for (const [me, other] of [[c.disciple_id, c.discipler_id], [c.discipler_id, c.disciple_id]] as const) {
+        if (done(me)) continue;
+        if (step < CHECK_REMINDER_DAYS.length) {
+          await notify(tx, c.church_id, [me], "check.reminder", { ...base, otherName: nameOf(other), daysLate, otherDone: done(other) });
+        } else {
+          await notify(tx, c.church_id, [other], "check.pending", { ...base, name: nameOf(me), youDone: done(other) });
+        }
+        sent += 1;
+      }
+      return sent;
+    });
+  }
+  return { opened, reminded };
 }
 
 /** When the next check opens, for "Next check in October" when none is open. */

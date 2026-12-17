@@ -27,6 +27,10 @@ type Data = {
   "plan.active": { otherName: string; relationshipId: string };
   "meeting.scheduled": { otherName: string; relationshipId: string; at: string; place: string | null };
   "check.open": { otherName: string; relationshipId: string; full: boolean; dueOn: string };
+  /** To someone who has not finished a check 3 or 7 days after it was due. */
+  "check.reminder": { otherName: string; relationshipId: string; full: boolean; dueOn: string; daysLate: number; otherDone: boolean };
+  /** To the other person when a check is still not finished at the end of the grace period. */
+  "check.pending": { name: string; relationshipId: string; full: boolean; dueOn: string; youDone: boolean };
   "course.decision": { courseId: string; courseTitle: string; outcome: "enrolled" | "waiting" | "declined" };
   "course.assignment": { courseId: string; courseTitle: string; lessonTitle: string; accepted: boolean };
   "course.completed": { courseId: string; courseTitle: string; certificateCode: string | null };
@@ -171,6 +175,32 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         lines: [hi, `${d.full ? "All 60 questions, as at the baseline." : "Twelve questions, one from each area, about 4 minutes."} It is due ${day(d.dueOn)}. You and ${d.otherName} answer separately and see the change together.`],
         cta: rel("Start"),
       };
+    case "check.reminder": {
+      const what = d.full ? "full assessment" : "monthly check";
+      return {
+        subject: `Your ${what} is waiting`,
+        title: `Your ${what} is waiting`,
+        lines: [
+          hi,
+          `Your ${what} was due ${day(d.dueOn)}. ${d.otherDone ? `${d.otherName} has finished, and you will see the change together once you have too.` : `Neither you nor ${d.otherName} has finished it yet.`}`,
+          d.full ? "Your answers are saved as you go, so you can do it in parts." : "It is twelve questions, about 4 minutes. Nothing is locked while it waits.",
+        ],
+        cta: rel("Continue"),
+      };
+    }
+    case "check.pending": {
+      const what = d.full ? "full assessment" : "monthly check";
+      return {
+        subject: `${d.name} has not finished the ${what}`,
+        title: `${first(d.name)} has not finished yet`,
+        lines: [
+          hi,
+          `The ${what} due ${day(d.dueOn)} is still open for ${d.name}. ${d.youDone ? "Your answers are in and stay private until you both have finished." : "You have not finished yours yet either."}`,
+          "Nothing is locked or lost. A short word to see how they are may help.",
+        ],
+        cta: rel(d.youDone ? "Open the relationship" : "Continue mine"),
+      };
+    }
     case "course.decision": {
       const cta = { label: "Open the course", path: `/resources/academy/${d.courseId}` };
       if (d.outcome === "declined") return { subject: `About your request: ${d.courseTitle}`, title: "Your request was not approved", lines: [hi, `Your request to join ${d.courseTitle} was not approved this time. Speak with your instructor if you have questions.`] };

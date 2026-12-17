@@ -21,7 +21,7 @@ const stopWorker = config.notificationWorker ? startNotificationWorker() : async
 const stopSweeper = startCallSweeper();
 // Renewals, grace periods and plan expiry.
 const stopBilling = startBillingWorker();
-// Scheduled messages, meeting reminders and celebrations.
+// Scheduled messages, meeting reminders, celebrations and monthly checks.
 const stopClock = startClockWorker();
 
 // Graceful shutdown: stop taking requests, finish in-flight ones and the

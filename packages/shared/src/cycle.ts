@@ -60,6 +60,17 @@ export const FULL_EVERY_CYCLES = 3;
 export const CYCLE_OPENS_DAYS_BEFORE = 7;
 /** Grace after the due date before the other person is told it is pending. */
 export const CHECK_GRACE_DAYS = 14;
+/**
+ * Days after the due date when an unfinished check sends a reminder: the
+ * person who has not finished at 3 and 7 days, then the other person at the
+ * end of the grace period. Reminder step n (1, 2, 3) goes out at day n-1 here.
+ */
+export const CHECK_REMINDER_DAYS = [3, 7, CHECK_GRACE_DAYS] as const;
+
+/** The reminder step a check this many days late has reached: 0 (none yet) to 3. */
+export function checkReminderStep(daysLate: number): number {
+  return CHECK_REMINDER_DAYS.filter((d) => daysLate >= d).length;
+}
 
 /** Cycle 1 is one month after the relationship became active; the baseline is cycle 0. */
 export function cycleKind(number: number): AssessmentKind {

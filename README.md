@@ -267,6 +267,7 @@ npm run typecheck   # all workspaces
 - **Monthly check:**
   - 12 questions each month (the full 60 every third month), answered alone and revealed together.
   - 14 days of grace, and progress described in words.
+  - Opens a week before it is due even if nobody visits. If it is late, whoever has not finished is reminded at 3 and 7 days, and the other person is told at 14 days. Nothing is ever locked.
 - **Layout and screens:**
   - Responsive: phone layout under 768px, icon rail on tablets, full sidebar on desktop.
   - Home screen with "Me" and "My disciples" views.
@@ -411,9 +412,19 @@ Events queue a row in the `notification` table **in the same transaction** as th
 | Discipleship request, invitation or church suggestion | The person asked (both for a suggestion) |
 | Accepted, results ready, plan proposed / started | The other person / both |
 | Meeting scheduled, monthly check open | The other person / both |
+| Monthly check 3 or 7 days late | Whoever has not finished it |
+| Monthly check 14 days late (end of grace) | The other person |
 | Relationship ended | The other person (never the reason or a concern) |
 
 Emails contain names and a link only. They never include scores, answers, reflections or meeting notes. People switch them off under Account settings.
+
+**Clock jobs.** A second loop in the API process (`lib/worker.ts`, every 15 seconds) sends scheduled messages, meeting reminders and celebration greetings. Every 10 minutes it also runs the monthly check job (`remindChecks` in `modules/cycles.ts`):
+
+- **Opening:** it opens checks that are within a week of being due for active pairs, which sends "monthly check open".
+- **Reminders:** each reminder step is recorded on the cycle (`assessment_cycle.reminder_step`, migration 0029) and claimed before sending, so it goes out once even with several API servers.
+- **Catching up:** a check several steps behind sends only the latest step.
+- **Skipped:** paused and ended relationships get nothing.
+- **Where it runs:** in every API process. There is no switch to turn it off; `NOTIFICATION_WORKER=off` stops only the email sender.
 
 ## Key product rules
 
@@ -498,14 +509,17 @@ Slots with `src: null` (church team, family, app preview) show a navy panel with
 
 ## Not built yet
 
-- **Brevo account:** set `BREVO_API_KEY` and a verified `EMAIL_FROM` before real users. SMS codes for phone sign-in still need a Termii account.
-- **Reminders and background jobs:** check reminders at 3 and 7 days, telling the other person at 14 days, and the weekly brief.
+Checked against the code in December 2026.
+
+- **Before real users:** set `BREVO_API_KEY` and a verified `EMAIL_FROM`. SMS codes for phone sign-in still need a Termii account.
+- **Weekly brief:** a weekly summary email. What it should contain is not decided yet.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
-- **More console features:** member import, departments as structures, analytics, a church-wide audit log screen, and two-factor sign-in for admins.
-- **Other member features:** departments, family circle, stories, Storehouse, Bible, trainings, sermon packs, push notifications, and email digests of unread messages.
-- **DaveUp staff console:** disputes, support and billing operations.
+- **Notifications:** push notifications, and email digests of unread messages.
+- **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
+- **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
+- **DaveUp staff console:** disputes, and billing operations beyond changing an organization's plan.
 - **Mobile app:** Expo.
-- **Infrastructure:** CI, deployment, backups and monitoring.
+- **Infrastructure:** CI, a deploy setup for the web app (the API has `apps/api/railway.json`), backups and monitoring.
 
 ## Conventions
 

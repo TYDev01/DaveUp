@@ -187,6 +187,8 @@ export interface AssessmentCycleTable {
   test_b_id: string | null;
   created_at: Timestamp;
   completed_at: NullableTimestamp;
+  /** Late reminders sent: 0 none, 1 at 3 days, 2 at 7 days, 3 the other person told at 14 days. */
+  reminder_step: Generated<number>;
 }
 
 export interface GrowthPlanTable {
