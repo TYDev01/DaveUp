@@ -598,7 +598,8 @@ html[data-site-theme="light"] .dvh{--nav-glass:rgba(255,255,255,.6)}
 }
 
 /* Phones: the React Bits menu (components/site/HomeMenu.tsx) instead of the header's
-   Get started button; the hero's Get started free runs full width. */
+   Get started button, shown as the ☰ icon alone with the sun/moon button just left of it;
+   the hero's Get started free runs full width. */
 .dvh .dvh-sm{display:none}
 @media (max-width:860px){
   .dvh .nav .wrap>.btn{display:none}
@@ -608,10 +609,11 @@ html[data-site-theme="light"] .dvh{--nav-glass:rgba(255,255,255,.6)}
   .dvh .dvh-sm .staggered-menu-wrapper[data-open] .sm-logo{opacity:1}
   .dvh .dvh-sm .staggered-menu-wrapper[data-open] .sm-logo-img{filter:none}
   .dvh .dvh-sm .sm-toggle{font:700 16px/1 var(--fb);padding:12px 4px}
+  .dvh .dvh-sm .sm-toggle-textWrap{display:none}
   .dvh .dvh-sm .staggered-menu-wrapper[data-open] .sm-toggle{color:#0B1230!important}
   .dvh .dvh-sm .sm-panel-item{font-family:var(--fd);color:#0B1230}
   .dvh .dvh-sm .staggered-menu-panel{padding-top:96px}
-  .dvh .nav .wrap{padding-right:120px}
+  .dvh .nav .wrap{padding-right:60px}
   .dvh.nav-scrolled .dvh-sm .staggered-menu-header{top:calc(env(safe-area-inset-top,0px) + 11px);padding-right:max(28px,env(safe-area-inset-right,0px) + 12px)}
   .dvh.nav-scrolled .dvh-sm .staggered-menu-wrapper[data-open] .staggered-menu-header{top:env(safe-area-inset-top,0px);padding-right:max(16px,env(safe-area-inset-right,0px))}
 }
