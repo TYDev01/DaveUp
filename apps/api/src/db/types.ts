@@ -1259,6 +1259,36 @@ export interface StaffRoleTable {
   updated_at: Generated<Date>;
 }
 
+export interface AnnouncementTable {
+  id: Generated<string>;
+  title: string;
+  body: string;
+  level: Generated<"info" | "important" | "critical">;
+  on_home: Generated<boolean>;
+  on_list: Generated<boolean>;
+  audience: Generated<"all" | "org" | "role" | "plan">;
+  audience_church_id: string | null;
+  audience_role: "leaders" | "members" | null;
+  audience_plan: "basic" | "pro" | "campus" | "network" | null;
+  starts_at: Generated<Date>;
+  expires_days: Generated<number>;
+  status: Generated<"pending" | "approved" | "sent_back" | "unpublished">;
+  created_by: string | null;
+  decided_by: string | null;
+  decided_at: Date | null;
+  review_note: string | null;
+  pushed_at: Date | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface AnnouncementSeenTable {
+  announcement_id: string;
+  person_id: string;
+  dismissed_at: Generated<Date>;
+  acknowledged: Generated<boolean>;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1331,6 +1361,8 @@ export interface DB {
   network_invite: NetworkInviteTable;
   network_log: NetworkLogTable;
   staff_role: StaffRoleTable;
+  announcement: AnnouncementTable;
+  announcement_seen: AnnouncementSeenTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;

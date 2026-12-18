@@ -21,3 +21,4 @@ export * from "./growth";
 export * from "./push";
 export * from "./network";
 export * from "./staff";
+export * from "./announcements";

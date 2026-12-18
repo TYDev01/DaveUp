@@ -412,6 +412,7 @@ The staff console (`/staff`) is for DaveUp's own team, not churches.
 - **People & staff:** find anyone by name, email or phone, and choose each staff member's role (or "Not staff"). Staff need a verified email.
 - **Roles:** the built-in roles and any custom roles, with what each one allows.
 - **Sales leads:** every "Talk to us" request becomes a lead (New, Contacted, Won, Lost), with the organization's message, contact details and staff notes. A second request from the same organization is added to its open lead instead of making a new one. DaveUp staff are still emailed about each request.
+- **Announcements:** updates from DaveUp to the people who use it (see below).
 - **Activity:** every staff action, newest first. Everything is in the audit log.
 
 Staff see who belongs where and how much DaveUp is used. They never see message text, files, assessment answers, reflections or meeting notes.
@@ -430,7 +431,9 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 | `learn` | DaveUp training and library |
 | `stats` | Visits and marketing figures |
 | `roles` | Staff roles and who has them, the staff activity log |
-| `ideas`, `draft`, `approve`, `ads`, `music`, `tech` | Reserved for features not built yet |
+| `draft` | Write announcements |
+| `approve` | Approve, send back and unpublish announcements someone else wrote |
+| `ideas`, `ads`, `music`, `tech` | Reserved for features not built yet |
 
 - Eleven built-in roles: Super Admin (everything), Support Agent, Support Lead, Billing and Finance, Safety, Community Manager, Moderator, Technical, Content, Partnerships and Analyst. Built-in roles can't be changed or deleted; custom roles can be made, edited and deleted (not while someone has the role).
 - Someone with `roles` can only give, change or remove roles whose permissions they hold themselves, and never their own.
@@ -438,6 +441,13 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 - Emails about new reports, support messages and sales enquiries go to staff whose role covers them.
 - No permission opens journals, prayer requests, assessment answers or chats.
 - Migration 0034 replaced the old `person.is_super_admin` flag: everyone who had it became a Super Admin.
+
+**Announcements (migration 0035).** Staff with `draft` write one: a title (up to 60 characters), a message (up to 200), a type, where it shows, who it is for, when it goes out and how long it stays (1, 7 or 30 days). A second staff member with `approve` approves it or sends it back with a note; nobody approves their own, Super Admins included. The writer can change or withdraw it until it is approved. Anyone with `draft` or `approve` can unpublish a live or scheduled one at once.
+
+- **Types:** Info (blue), Important (amber) and Critical (red). Critical notices always show on Home, can't be closed with ×, need Got it, and send one push alert to the audience when they go live (the clock worker checks every 15 seconds). Info and Important send no alert.
+- **Where:** a card on Home (one at a time: Critical first, then Important, then the newest) and the Announcements page (`/announcements`, also in Tools). A closed card stays on the page until the announcement ends. Closing is remembered per person, on every device.
+- **Who:** everyone (people in no organization too), one organization, leaders and admins or members (in any organization the person is approved in), or organizations on one plan. The composer shows how many people that reaches today.
+- The staff list shows how many people closed the Home card, or pressed Got it for Critical notices.
 
 **The first staff member:** set `SUPER_ADMIN_EMAILS=you@example.org` on the API and sign in with that email. People named there are always Super Admins and can't be changed from inside the app; others get their roles in the console. Staff who are not in a church land in the staff console after signing in; staff who are church members reach it from the sidebar or Account settings.
 
@@ -574,7 +584,8 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
 | `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
-| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/activity` | DaveUp staff console |
+| `/announcements` | Announcements from DaveUp |
+| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/announcements`, `/staff/activity` | DaveUp staff console |
 
 Administrators land in the Church console after signing in. A "Member app" link takes them to the member side if they also disciple people.
 
@@ -605,7 +616,7 @@ Checked against the code in December 2026.
 - **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
 - **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
-- **DaveUp staff console:** disputes, and billing operations beyond changing an organization's plan.
+- **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, the Community (ideas, help, free chat), sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.
 - **Infrastructure:** CI, a deploy setup for the web app (the API has `apps/api/railway.json`), backups and monitoring.
 
