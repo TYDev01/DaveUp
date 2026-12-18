@@ -234,9 +234,13 @@ export default function ChangePlan() {
               {quote?.coupon && (
                 <p className="mt-2 text-[14px] font-semibold text-ok">
                   {quote.coupon.code}: {quote.coupon.label}.{" "}
-                  <button className="font-semibold text-ink-muted underline" onClick={() => (setApplied(""), setCode(""))}>
-                    Remove
-                  </button>
+                  {applied ? (
+                    <button className="font-semibold text-ink-muted underline" onClick={() => (setApplied(""), setCode(""))}>
+                      Remove
+                    </button>
+                  ) : (
+                    <span className="font-normal text-ink-muted">Your saved code. You can clear it in Plan and billing.</span>
+                  )}
                 </p>
               )}
               {quote?.couponError && <p className="mt-2 text-[14px] font-semibold text-danger">{quote.couponError}</p>}

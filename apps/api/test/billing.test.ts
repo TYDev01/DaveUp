@@ -458,3 +458,104 @@ describe("retiring Standard (migration 0031)", () => {
     expect(charges.at(-1)).toMatchObject({ amountKobo: 15_000_00 });
   });
 });
+
+describe("coupons for chosen plans, saved codes, grants and sales leads (migration 0032)", () => {
+  let staff: Person;
+  const backdateEnquiries = (churchId: string) =>
+    ownerDb.updateTable("audit_log").set({ created_at: new Date(Date.now() - 3_600_000) }).where("church_id", "=", churchId).where("action", "=", "billing.enquiry").execute();
+
+  it("limits a coupon to the plans staff choose", async () => {
+    staff = await signIn("Sales Staff");
+    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "=", staff.personId).execute();
+    expect((await call(staff.token, "POST", "/staff/coupons", { code: "BADPLAN", kind: "percent", value: 10, plans: ["basic"] })).status).toBe(400);
+    const c = await call(staff.token, "POST", "/staff/coupons", { code: "CAMPUS20", kind: "percent", value: 20, plans: ["campus", "network"] });
+    expect(c.body).toMatchObject({ code: "CAMPUS20", plans: ["campus", "network"] });
+    expect((await call(staff.token, "POST", "/staff/coupons", { code: "SAVE30", kind: "percent", value: 30, plans: ["pro"] })).body.plans).toEqual(["pro"]);
+    expect((await call(staff.token, "POST", "/staff/coupons", { code: "RENEW10", kind: "percent", value: 10 })).body.plans).toEqual([]);
+    const org = await church("Plan Coupon Church", []);
+    const q = (await call(org.admin.token, "POST", "/billing/quote", { ...PRO5, couponCode: "CAMPUS20" })).body;
+    expect(q).toMatchObject({ amountKobo: 25_000_00, coupon: null, couponError: "That code is for Campus and Network, not Pro." });
+    expect((await call(org.admin.token, "POST", "/billing/checkout", { ...PRO5, couponCode: "CAMPUS20" })).body.error.code).toBe("COUPON");
+  });
+
+  it("uses a code saved in Plan and billing at the next checkout, then clears it", async () => {
+    const org = await church("Saved Code Church", []);
+    expect((await call(org.admin.token, "PUT", "/billing/coupon", { code: "NOPE" })).body.error.code).toBe("COUPON");
+    const saved = await call(org.admin.token, "PUT", "/billing/coupon", { code: "save30" });
+    expect(saved.body.savedCoupon).toEqual({ code: "SAVE30", label: "30% off the first payment · Pro only" });
+    const q = (await call(org.admin.token, "POST", "/billing/quote", PRO5)).body;
+    expect(q).toMatchObject({ amountKobo: 17_500_00, discountKobo: 7_500_00, coupon: { code: "SAVE30" } });
+    const r = await call(org.admin.token, "POST", "/billing/checkout", PRO5);
+    expect(initialized.at(-1)).toMatchObject({ amountKobo: 17_500_00, reference: r.body.reference });
+    payOnPaystack(r.body.reference);
+    expect((await call(org.admin.token, "POST", "/billing/verify", { reference: r.body.reference })).body.status).toBe("success");
+    expect((await call(org.admin.token, "GET", "/billing")).body.savedCoupon).toBeNull();
+    const save30 = (await call(staff.token, "GET", "/staff/coupons")).body.find((c: any) => c.code === "SAVE30");
+    expect(save30.redemptions).toBe(1);
+  });
+
+  it("uses a saved code at the next renewal, once", async () => {
+    const org = await church("Renewal Code Church", []);
+    const r = await call(org.admin.token, "POST", "/billing/checkout", PRO5);
+    payOnPaystack(r.body.reference);
+    await call(org.admin.token, "POST", "/billing/verify", { reference: r.body.reference });
+    await call(org.admin.token, "PUT", "/billing/coupon", { code: "RENEW10" });
+    await setBilling(org.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null });
+    await runBilling();
+    expect(charges.at(-1)).toMatchObject({ amountKobo: 22_500_00 });
+    const b = (await call(org.admin.token, "GET", "/billing")).body;
+    expect(b).toMatchObject({ status: "active", savedCoupon: null });
+    await setBilling(org.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null });
+    await runBilling();
+    expect(charges.at(-1)).toMatchObject({ amountKobo: 25_000_00 });
+  });
+
+  it("does not let a saved code that no longer applies block a payment", async () => {
+    const org = await church("Wrong Plan Code Church", []);
+    await call(org.admin.token, "PUT", "/billing/coupon", { code: "CAMPUS20" });
+    const q = (await call(org.admin.token, "POST", "/billing/quote", PRO5)).body;
+    expect(q).toMatchObject({ amountKobo: 25_000_00, coupon: null, couponError: "Your saved code CAMPUS20 was not used: That code is for Campus and Network, not Pro." });
+    expect((await call(org.admin.token, "POST", "/billing/checkout", PRO5)).body.mode).toBe("pay");
+    expect((await call(org.admin.token, "PUT", "/billing/coupon", { code: null })).body.savedCoupon).toBeNull();
+  });
+
+  it("marks a staff grant Billed or Complimentary", async () => {
+    const org = await church("Agreement Church", []);
+    const billed = await call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, { plan: "campus", seats: 10, billing: "billed", note: "Campus agreement" });
+    expect(billed.body).toMatchObject({ status: "granted", plan: "campus", grantedBilled: true });
+    const comp = await call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, { plan: "pro", seats: 5 });
+    expect(comp.body).toMatchObject({ status: "granted", grantedBilled: false });
+    expect((await call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, { plan: "basic", billing: "billed" })).body).toMatchObject({ status: "free", grantedBilled: false });
+  });
+
+  it("turns Talk to us requests into one open sales lead per organization", async () => {
+    const org = await church("Lead Church", []);
+    expect((await call(org.admin.token, "GET", "/staff/leads")).status).toBe(403);
+    await call(org.admin.token, "POST", "/billing/enquiry", { plan: "campus", message: "We are a campus fellowship of 300.", phone: "08030000000" });
+    let open = (await call(staff.token, "GET", "/staff/leads?status=open")).body.filter((l: any) => l.churchId === org.churchId);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ plan: "campus", status: "new", source: "in_app", requests: 1, contactPhone: "08030000000", churchName: "Lead Church" });
+    expect(open[0].notes[0]).toMatchObject({ kind: "request", body: "We are a campus fellowship of 300." });
+
+    // A second request adds to the same lead.
+    await backdateEnquiries(org.churchId);
+    await call(org.admin.token, "POST", "/billing/enquiry", { plan: "network", message: "Actually we have 6 branches too." });
+    open = (await call(staff.token, "GET", "/staff/leads?status=open")).body.filter((l: any) => l.churchId === org.churchId);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ plan: "network", requests: 2 });
+    const leadId = open[0].id;
+
+    const noted = await call(staff.token, "POST", `/staff/leads/${leadId}/notes`, { body: "Called, sending a quote" });
+    expect(noted.body.notes.at(-1)).toMatchObject({ kind: "note", body: "Called, sending a quote", author: "Sales Staff" });
+    expect((await call(staff.token, "PUT", `/staff/leads/${leadId}/status`, { status: "won" })).body.status).toBe("won");
+    expect((await call(staff.token, "GET", "/staff/leads?status=open")).body.some((l: any) => l.churchId === org.churchId)).toBe(false);
+
+    // After a lead closes, a new request opens a new lead; the old one cannot reopen beside it.
+    await backdateEnquiries(org.churchId);
+    await call(org.admin.token, "POST", "/billing/enquiry", { plan: "pro", message: "We need 60 leaders on Pro now." });
+    const again = (await call(staff.token, "GET", "/staff/leads?status=open")).body.filter((l: any) => l.churchId === org.churchId);
+    expect(again).toHaveLength(1);
+    expect(again[0].id).not.toBe(leadId);
+    expect((await call(staff.token, "PUT", `/staff/leads/${leadId}/status`, { status: "contacted" })).body.error.code).toBe("LEAD_OPEN");
+  });
+});

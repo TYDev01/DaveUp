@@ -195,6 +195,11 @@ export const StaffPlanSchema = z.object({
   /** ISO date. When it passes the organization returns to Basic. Omit for no end. */
   until: z.string().date().optional().or(z.literal("")),
   note: z.string().trim().max(300).optional().or(z.literal("")),
+  /**
+   * billed: paid outside checkout under an agreement (counts as revenue).
+   * complimentary: free from DaveUp (left out of revenue). Ignored for Basic.
+   */
+  billing: z.enum(["billed", "complimentary"]).default("complimentary"),
 });
 
 /**
@@ -235,6 +240,10 @@ export interface BillingDto {
   graceUntil: string | null;
   grantedUntil: string | null;
   grantedNote: string | null;
+  /** For a staff grant: paid under an agreement (true) or complimentary (false). */
+  grantedBilled: boolean;
+  /** A code saved in Plan and billing; it is used at the next payment. */
+  savedCoupon: { code: string; label: string } | null;
   /** What the organization pays per period now, in kobo (0 when free or granted). */
   periodPriceKobo: number;
   nextChange: { plan: ChurchPlan; seats: number; memberPacks: number; interval: BillingInterval } | null;
@@ -279,6 +288,10 @@ export interface BillingVerifyDto {
 
 // ---------- Coupons ----------
 
+/** The plans a coupon can be limited to. */
+export const COUPON_PLANS = ["pro", "campus", "network"] as const;
+export type CouponPlan = (typeof COUPON_PLANS)[number];
+
 export const CouponSchema = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,32}$/, "Use 3 to 32 letters, numbers or dashes"),
   kind: z.enum(["percent", "amount"]),
@@ -289,6 +302,13 @@ export const CouponSchema = z.object({
   expiresOn: z.string().date().optional().or(z.literal("")),
   maxRedemptions: z.number().int().positive().optional().nullable(),
   note: z.string().trim().max(200).optional().or(z.literal("")),
+  /** Plans it is for. Empty means every paid plan. */
+  plans: z.array(z.enum(COUPON_PLANS)).max(3).default([]),
+});
+
+/** Save a code for the next payment, or clear it (null). */
+export const SavedCouponSchema = z.object({
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,32}$/, "Enter a code of 3 to 32 letters, numbers or dashes").nullable(),
 });
 
 export interface CouponDto {
@@ -303,7 +323,55 @@ export interface CouponDto {
   redemptions: number;
   active: boolean;
   note: string | null;
+  /** Plans it is for; empty means every paid plan. */
+  plans: CouponPlan[];
   createdAt: string;
+}
+
+/** "Every paid plan", "Pro only", "Campus and Network". */
+export function couponPlansLabel(plans: readonly string[]): string {
+  if (plans.length === 0) return "Every paid plan";
+  const names = plans.map((p) => PLAN_NAME[p as ChurchPlan] ?? p);
+  return names.length === 1 ? `${names[0]} only` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// ---------- Sales leads ("Talk to us") ----------
+
+export const LEAD_STATUSES = ["new", "contacted", "won", "lost"] as const;
+export type LeadStatus = (typeof LEAD_STATUSES)[number];
+export const LEAD_STATUS_LABEL: Record<LeadStatus, string> = { new: "New", contacted: "Contacted", won: "Won", lost: "Lost" };
+
+export const LeadStatusSchema = z.object({ status: z.enum(LEAD_STATUSES) });
+export const LeadNoteSchema = z.object({ body: z.string().trim().min(1, "Write a note").max(2000) });
+
+export interface LeadNoteDto {
+  id: string;
+  /** request: sent by the organization from the app. note: written by staff. */
+  kind: "request" | "note";
+  plan: CouponPlan | null;
+  body: string;
+  phone: string | null;
+  author: string | null;
+  createdAt: string;
+}
+
+export interface SalesLeadDto {
+  id: string;
+  churchId: string;
+  churchName: string;
+  city: string | null;
+  /** The plan asked about most recently. */
+  plan: CouponPlan;
+  currentPlan: ChurchPlan;
+  status: LeadStatus;
+  source: "in_app" | "staff";
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  requests: number;
+  createdAt: string;
+  updatedAt: string;
+  notes: LeadNoteDto[];
 }
 
 /** "20% off the first payment", "₦5,000 off 3 payments". */

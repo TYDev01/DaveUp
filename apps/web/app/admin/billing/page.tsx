@@ -19,6 +19,8 @@ export default function Billing() {
   const [editingEmail, setEditingEmail] = useState(false);
   const [email, setEmail] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [editingCode, setEditingCode] = useState(false);
+  const [code, setCode] = useState("");
 
   if (!ready || billing.loading) return <Loading />;
   const b = billing.data;
@@ -36,6 +38,12 @@ export default function Billing() {
       billing.setData(await api<BillingDto>(path, { method: path === "/billing/contact" ? "PUT" : "POST", body }));
       setEditingEmail(false);
       setConfirmCancel(false);
+    });
+  const saveCode = (value: string | null) =>
+    run(async () => {
+      billing.setData(await api<BillingDto>("/billing/coupon", { method: "PUT", body: { code: value } }));
+      setEditingCode(false);
+      setCode("");
     });
 
   return (
@@ -173,6 +181,44 @@ export default function Billing() {
                 "No saved card. Pay by card to renew automatically; with bank transfer or USSD we email you before each renewal."
               )}
             </p>
+          </div>
+          <div className="py-3">
+            <p className="text-[15px] font-semibold text-ink">Coupon code</p>
+            {editingCode ? (
+              <form
+                className="mt-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveCode(code.trim().toUpperCase());
+                }}
+              >
+                <Field label="Used at your next payment, then cleared">
+                  <input className={`${inputClass} uppercase`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Enter a code" autoCapitalize="characters" maxLength={32} autoFocus />
+                </Field>
+                <div className="flex gap-3">
+                  <Button type="submit" disabled={busy || code.trim().length < 3}>
+                    Save code
+                  </Button>
+                  <Button type="button" variant="secondary" onClick={() => setEditingCode(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : b.savedCoupon ? (
+              <p className="mt-0.5 text-[14px] text-ink-muted">
+                <span className="font-mono font-semibold text-ink">{b.savedCoupon.code}</span>: {b.savedCoupon.label}. Used at your next payment.{" "}
+                <button className="ml-1 font-semibold text-brand underline" disabled={busy} onClick={() => void saveCode(null)}>
+                  Clear
+                </button>
+              </p>
+            ) : (
+              <p className="mt-0.5 text-[14px] text-ink-muted">
+                Have a code from DaveUp? Save it here and it comes off your next payment.{" "}
+                <button className="ml-1 font-semibold text-brand underline" onClick={() => setEditingCode(true)}>
+                  Add a code
+                </button>
+              </p>
+            )}
           </div>
         </div>
       </Card>

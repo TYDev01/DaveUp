@@ -373,6 +373,11 @@ A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it i
 
 **Coupons (migration 0014):** DaveUp staff create codes in the staff console (Coupons): a percentage or a Naira amount off the first payment or a number of payments, with an optional expiry date and usage limit. Each organization can use a code once. A code that covers a whole payment starts or renews the plan without a payment page.
 
+**Migration 0032:**
+- **Coupons for chosen plans:** staff can limit a code to Pro, Campus or Network. Choosing none means every paid plan.
+- **Saved code:** an administrator can save a code in **Plan and billing**. It comes off the next payment, whether that is a checkout or an automatic renewal, and is then cleared. A typed code that doesn't apply stops the checkout with the reason. A saved code that doesn't apply is skipped with a note, so it never blocks a payment.
+- **Billed or Complimentary:** when staff set a plan by hand, they mark it **Billed** (paid outside the app under an agreement, such as Campus or Network) or **Complimentary** (free from DaveUp, such as a pilot). Grants made before 0032 count as Complimentary. There is no revenue report yet; the flag is there for one.
+
 "Members" are people in a current discipleship relationship as the disciple; "leaders" are approved disciplers. Departments and cells are unlimited on every plan. Owners and admins who only manage settings do not use a seat. Storage limits, AI drafts and the other add-ons on the pricing page are not enforced or sold yet. Prices and limits are in `packages/shared/src/billing.ts`.
 
 - **Limits** only stop new additions: approving a discipler (a leader) and accepting a disciple (a member). Nobody already in loses access.
@@ -394,6 +399,7 @@ The staff console (`/staff`) is for DaveUp's own team, not churches.
 - **Overview:** churches by status, people, members, cells, and messages, calls and storage used.
 - **Churches:** search and filter. Verify a new church, suspend it (a reason is required), or reinstate it. A suspended church's members see "Access paused" and the API refuses their requests; nothing is deleted. The church's administrators are emailed on verify, suspend and reinstate. Change the plan.
 - **People & staff:** find anyone by name, email or phone, and give or remove staff access. Staff need a verified email.
+- **Sales leads:** every "Talk to us" request becomes a lead (New, Contacted, Won, Lost), with the organization's message, contact details and staff notes. A second request from the same organization is added to its open lead instead of making a new one. DaveUp staff are still emailed about each request.
 - **Activity:** every staff action, newest first. Everything is in the audit log.
 
 Staff see who belongs where and how much DaveUp is used. They never see message text, files, assessment answers, reflections or meeting notes.

@@ -3,7 +3,7 @@ import { use, useState } from "react";
 import { PLAN_INFO, PLAN_NAME, naira, type BillingDto, type ChurchPlan, type ChurchStatus, type StaffChurchDetailDto } from "@daveup/shared";
 import { fmtDate as fmtLongDate, planTitle, standing } from "@/components/console/billing";
 import { actionLabel, fmtDate, fmtDateTime, planLabel, StaffScreen, statusLabel, statusTone } from "@/components/staff/StaffShell";
-import { Button, Card, ErrorText, Field, Loading, Pill, TopBar, inputClass } from "@/components/ui";
+import { Button, Card, ErrorText, Field, Loading, Pill, Segmented, TopBar, inputClass } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { formatPhone } from "@/lib/labels";
 import { useStaffGuard } from "@/lib/session";
@@ -18,6 +18,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
   const [packs, setPacks] = useState(0);
   const [until, setUntil] = useState("");
   const [note, setNote] = useState("");
+  const [grantKind, setGrantKind] = useState<"complimentary" | "billed">("complimentary");
   const { busy, error, run } = useAction();
   const [suspending, setSuspending] = useState(false);
   const [reason, setReason] = useState("");
@@ -43,7 +44,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
     });
   const savePlan = () =>
     run(async () => {
-      billing.setData(await api<BillingDto>(`/staff/churches/${id}/plan`, { method: "POST", body: { plan: plan ?? c.plan, seats, memberPacks: packs, until, note } }));
+      billing.setData(await api<BillingDto>(`/staff/churches/${id}/plan`, { method: "POST", body: { plan: plan ?? c.plan, seats, memberPacks: packs, until, note, billing: grantKind } }));
       setPlanChoice(null);
       await church.reload();
     });
@@ -203,6 +204,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                     setPlanChoice(p);
                     setSeats(b && b.plan === p ? b.seats : p === "network" ? 0 : PLAN_INFO[p].minLeaders);
                     setPacks(b && b.plan === p ? b.memberPacks : 0);
+                    setGrantKind(b && b.status === "granted" && b.grantedBilled ? "billed" : "complimentary");
                   }}
                   className={`rounded-xl border px-3 py-2.5 text-[14px] font-semibold ${(plan ?? c.plan) === p ? "border-brand bg-brand-soft text-brand" : "border-surface-line hover:bg-surface"}`}
                 >
@@ -221,6 +223,22 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                       <input className={inputClass} type="number" min={0} max={100000} value={packs} onChange={(e) => setPacks(Math.max(0, Number(e.target.value) || 0))} />
                     </Field>
                   </>
+                )}
+                {plan !== "basic" && (
+                  <div className="mb-4">
+                    <p className="mb-1.5 text-[14px] font-semibold text-ink">Billing</p>
+                    <Segmented<"complimentary" | "billed">
+                      value={grantKind}
+                      onChange={setGrantKind}
+                      options={[
+                        { value: "complimentary", label: "Complimentary" },
+                        { value: "billed", label: "Billed" },
+                      ]}
+                    />
+                    <p className="mt-1.5 text-[13px] text-ink-muted">
+                      {grantKind === "billed" ? "Paid outside the app under an agreement (Campus, Network). Counts as revenue." : "Free from DaveUp, e.g. a pilot. Left out of revenue."}
+                    </p>
+                  </div>
                 )}
                 <Field label="Until (optional)" hint="On this date the organization returns to Basic by itself. Leave empty for no end.">
                   <input className={inputClass} type="date" value={until} onChange={(e) => setUntil(e.target.value)} />
