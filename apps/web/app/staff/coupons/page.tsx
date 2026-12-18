@@ -3,7 +3,7 @@
 // amount off the first payment or a number of payments, with an optional
 // expiry date and usage limit. Each organization can use a code once.
 import { useState } from "react";
-import { couponLabel, type CouponDto } from "@daveup/shared";
+import { COUPON_PLANS, PLAN_NAME, couponLabel, couponPlansLabel, type CouponDto, type CouponPlan } from "@daveup/shared";
 import { StaffScreen, fmtDateTime } from "@/components/staff/StaffShell";
 import { Button, Card, ErrorText, Field, H1, Loading, Pill, Segmented, inputClass } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
@@ -19,6 +19,7 @@ export default function StaffCoupons() {
   const [expires, setExpires] = useState("");
   const [max, setMax] = useState("");
   const [note, setNote] = useState("");
+  const [plans, setPlans] = useState<CouponPlan[]>([]);
   const { busy, error, run } = useAction();
   if (!ready || list.loading) return <Loading />;
 
@@ -34,6 +35,7 @@ export default function StaffCoupons() {
           expiresOn: expires || undefined,
           maxRedemptions: max ? Number(max) : null,
           note,
+          plans,
         },
       });
       list.setData([c, ...(list.data ?? [])]);
@@ -43,6 +45,7 @@ export default function StaffCoupons() {
       setExpires("");
       setMax("");
       setNote("");
+      setPlans([]);
     });
   const toggle = (c: CouponDto) =>
     run(async () => {
@@ -73,6 +76,26 @@ export default function StaffCoupons() {
           <Field label="Payments it discounts" hint="1 = the first payment only. 3 = the first payment and the next two renewals.">
             <input className={inputClass} inputMode="numeric" value={payments} onChange={(e) => setPayments(e.target.value.replace(/\D/g, ""))} />
           </Field>
+          <div className="mb-4">
+            <p className="mb-1.5 text-[14px] font-semibold text-ink">Plans it is for</p>
+            <div className="flex flex-wrap gap-2">
+              {COUPON_PLANS.map((p) => {
+                const on = plans.includes(p);
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setPlans(on ? plans.filter((x) => x !== p) : [...plans, p])}
+                    className={`min-h-[44px] rounded-xl border px-4 text-[14px] font-semibold ${on ? "border-brand bg-brand-soft text-brand" : "border-surface-line hover:bg-surface"}`}
+                  >
+                    {PLAN_NAME[p]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[13px] text-ink-muted">{plans.length === 0 ? "None picked: every paid plan." : couponPlansLabel(COUPON_PLANS.filter((p) => plans.includes(p)))}</p>
+          </div>
           <Field label="Expires on (optional)">
             <input className={inputClass} type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
           </Field>
@@ -99,7 +122,9 @@ export default function StaffCoupons() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-mono text-[20px] font-extrabold tracking-wider text-ink">{c.code}</p>
-                    <p className="text-[15px] text-ink">{couponLabel(c)}</p>
+                    <p className="text-[15px] text-ink">
+                      {couponLabel(c)} · {couponPlansLabel(c.plans)}
+                    </p>
                     <p className="mt-1 text-[13px] text-ink-muted">
                       Used {c.redemptions}
                       {c.maxRedemptions ? ` of ${c.maxRedemptions}` : ""} times

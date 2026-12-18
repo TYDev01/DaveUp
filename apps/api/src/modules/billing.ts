@@ -21,6 +21,10 @@ import {
   BillingVerifySchema,
   CouponSchema,
   GRACE_DAYS,
+  LeadNoteSchema,
+  LeadStatusSchema,
+  SavedCouponSchema,
+  couponPlansLabel,
   PLAN_NAME,
   PlanEnquirySchema,
   StaffPlanSchema,
@@ -43,6 +47,9 @@ import {
   type BillingSelection,
   type BillingVerifyDto,
   type CouponDto,
+  type CouponPlan,
+  type LeadNoteDto,
+  type SalesLeadDto,
   HeardAboutSchema,
   type HeardAbout,
   type ChurchPlan,
@@ -101,6 +108,7 @@ const FREE = {
   grace_until: null,
   granted_until: null,
   granted_note: null,
+  granted_billed: false,
   next_plan: null,
   next_blocks: null,
   next_seats: null,
@@ -161,10 +169,11 @@ interface Quote extends BillingQuoteDto {
 type CouponRow = Selectable<DB["coupon"]>;
 
 /**
- * The coupon behind a code, if this organization may use it now; otherwise
- * why not. Codes are case-insensitive. Each organization can use a code once.
+ * The coupon behind a code, if this organization may use it now (on `plan`,
+ * when given); otherwise why not. Codes are case-insensitive. Each
+ * organization can use a code once.
  */
-async function couponFor(db: Db, code: string | undefined, churchId: string, now: Date): Promise<{ coupon: CouponRow | null; error: string | null }> {
+async function couponFor(db: Db, code: string | null | undefined, churchId: string, now: Date, plan?: ChurchPlan): Promise<{ coupon: CouponRow | null; error: string | null }> {
   const c = (code ?? "").trim().toUpperCase();
   if (!c) return { coupon: null, error: null };
   const row = await db.selectFrom("coupon").selectAll().where("code", "=", c).executeTakeFirst();
@@ -173,7 +182,23 @@ async function couponFor(db: Db, code: string | undefined, churchId: string, now
   if (row.max_redemptions !== null && row.redemptions >= row.max_redemptions) return { coupon: null, error: "That code has been used up." };
   const used = await db.selectFrom("coupon_redemption").select("coupon_id").where("coupon_id", "=", row.id).where("church_id", "=", churchId).executeTakeFirst();
   if (used) return { coupon: null, error: "Your organization has already used that code." };
+  if (plan && row.plans.length > 0 && !row.plans.includes(plan)) {
+    return { coupon: null, error: `That code is for ${couponPlansLabel(row.plans).replace(/ only$/, "")}, not ${PLAN_NAME[plan]}.` };
+  }
   return { coupon: row, error: null };
+}
+
+/**
+ * The coupon for a checkout: the code typed in, else the code saved in Plan
+ * and billing. A saved code that no longer applies is skipped (with a note)
+ * rather than blocking the payment; a typed code that does not apply is an error.
+ */
+async function checkoutCoupon(db: Db, b: Billing, sel: BillingSelection, now: Date): Promise<{ coupon: CouponRow | null; error: string | null; typed: boolean }> {
+  const typed = (sel.couponCode ?? "").trim();
+  if (typed) return { ...(await couponFor(db, typed, b.church_id, now, sel.plan)), typed: true };
+  if (!b.saved_coupon_code || sel.plan === "basic") return { coupon: null, error: null, typed: false };
+  const r = await couponFor(db, b.saved_coupon_code, b.church_id, now, sel.plan);
+  return { coupon: r.coupon, error: r.error ? `Your saved code ${b.saved_coupon_code} was not used: ${r.error}` : null, typed: false };
 }
 
 export function quoteFor(b: Billing, sel: BillingSelection, now: Date, coupon: CouponRow | null = null, couponError: string | null = null): Quote {
@@ -231,13 +256,17 @@ async function applyPaid(tx: Db, p: Selectable<DB["billing_payment"]>, paidAt: D
   const start = p.period_start ?? paidAt;
   const end = addInterval(start, p.interval);
   const auth = txn?.authorization?.reusable ? { auth_code: txn.authorization.code, auth_label: txn.authorization.label } : {};
-  // Coupons: a checkout starts using one; each renewal it discounts uses up one payment.
+  // Coupons: a checkout (or a renewal using a saved code) starts using one;
+  // each renewal it discounts uses up one payment.
   let couponState: { coupon_id: string | null; coupon_payments_left: number } = { coupon_id: b.coupon_id, coupon_payments_left: b.coupon_payments_left };
-  if (p.coupon_id && p.kind === "checkout") {
-    const c = await tx.selectFrom("coupon").select(["payments"]).where("id", "=", p.coupon_id).executeTakeFirstOrThrow();
-    await tx.insertInto("coupon_redemption").values({ coupon_id: p.coupon_id, church_id: p.church_id, payment_id: p.id }).onConflict((oc) => oc.doNothing()).execute();
-    await tx.updateTable("coupon").set((eb) => ({ redemptions: eb("redemptions", "+", 1) })).where("id", "=", p.coupon_id).execute();
+  let savedUsed = false;
+  if (p.coupon_id && (p.kind === "checkout" || p.coupon_id !== b.coupon_id)) {
+    const c = await tx.selectFrom("coupon").select(["payments", "code"]).where("id", "=", p.coupon_id).executeTakeFirstOrThrow();
+    const redeemed = await tx.insertInto("coupon_redemption").values({ coupon_id: p.coupon_id, church_id: p.church_id, payment_id: p.id }).onConflict((oc) => oc.doNothing()).executeTakeFirst();
+    if (Number(redeemed.numInsertedOrUpdatedRows ?? 0) > 0) await tx.updateTable("coupon").set((eb) => ({ redemptions: eb("redemptions", "+", 1) })).where("id", "=", p.coupon_id).execute();
     couponState = c.payments > 1 ? { coupon_id: p.coupon_id, coupon_payments_left: c.payments - 1 } : { coupon_id: null, coupon_payments_left: 0 };
+    // The saved code has been used.
+    savedUsed = b.saved_coupon_code === c.code;
   } else if (p.coupon_id && p.kind === "renewal") {
     const left = Math.max(0, b.coupon_payments_left - 1);
     couponState = left > 0 ? { coupon_id: p.coupon_id, coupon_payments_left: left } : { coupon_id: null, coupon_payments_left: 0 };
@@ -260,6 +289,7 @@ async function applyPaid(tx: Db, p: Selectable<DB["billing_payment"]>, paidAt: D
       paystack_customer: txn?.customerCode ?? b.paystack_customer,
       ...auth,
       ...couponState,
+      ...(savedUsed ? { saved_coupon_code: null } : {}),
       updated_at: new Date(),
     })
     .where("church_id", "=", p.church_id)
@@ -399,8 +429,10 @@ async function claimCharge(now: Date): Promise<{ b: Billing; reference: string; 
       await audit(tx, { churchId: b.church_id, actorId: null, action: "billing.ended", targetType: "church", targetId: b.church_id, data: { reason: "moved to Basic" } });
       return "again";
     }
-    // A coupon still running takes its discount off this renewal too.
-    const coupon = b.coupon_id && b.coupon_payments_left > 0 ? await tx.selectFrom("coupon").selectAll().where("id", "=", b.coupon_id).executeTakeFirst() : undefined;
+    // A coupon still running takes its discount off this renewal too. With
+    // none running, a code saved in Plan and billing is used now, if it applies.
+    let coupon = b.coupon_id && b.coupon_payments_left > 0 ? await tx.selectFrom("coupon").selectAll().where("id", "=", b.coupon_id).executeTakeFirst() : undefined;
+    if (!coupon && b.saved_coupon_code) coupon = (await couponFor(tx, b.saved_coupon_code, b.church_id, now, target.plan)).coupon ?? undefined;
     const discount = coupon ? couponDiscount(coupon, price) : 0;
     const amount = price - discount;
     const reference = newReference();
@@ -554,6 +586,7 @@ async function billingDto(churchId: string): Promise<BillingDto> {
   const church = await ownerDb.selectFrom("church").select(["plan", "seats", "member_packs", "heard_about"]).where("id", "=", churchId).executeTakeFirstOrThrow();
   const payments = await ownerDb.selectFrom("billing_payment").selectAll().where("church_id", "=", churchId).orderBy("created_at", "desc").limit(24).execute();
   const paying = b.status === "active" || b.status === "canceling" || b.status === "grace";
+  const saved = b.saved_coupon_code ? await ownerDb.selectFrom("coupon").selectAll().where("code", "=", b.saved_coupon_code).executeTakeFirst() : undefined;
   return {
     onlinePayments: !!getPaystack(),
     plan: church.plan,
@@ -566,6 +599,10 @@ async function billingDto(churchId: string): Promise<BillingDto> {
     graceUntil: b.grace_until?.toISOString() ?? null,
     grantedUntil: b.granted_until?.toISOString() ?? null,
     grantedNote: b.granted_note,
+    grantedBilled: b.status === "granted" && b.granted_billed,
+    savedCoupon: b.saved_coupon_code
+      ? { code: b.saved_coupon_code, label: saved && saved.active ? `${couponLabel(saved)} · ${couponPlansLabel(saved.plans)}` : "This code can no longer be used" }
+      : null,
     periodPriceKobo: paying ? b.period_price_kobo : 0,
     nextChange: b.next_plan && b.next_interval ? { plan: b.next_plan, seats: b.next_seats ?? 1, memberPacks: b.next_packs ?? 0, interval: b.next_interval } : null,
     billingEmail: b.billing_email,
@@ -600,7 +637,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const now = new Date();
     await checkSeatsInUse(ownerDb, ctx.membership.churchId, sel);
     const b = await billingRow(ownerDb, ctx.membership.churchId);
-    const { coupon, error } = await couponFor(ownerDb, sel.couponCode, ctx.membership.churchId, now);
+    const { coupon, error } = await checkoutCoupon(ownerDb, b, sel, now);
     const { periodStartsAt: _, ...q } = quoteFor(b, sel, now, coupon, error);
     return q;
   });
@@ -615,8 +652,8 @@ export async function billingRoutes(app: FastifyInstance) {
     await checkSeatsInUse(ownerDb, churchId, sel);
     const prepared = await ownerDb.transaction().execute(async (tx) => {
       const b = await billingRow(tx, churchId, true);
-      const { coupon, error: couponError } = await couponFor(tx, sel.couponCode, churchId, now);
-      if (couponError) throw badRequest("COUPON", couponError);
+      const { coupon, error: couponError, typed } = await checkoutCoupon(tx, b, sel, now);
+      if (couponError && typed) throw badRequest("COUPON", couponError);
       const q = quoteFor(b, sel, now, coupon, null);
       if (q.mode === "none") return { mode: "none" as const };
       if (q.mode === "schedule") {
@@ -764,6 +801,24 @@ export async function billingRoutes(app: FastifyInstance) {
     return billingDto(churchId);
   });
 
+  /**
+   * Save a coupon code for the next payment (checkout or renewal), or clear it.
+   * Checked now for everything but the plan, which is checked when it is used.
+   */
+  app.put("/billing/coupon", async (req): Promise<BillingDto> => {
+    const ctx = await requireAdmin(req);
+    const { code } = parse(SavedCouponSchema, req.body);
+    const churchId = ctx.membership.churchId;
+    if (code) {
+      const { error } = await couponFor(ownerDb, code, churchId, new Date());
+      if (error) throw badRequest("COUPON", error);
+    }
+    await billingRow(ownerDb, churchId);
+    await ownerDb.updateTable("church_billing").set({ saved_coupon_code: code, updated_at: new Date() }).where("church_id", "=", churchId).execute();
+    await audit(ownerDb, { churchId, actorId: ctx.personId, action: code ? "billing.coupon_saved" : "billing.coupon_cleared", targetType: "church", targetId: churchId, data: code ? { code } : undefined });
+    return billingDto(churchId);
+  });
+
   /** Forget the saved card. Renewals then need paying by hand. */
   app.post("/billing/remove-card", async (req): Promise<BillingDto> => {
     const ctx = await requireAdmin(req);
@@ -802,7 +857,13 @@ export async function billingRoutes(app: FastifyInstance) {
       })
       .execute();
     await ownerDb.transaction().execute(async (tx) => {
-      await audit(tx, { churchId, actorId: ctx.personId, action: "billing.enquiry", targetType: "church", targetId: churchId, data: { plan: body.plan } });
+      // A sales lead for staff: a second request adds to the open lead instead of making another.
+      const open = await tx.selectFrom("sales_lead").select("id").where("church_id", "=", churchId).where("status", "in", ["new", "contacted"]).forUpdate().executeTakeFirst();
+      const leadId = open
+        ? (await tx.updateTable("sales_lead").set({ plan: body.plan, updated_at: new Date() }).where("id", "=", open.id).returning("id").executeTakeFirstOrThrow()).id
+        : (await tx.insertInto("sales_lead").values({ church_id: churchId, plan: body.plan, source: "in_app", created_by: ctx.personId }).returning("id").executeTakeFirstOrThrow()).id;
+      await tx.insertInto("sales_lead_note").values({ lead_id: leadId, kind: "request", plan: body.plan, body: body.message, phone: body.phone || null, author_id: ctx.personId }).execute();
+      await audit(tx, { churchId, actorId: ctx.personId, action: "billing.enquiry", targetType: "church", targetId: churchId, data: { plan: body.plan, leadId, repeat: !!open } });
       await notify(
         tx,
         churchId,
@@ -873,7 +934,7 @@ export async function billingRoutes(app: FastifyInstance) {
         .set(
           free
             ? { ...FREE, updated_at: new Date() }
-            : { ...FREE, status: "granted", plan: body.plan, seats: body.seats, member_packs: body.memberPacks, granted_until: until, granted_note: body.note || null, updated_at: new Date() },
+            : { ...FREE, status: "granted", plan: body.plan, seats: body.seats, member_packs: body.memberPacks, granted_until: until, granted_note: body.note || null, granted_billed: body.billing === "billed", updated_at: new Date() },
         )
         .where("church_id", "=", id)
         .execute();
@@ -884,7 +945,7 @@ export async function billingRoutes(app: FastifyInstance) {
         action: "staff.church_plan",
         targetType: "church",
         targetId: id,
-        data: { from: c.plan, to: body.plan, seats: body.seats, memberPacks: body.memberPacks, until: until?.toISOString() ?? null, note: body.note || null, replacedOnline: b.status === "active" || b.status === "canceling" || b.status === "grace" },
+        data: { from: c.plan, to: body.plan, seats: body.seats, memberPacks: body.memberPacks, billing: body.plan === "basic" ? null : body.billing, until: until?.toISOString() ?? null, note: body.note || null, replacedOnline: b.status === "active" || b.status === "canceling" || b.status === "grace" },
       });
     });
     return billingDto(id);
@@ -903,6 +964,7 @@ export async function billingRoutes(app: FastifyInstance) {
     redemptions: c.redemptions,
     active: c.active,
     note: c.note,
+    plans: c.plans as CouponPlan[],
     createdAt: c.created_at.toISOString(),
   });
 
@@ -929,11 +991,12 @@ export async function billingRoutes(app: FastifyInstance) {
         expires_at: b.expiresOn ? new Date(`${b.expiresOn}T23:59:59+01:00`) : null,
         max_redemptions: b.maxRedemptions ?? null,
         note: b.note || null,
+        plans: [...new Set(b.plans)],
         created_by: auth.personId,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
-    await audit(ownerDb, { churchId: null, actorId: auth.personId, action: "staff.coupon_created", targetType: "coupon", targetId: row.id, data: { code: row.code } });
+    await audit(ownerDb, { churchId: null, actorId: auth.personId, action: "staff.coupon_created", targetType: "coupon", targetId: row.id, data: { code: row.code, plans: row.plans } });
     reply.code(201);
     return couponDto(row);
   });
@@ -946,6 +1009,97 @@ export async function billingRoutes(app: FastifyInstance) {
     if (!row) throw notFound("Coupon not found");
     await audit(ownerDb, { churchId: null, actorId: auth.personId, action: active ? "staff.coupon_on" : "staff.coupon_off", targetType: "coupon", targetId: id, data: { code: row.code } });
     return couponDto(row);
+  });
+
+  // ---------- Sales leads (DaveUp staff) ----------
+
+  /** Leads with their organization, contact and notes, newest activity first. */
+  async function leadDtos(where: { id?: string; status?: SalesLeadDto["status"] | "open" }): Promise<SalesLeadDto[]> {
+    let q = ownerDb
+      .selectFrom("sales_lead as l")
+      .innerJoin("church as c", "c.id", "l.church_id")
+      .leftJoin("person as p", "p.id", "l.created_by")
+      .select(["l.id", "l.church_id", "l.plan", "l.status", "l.source", "l.created_at", "l.updated_at", "c.name as church_name", "c.city", "c.plan as current_plan", "p.full_name", "p.email", "p.phone"]);
+    if (where.id) q = q.where("l.id", "=", where.id);
+    if (where.status === "open") q = q.where("l.status", "in", ["new", "contacted"]);
+    else if (where.status) q = q.where("l.status", "=", where.status);
+    const leads = await q.orderBy("l.updated_at", "desc").limit(200).execute();
+    if (leads.length === 0) return [];
+    const notes = await ownerDb
+      .selectFrom("sales_lead_note as n")
+      .leftJoin("person as a", "a.id", "n.author_id")
+      .select(["n.id", "n.lead_id", "n.kind", "n.plan", "n.body", "n.phone", "n.created_at", "a.full_name"])
+      .where("n.lead_id", "in", leads.map((l) => l.id))
+      .orderBy("n.created_at", "asc")
+      .execute();
+    return leads.map((l) => {
+      const mine: LeadNoteDto[] = notes
+        .filter((n) => n.lead_id === l.id)
+        .map((n) => ({ id: n.id, kind: n.kind, plan: n.plan, body: n.body, phone: n.phone, author: n.full_name, createdAt: n.created_at.toISOString() }));
+      const lastPhone = [...mine].reverse().find((n) => n.kind === "request" && n.phone)?.phone ?? null;
+      return {
+        id: l.id,
+        churchId: l.church_id,
+        churchName: l.church_name,
+        city: l.city,
+        plan: l.plan,
+        currentPlan: l.current_plan,
+        status: l.status,
+        source: l.source,
+        contactName: l.full_name,
+        contactEmail: l.email,
+        contactPhone: lastPhone ?? l.phone,
+        requests: mine.filter((n) => n.kind === "request").length,
+        createdAt: l.created_at.toISOString(),
+        updatedAt: l.updated_at.toISOString(),
+        notes: mine,
+      };
+    });
+  }
+
+  async function oneLead(id: string): Promise<SalesLeadDto> {
+    const [lead] = await leadDtos({ id });
+    if (!lead) throw notFound("Lead not found");
+    return lead;
+  }
+
+  app.get("/staff/leads", async (req): Promise<SalesLeadDto[]> => {
+    await requireSuperAdmin(req);
+    const { status } = parse(z.object({ status: z.enum(["open", "new", "contacted", "won", "lost"]).optional() }), req.query);
+    return leadDtos({ status });
+  });
+
+  app.put("/staff/leads/:id/status", async (req): Promise<SalesLeadDto> => {
+    const auth = await requireSuperAdmin(req);
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    const { status } = parse(LeadStatusSchema, req.body);
+    await ownerDb.transaction().execute(async (tx) => {
+      const lead = await tx.selectFrom("sales_lead").select(["church_id", "status"]).where("id", "=", id).forUpdate().executeTakeFirst();
+      if (!lead) throw notFound("Lead not found");
+      if (lead.status === status) return;
+      const reopening = (status === "new" || status === "contacted") && (lead.status === "won" || lead.status === "lost");
+      if (reopening) {
+        const other = await tx.selectFrom("sales_lead").select("id").where("church_id", "=", lead.church_id).where("status", "in", ["new", "contacted"]).executeTakeFirst();
+        if (other) throw conflict("LEAD_OPEN", "This organization already has an open lead. Add to that one instead.");
+      }
+      await tx.updateTable("sales_lead").set({ status, updated_at: new Date() }).where("id", "=", id).execute();
+      await audit(tx, { churchId: lead.church_id, actorId: auth.personId, action: "staff.lead_status", targetType: "sales_lead", targetId: id, data: { from: lead.status, to: status } });
+    });
+    return oneLead(id);
+  });
+
+  app.post("/staff/leads/:id/notes", async (req): Promise<SalesLeadDto> => {
+    const auth = await requireSuperAdmin(req);
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    const { body } = parse(LeadNoteSchema, req.body);
+    await ownerDb.transaction().execute(async (tx) => {
+      const lead = await tx.selectFrom("sales_lead").select("church_id").where("id", "=", id).forUpdate().executeTakeFirst();
+      if (!lead) throw notFound("Lead not found");
+      await tx.insertInto("sales_lead_note").values({ lead_id: id, kind: "note", body, author_id: auth.personId }).execute();
+      await tx.updateTable("sales_lead").set({ updated_at: new Date() }).where("id", "=", id).execute();
+      await audit(tx, { churchId: lead.church_id, actorId: auth.personId, action: "staff.lead_note", targetType: "sales_lead", targetId: id });
+    });
+    return oneLead(id);
   });
 
   app.get("/staff/churches/:id/billing", async (req): Promise<BillingDto> => {

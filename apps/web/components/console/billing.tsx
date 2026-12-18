@@ -24,7 +24,11 @@ export function standing(b: BillingDto): { line: string; pill: string; tone: "gr
     case "grace":
       return { line: `Payment needed. Everything keeps working until ${fmtDate(b.graceUntil)}.`, pill: "Payment due", tone: "red" };
     case "granted":
-      return { line: `Arranged with DaveUp${b.grantedUntil ? ` until ${fmtDate(b.grantedUntil)}` : ""}${b.grantedNote ? `: ${b.grantedNote}` : ""}.`, pill: "Arranged", tone: "green" };
+      return {
+        line: `${b.grantedBilled ? "Arranged with DaveUp and billed under your agreement" : "Complimentary from DaveUp"}${b.grantedUntil ? ` until ${fmtDate(b.grantedUntil)}` : ""}${b.grantedNote ? `: ${b.grantedNote}` : ""}.`,
+        pill: b.grantedBilled ? "Arranged" : "Complimentary",
+        tone: "green",
+      };
     default:
       return { line: "Free forever: 1 leader and up to 3 members. No card, no time limit.", pill: "Free", tone: "grey" };
   }

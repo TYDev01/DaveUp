@@ -535,6 +535,10 @@ export interface ChurchBillingTable {
   next_packs: number | null;
   coupon_id: string | null;
   coupon_payments_left: Generated<number>;
+  /** A code the organization saved for its next payment (migration 0032). */
+  saved_coupon_code: string | null;
+  /** A staff grant paid outside checkout (true) or complimentary (false). */
+  granted_billed: Generated<boolean>;
   next_interval: Interval | null;
   billing_email: string | null;
   auth_code: string | null;
@@ -819,6 +823,8 @@ export interface CouponTable {
   redemptions: Generated<number>;
   active: Generated<boolean>;
   note: string | null;
+  /** Plans it is for; empty means every paid plan (migration 0032). */
+  plans: ColumnType<string[], string[] | undefined, string[]>;
   created_by: string | null;
   created_at: Timestamp;
 }
@@ -1184,6 +1190,30 @@ export interface PushOutboxTable {
   sent_at: NullableTimestamp;
 }
 
+export type LeadPlan = "pro" | "campus" | "network";
+
+export interface SalesLeadTable {
+  id: Generated<string>;
+  church_id: string;
+  plan: LeadPlan;
+  status: Generated<"new" | "contacted" | "won" | "lost">;
+  source: Generated<"in_app" | "staff">;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
+export interface SalesLeadNoteTable {
+  id: Generated<string>;
+  lead_id: string;
+  kind: "request" | "note";
+  plan: LeadPlan | null;
+  body: string;
+  phone: string | null;
+  author_id: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1250,6 +1280,8 @@ export interface DB {
   person_block: PersonBlockTable;
   coupon: CouponTable;
   coupon_redemption: CouponRedemptionTable;
+  sales_lead: SalesLeadTable;
+  sales_lead_note: SalesLeadNoteTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;
