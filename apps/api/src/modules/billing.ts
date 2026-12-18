@@ -59,6 +59,7 @@ import { ownerDb } from "../db/pool";
 import type { ChurchBillingTable, DB } from "../db/types";
 import { audit } from "../lib/audit";
 import { requireAdmin, requireSuperAdmin } from "../lib/context";
+import { ensureNetwork } from "./network";
 import { AppError, badRequest, conflict, notFound, parse, tooMany } from "../lib/errors";
 import { churchUsage } from "../lib/limits";
 import { notify } from "../lib/notify";
@@ -88,11 +89,29 @@ function entitlement(b: Pick<Billing, "status" | "plan" | "seats" | "member_pack
   return b.status === "free" ? { plan: "basic", seats: 1, memberPacks: 0 } : { plan: b.plan, seats: b.seats, memberPacks: b.member_packs };
 }
 
-/** Keep church.plan, seats and member_packs (read by the limit checks) in step with billing. */
-async function syncChurch(db: Db, churchId: string): Promise<void> {
-  const b = await db.selectFrom("church_billing").select(["status", "plan", "seats", "member_packs"]).where("church_id", "=", churchId).executeTakeFirstOrThrow();
-  const e = entitlement(b);
+/** The network an organization is in, while its owner is on the Network plan. */
+export async function activeNetwork(db: Db, churchId: string): Promise<{ networkId: string; seats: number; pool: number } | null> {
+  const m = await db.selectFrom("network_member").select(["network_id", "seats"]).where("church_id", "=", churchId).executeTakeFirst();
+  if (!m) return null;
+  const owner = await db.selectFrom("church_billing").select(["status", "plan", "seats"]).where("church_id", "=", m.network_id).executeTakeFirst();
+  if (!owner || owner.status === "free" || owner.plan !== "network") return null;
+  return { networkId: m.network_id, seats: m.seats, pool: owner.seats };
+}
+
+/**
+ * Keep church.plan, seats and member_packs (read by the limit checks) in step
+ * with billing. An organization in a Network uses the seats the network's
+ * owner assigned to it (no limit while the pool has none). Syncing an owner
+ * syncs its whole network.
+ */
+export async function syncChurch(db: Db, churchId: string): Promise<void> {
+  const b = await db.selectFrom("church_billing").select(["status", "plan", "seats", "member_packs"]).where("church_id", "=", churchId).executeTakeFirst();
+  let e = b ? entitlement(b) : { plan: "basic" as ChurchPlan, seats: 1, memberPacks: 0 };
+  const net = await activeNetwork(db, churchId);
+  if (net) e = { plan: "network", seats: net.pool === 0 ? 0 : net.seats, memberPacks: 0 };
   await db.updateTable("church").set({ plan: e.plan, seats: e.seats, member_packs: e.memberPacks }).where("id", "=", churchId).execute();
+  const branches = await db.selectFrom("network_member").select("church_id").where("network_id", "=", churchId).where("church_id", "<>", churchId).execute();
+  for (const br of branches) await syncChurch(db, br.church_id);
 }
 
 const FREE = {
@@ -621,8 +640,14 @@ export async function billingRoutes(app: FastifyInstance) {
     return billingDto(ctx.membership.churchId);
   });
 
-  /** Paid plans never go below the leaders an organization has in use. */
+  /** Paid plans never go below the leaders an organization has in use. Networks change seats through their owner. */
   async function checkSeatsInUse(db: Db, churchId: string, sel: BillingSelection): Promise<void> {
+    const net = await activeNetwork(db, churchId);
+    if (net) {
+      if (net.networkId === churchId) throw conflict("IN_NETWORK", "Your Network plan is arranged with DaveUp. Talk to us to change it or buy more seats.");
+      const owner = await db.selectFrom("church").select("name").where("id", "=", net.networkId).executeTakeFirstOrThrow();
+      throw conflict("IN_NETWORK", `Your leader seats come from the ${owner.name} network. Ask its owner for more seats.`);
+    }
     if (sel.plan === "basic") return;
     const { disciplers } = await churchUsage(db, churchId);
     if (sel.seats < disciplers) {
@@ -928,6 +953,10 @@ export async function billingRoutes(app: FastifyInstance) {
       const c = await tx.selectFrom("church").select("plan").where("id", "=", id).executeTakeFirst();
       if (!c) throw notFound("Organization not found");
       const b = await billingRow(tx, id, true);
+      const inNetwork = await tx.selectFrom("network_member").select("network_id").where("church_id", "=", id).executeTakeFirst();
+      if (inNetwork && inNetwork.network_id !== id) {
+        throw conflict("IN_NETWORK", "This organization is part of another organization's network. It must leave that network before it gets its own plan.");
+      }
       const free = body.plan === "basic";
       await tx
         .updateTable("church_billing")
@@ -938,6 +967,7 @@ export async function billingRoutes(app: FastifyInstance) {
         )
         .where("church_id", "=", id)
         .execute();
+      if (body.plan === "network") await ensureNetwork(tx, id, auth.personId);
       await syncChurch(tx, id);
       await audit(tx, {
         churchId: id,

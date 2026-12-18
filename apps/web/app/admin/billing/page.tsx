@@ -1,10 +1,11 @@
 "use client";
 // Plan and billing (design 70), with "If a payment fails" (design 71).
 import { useState } from "react";
-import { GRACE_DAYS, MEMBER_PACK_MONTH_KOBO, MEMBER_PACK_SIZE, MEMBERS_PER_LEADER, PLAN_NAME, naira, type BillingDto } from "@daveup/shared";
+import { GRACE_DAYS, MEMBER_PACK_MONTH_KOBO, MEMBER_PACK_SIZE, MEMBERS_PER_LEADER, PLAN_NAME, naira, type BillingDto, type NetworkDto } from "@daveup/shared";
 import { ConsoleScreen } from "@/components/ConsoleShell";
 import { Button, Card, ErrorText, Eyebrow, Field, H1, LinkButton, Loading, Pill, inputClass } from "@/components/ui";
 import { fmtDate, planTitle, standing, UsageBar } from "@/components/console/billing";
+import { NetworkBranchCard } from "@/components/console/network";
 import { api, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
@@ -15,6 +16,7 @@ const CHANNEL: Record<string, string> = { card: "Card", bank: "Bank", bank_trans
 export default function Billing() {
   const { me, ready } = useGuard("admin");
   const billing = useApi<BillingDto>(ready ? "/billing" : null);
+  const network = useApi<NetworkDto>(ready ? "/network" : null);
   const { busy, error, run } = useAction();
   const [editingEmail, setEditingEmail] = useState(false);
   const [email, setEmail] = useState("");
@@ -32,7 +34,10 @@ export default function Billing() {
       </ConsoleScreen>
     );
   }
-  const s = standing(b);
+  const net = network.data;
+  const branch = net?.role === "branch" ? net : null;
+  const inNetwork = !!net && net.role !== "none";
+  const s = branch ? { line: `Leader seats come from the ${branch.networkName} network.`, pill: "Network", tone: "green" as const } : standing(b);
   const post = (path: string, body?: unknown) =>
     run(async () => {
       billing.setData(await api<BillingDto>(path, { method: path === "/billing/contact" ? "PUT" : "POST", body }));
@@ -69,6 +74,19 @@ export default function Billing() {
         </Card>
       )}
 
+      {branch && <NetworkBranchCard n={branch} onChange={network.setData} />}
+      {net?.role === "owner" && (
+        <Card className="mb-4">
+          <Eyebrow className="mb-1">Network</Eyebrow>
+          <p className="text-[15px] text-ink">
+            Your organization owns a network of {net.organizations.length} organizations{net.pool === null ? " with no seat limit" : ` sharing ${net.pool} leader seats`}.
+          </p>
+          <div className="mt-3">
+            <LinkButton href="/admin/network">Open the Network dashboard</LinkButton>
+          </div>
+        </Card>
+      )}
+
       <Card className="mb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -86,7 +104,13 @@ export default function Billing() {
           <Pill tone={s.tone}>{s.pill}</Pill>
         </div>
         <div className="mt-4 flex flex-wrap gap-3">
-          <LinkButton href="/admin/billing/change">Upgrade</LinkButton>
+          {net?.role === "owner" ? (
+            <LinkButton href="/admin/billing/talk?plan=network" variant="secondary">
+              Talk to us about more seats
+            </LinkButton>
+          ) : (
+            !branch && <LinkButton href="/admin/billing/change">Upgrade</LinkButton>
+          )}
           {b.status === "canceling" && (
             <Button variant="secondary" disabled={busy} onClick={() => void post("/billing/resume")}>
               Keep my plan
@@ -167,16 +191,18 @@ export default function Billing() {
               </p>
             )}
           </div>
-          <div className="py-3">
-            <p className="text-[15px] font-semibold text-ink">Renewals</p>
-            <p className="mt-0.5 text-[14px] text-ink-muted">
-              {b.card ? (
-                <>
-                  Charged automatically to {b.card}.{" "}
-                  <button className="ml-1 font-semibold text-brand underline" disabled={busy} onClick={() => void post("/billing/remove-card")}>
-                    Remove card
-                  </button>
-                </>
+          {!inNetwork && (
+            <>
+              <div className="py-3">
+                <p className="text-[15px] font-semibold text-ink">Renewals</p>
+                <p className="mt-0.5 text-[14px] text-ink-muted">
+                  {b.card ? (
+                    <>
+                      Charged automatically to {b.card}.{" "}
+                      <button className="ml-1 font-semibold text-brand underline" disabled={busy} onClick={() => void post("/billing/remove-card")}>
+                        Remove card
+                      </button>
+            </>
               ) : (
                 "No saved card. Pay by card to renew automatically; with bank transfer or USSD we email you before each renewal."
               )}
@@ -220,6 +246,8 @@ export default function Billing() {
               </p>
             )}
           </div>
+            </>
+          )}
         </div>
       </Card>
 

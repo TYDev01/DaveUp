@@ -38,7 +38,9 @@ const NAV = [
   { href: "/admin/settings", label: "Settings", icon: icons.settings },
 ];
 
-const TITLES: Record<string, string> = { "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/reports": "Reports", "/admin/billing": "Plan and billing", "/admin/settings": "Settings", "/admin/setup": "Setup" };
+const NETWORK_ITEM = { href: "/admin/network", label: "Network", icon: <path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 5v6M12 11l-7 8M12 11l7 8" /> };
+
+const TITLES: Record<string, string> = { "/admin/network": "Network", "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/reports": "Reports", "/admin/billing": "Plan and billing", "/admin/settings": "Settings", "/admin/setup": "Setup" };
 
 function initialsOf(name: string | null | undefined) {
   return (
@@ -76,7 +78,7 @@ function ConsoleRail() {
       </Link>
 
       <nav className="mt-10 flex flex-col gap-3" aria-label="Organization console">
-        {NAV.map((it) => {
+        {(me?.memberships.find((m) => m.churchId === me.membership?.churchId)?.plan === "network" ? [...NAV.slice(0, 7), NETWORK_ITEM, ...NAV.slice(7)] : NAV).map((it) => {
           const active = path === it.href || (it.href !== "/admin" && path.startsWith(it.href + "/"));
           return (
             <Link key={it.href} href={it.href} title={it.label} aria-label={it.label} aria-current={active ? "page" : undefined} className={`${item} ${active ? "bg-brand-soft text-brand" : "text-ink-muted hover:bg-surface hover:text-ink"}`}>

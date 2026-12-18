@@ -81,6 +81,12 @@ type Data = {
   "billing.ended": { churchName: string; planName: string; reason: "grace" | "canceling" | "granted" };
   "support.replied": Record<string, never>;
   "staff.support_message": { fromName: string; personId: string };
+  /** To the network owner's administrators. */
+  "network.joined": { orgName: string; networkName: string };
+  "network.leave_request": { orgName: string; networkName: string; note: string | null };
+  /** To the branch's administrators. */
+  "network.left": { orgName: string; networkName: string; how: "approved" | "removed" };
+  "network.leave_kept": { orgName: string; networkName: string };
   "staff.plan_enquiry": {
     planName: string;
     churchName: string;
@@ -409,6 +415,38 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
       return { subject: `New report: ${d.reason}`, title: "A report needs review", lines: [hi, `Someone sent a report: ${d.reason}.`], cta: { label: "Open reports", path: "/staff/reports" } };
     case "admin.report":
       return { subject: `A member sent a report: ${d.reason}`, title: "A report needs your attention", lines: [hi, `A member of your organization reported something: ${d.reason}. DaveUp Support has it too.`], cta: { label: "Open reports", path: "/admin/reports" } };
+    case "network.joined":
+      return {
+        subject: `${d.orgName} joined your network`,
+        title: `${d.orgName} joined ${d.networkName}`,
+        lines: [hi, `${d.orgName} accepted your invitation and is now part of the ${d.networkName} network.`, "You can give it more leader seats from the Network dashboard."],
+        cta: { label: "Open the Network dashboard", path: "/admin/network" },
+      };
+    case "network.leave_request":
+      return {
+        subject: `${d.orgName} asked to leave your network`,
+        title: `${d.orgName} asked to leave`,
+        lines: [hi, `${d.orgName} asked to leave the ${d.networkName} network.${d.note ? ` They wrote: "${d.note}"` : ""}`, "Approve it or keep the organization in your network from the Network dashboard."],
+        cta: { label: "Answer the request", path: "/admin/network" },
+      };
+    case "network.left":
+      return {
+        subject: `${d.orgName} has left the ${d.networkName} network`,
+        title: "Your organization has left the network",
+        lines: [
+          hi,
+          d.how === "approved" ? `The ${d.networkName} network approved your request to leave.` : `The ${d.networkName} network removed ${d.orgName} from the network.`,
+          `${d.orgName} keeps its members and spaces and is now on Basic. Nothing is deleted. You can choose a plan under Plan and billing.`,
+        ],
+        cta: { label: "Plan and billing", path: "/admin/billing" },
+      };
+    case "network.leave_kept":
+      return {
+        subject: `${d.orgName} stays in the ${d.networkName} network`,
+        title: "Your request to leave was not approved",
+        lines: [hi, `The ${d.networkName} network kept ${d.orgName} in the network. Talk to the network's owner if you still want to leave.`],
+        cta: { label: "Plan and billing", path: "/admin/billing" },
+      };
     case "staff.plan_enquiry":
       return {
         subject: `${d.planName} enquiry: ${d.churchName}, ${d.city}`,
@@ -428,7 +466,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 }
 
 /** Receipts, payment problems, staff enquiries and support replies are sent even when someone turned notification emails off. */
-const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("staff.") || kind === "support.replied";
+const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied";
 
 /** Shown in Activity only: an email for every comment would be noise. */
 const IN_APP_ONLY = new Set(["growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);

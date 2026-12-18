@@ -19,10 +19,24 @@ export function rememberJoinCode(code: string) {
   } catch {}
 }
 
+const NETWORK_KEY = "daveup.networkInvite";
+
+/** Keep a Network invitation's token until the person is signed in. */
+export function rememberNetworkInvite(token: string) {
+  try {
+    localStorage.setItem(NETWORK_KEY, token);
+  } catch {}
+}
+
 /** Where to go after signing in when an invite link is waiting, or null. Clears it. */
 export function takeJoinRedirect(me: MeDto | null): string | null {
   if (!me?.person.fullName) return null;
   try {
+    const token = localStorage.getItem(NETWORK_KEY);
+    if (token) {
+      localStorage.removeItem(NETWORK_KEY);
+      return `/network/join?token=${encodeURIComponent(token)}`;
+    }
     const code = localStorage.getItem(JOIN_KEY);
     if (!code) return null;
     localStorage.removeItem(JOIN_KEY);
