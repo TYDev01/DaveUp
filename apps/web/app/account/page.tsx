@@ -6,6 +6,7 @@ import { clearDrafts } from "@/lib/drafts";
 import type { BlockedPersonDto, MeDto } from "@daveup/shared";
 import { switchOrganization } from "@/components/OrgSwitcher";
 import { ThemeSetting } from "@/components/ThemeToggle";
+import { AppSettings } from "@/components/pwa/AppSettings";
 import { AvatarButton, useAvatarPicker } from "@/components/AvatarEditor";
 
 /** Every organization the person belongs to, with a way to switch or join another. */
@@ -143,6 +144,9 @@ function AccountBody({ me }: { me: MeDto }) {
       </Card>
       <Card className="mb-4">
         <NotifyToggle me={me} />
+      </Card>
+      <Card className="mb-4">
+        <AppSettings me={me} />
       </Card>
       <Blocked />
       <Card className="mb-4">

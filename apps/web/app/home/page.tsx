@@ -7,6 +7,7 @@ import { ErrorText, Loading, Screen } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 import { LineView } from "@/components/home/line/LineView";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 
 export default function Home() {
   const { me, ready } = useGuard();
@@ -34,6 +35,7 @@ export default function Home() {
           void rels.reload();
         }}
       />
+      {!focus && <InstallPrompt where="home" />}
     </Screen>
   );
 }

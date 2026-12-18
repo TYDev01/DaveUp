@@ -21,6 +21,7 @@ Churches register on DaveUp and approve their own members and disciplers. Each c
 - [Spaces, calls and files](#spaces-calls-and-files)
 - [DaveUp staff console](#daveup-staff-console)
 - [Organizations, Journal, Training and Resources](#organizations-journal-training-and-resources)
+- [Install as an app and push notifications](#install-as-an-app-and-push-notifications)
 - [Key product rules](#key-product-rules)
 - [API overview](#api-overview)
 - [Web app](#web-app)
@@ -167,6 +168,8 @@ cp apps/web/.env.example apps/web/.env.local
 | `ALLOW_PHONE_ONLY_SIGNIN` | (unset) | Must be `true` to run production without sign-in codes |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (unset) | Sign in with Google. Set both or neither. See [Sign-in modes](#sign-in-modes). |
 | `SUPER_ADMIN_EMAILS` | (unset) | Comma-separated emails of DaveUp staff. A person whose **verified** email is listed can open the staff console. See [DaveUp staff console](#daveup-staff-console). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | (unset) | Push notifications to phones and browsers. Off until both are set. See [Install as an app and push notifications](#install-as-an-app-and-push-notifications). |
+| `VAPID_SUBJECT` | `APP_URL` (if https), else `mailto:support@daveup.app` | A contact for the push services: an `https://` address or `mailto:`. |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | (unset) | Audio and video calls. Calls are off (buttons hidden) until all three are set. See [Calls](#calls). |
 | `STORAGE_PROVIDER` | `s3` if `S3_BUCKET` is set, else `local` in development | Where shared files are kept: `s3` or `local`. `local` is refused in production; with no bucket in production, file sharing is off. |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | (unset), `auto` | Any S3-compatible bucket: Cloudflare R2, AWS S3, Backblaze B2. See [Files](#files). |
@@ -441,6 +444,24 @@ Emails contain names and a link only. They never include scores, answers, reflec
 - **Skipped:** paused and ended relationships get nothing.
 - **Where it runs:** in every API process. There is no switch to turn it off; `NOTIFICATION_WORKER=off` stops only the email sender.
 
+## Install as an app and push notifications
+
+DaveUp is a Progressive Web App: people add it to their phone's Home Screen and it opens full screen, like an app.
+
+- **Installing:** the manifest is `apps/web/app/manifest.ts`; the installed app opens `/home`. On phones, a card on the homepage and on Home explains how to install it on that phone:
+  - Android (Chrome, Edge, Samsung Internet): an Install button.
+  - iPhone and iPad: Share, then Add to Home Screen.
+  - Inside another app's browser (Instagram, Facebook…): open the page in the phone's browser first.
+  - The × hides the card until the page is reloaded. Account settings always has the same options.
+- **Service worker** (`apps/web/public/sw.js`): an offline page when there is no connection, and cached build files. It never caches pages or API answers, which hold people's own data. It is registered in production builds only (set `NEXT_PUBLIC_SW=on` to try it in development). Bump `VERSION` in it when its caching changes.
+- **Push notifications** (migration 0030, `lib/push.ts`): people turn them on per device, from the card on Home (once installed) or Account settings.
+  - Everything in Activity is pushed too, with the same words.
+  - New messages are pushed following the same rules as the sound in the app: not for muted conversations or spaces set to mentions only (mentions come as their own notification), not for direct messages when "Direct messages" is off, and silently during quiet hours.
+  - A subscription belongs to the session that turned it on: signing out stops it, so a shared phone stops showing the last person's messages.
+  - Pushes are queued in the same transaction as the change and sent every 2 seconds. A device the push service reports gone is forgotten, as is one that fails 5 times in a row.
+  - On iPhone, push works only in the installed app (iOS 16.4 and later).
+- **Set up:** make a key pair once with `npx web-push generate-vapid-keys` and set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` on the API. Keep them: new keys stop every existing subscription, and people have to turn notifications on again.
+
 ## Key product rules
 
 These are enforced in the API and the database, not only in the UI.
@@ -490,6 +511,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |
 | Realtime | `GET /realtime` (WebSocket) |
+| Push | `GET /push/config`, `POST/DELETE /push/subscriptions`, `POST /push/test` |
 | Staff | `GET /staff/overview`, `GET /staff/churches?status=&q=`, `GET /staff/churches/:id`, `POST /staff/churches/:id/{status,plan}`, `GET /staff/people?q=` (`?staff=1` lists staff), `POST /staff/super-admins`, `GET /staff/audit` |
 
 Request schemas and response types live in `packages/shared/src/domain.ts`, `plans.ts`, `api-types.ts`, `chat.ts` and `spaces.ts`.

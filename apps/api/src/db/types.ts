@@ -1161,6 +1161,29 @@ export interface GrowthUpdateTable {
   created_at: Timestamp;
 }
 
+export interface PushSubscriptionTable {
+  id: Generated<string>;
+  person_id: string;
+  session_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: Timestamp;
+  last_ok_at: NullableTimestamp;
+  failures: Generated<number>;
+}
+
+export interface PushOutboxTable {
+  /** bigserial: pg returns it as a string. */
+  id: ColumnType<string, never, never>;
+  person_id: string;
+  payload: Json;
+  urgent: Generated<boolean>;
+  created_at: Timestamp;
+  sent_at: NullableTimestamp;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1183,6 +1206,8 @@ export interface DB {
   reflection: ReflectionTable;
   meeting: MeetingTable;
   notification: NotificationTable;
+  push_subscription: PushSubscriptionTable;
+  push_outbox: PushOutboxTable;
   conversation: ConversationTable;
   conversation_member: ConversationMemberTable;
   conversation_photo: ConversationPhotoTable;

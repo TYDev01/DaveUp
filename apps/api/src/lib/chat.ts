@@ -6,6 +6,7 @@ import { ownerDb, type Tx } from "../db/pool";
 import type { ConversationMemberTable, ConversationTable } from "../db/types";
 import { forbidden, notFound } from "./errors";
 import { publish } from "./realtime";
+import { pushMessage } from "./push";
 
 export type ConversationRow = Selectable<ConversationTable>;
 export type MemberRow = Selectable<ConversationMemberTable>;
@@ -387,6 +388,10 @@ export async function postMessage(
       .execute();
   }
   await publish(tx, { churchId: m.churchId, conversationId: m.conversationId, event: { type: "message", conversationId: m.conversationId, seq: Number(row.seq), senderId: m.senderId } });
+  if (m.senderId && m.kind !== "system") {
+    const text = m.kind === "file" ? (m.data?.voice ? "Voice note" : m.body || "Sent a file") : (m.body ?? "");
+    await pushMessage(tx, { conversationId: m.conversationId, senderId: m.senderId, kind: m.kind, text });
+  }
   return { id: row.id, seq: Number(row.seq) };
 }
 

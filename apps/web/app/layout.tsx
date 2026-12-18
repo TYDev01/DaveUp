@@ -8,6 +8,7 @@ import { LayersProvider } from "@/components/spaces/kit";
 import { CallProvider } from "@/components/call/CallProvider";
 import { VisitTracker } from "@/components/VisitTracker";
 import { ReminderRunner } from "@/lib/reminders";
+import { PwaRunner } from "@/components/pwa/PwaRunner";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -57,10 +58,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               "try{var s=localStorage.getItem('daveup.theme');var t=s||'dark';var l=t==='light'||(t==='system'&&matchMedia('(prefers-color-scheme: light)').matches);document.documentElement.classList.toggle('theme-light',l);if(s==='light'||s==='dark')document.documentElement.setAttribute('data-site-theme',s)}catch(e){}",
           }}
         />
+        {/* Keep the browser's install offer (Chrome, Edge) so DaveUp can show its own Install button (lib/pwa.ts). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "window.__daveupInstall=null;addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__daveupInstall=e;dispatchEvent(new Event('daveup:pwa'))});addEventListener('appinstalled',function(){window.__daveupInstall=null;dispatchEvent(new Event('daveup:pwa'))})",
+          }}
+        />
       </head>
       <body className="font-sans antialiased">
         <VisitTracker />
         <SessionProvider>
+          <PwaRunner />
           <AvatarProvider>
             <RealtimeProvider>
               <SpacesProvider>

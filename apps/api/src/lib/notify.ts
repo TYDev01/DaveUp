@@ -9,6 +9,7 @@ import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { DB } from "../db/types";
 import { publish } from "./realtime";
+import { queuePush } from "./push";
 import { getEmailSender, renderEmail, type EmailContent } from "./email";
 
 type Data = {
@@ -105,6 +106,15 @@ export async function notify<K extends NotificationKind>(db: Kysely<DB>, churchI
     .execute();
   // Open apps update their bell at once.
   if (churchId) for (let i = 0; i < ids.length; i += 150) await publish(db, { churchId, to: ids.slice(i, i + 150), event: { type: "activity" } });
+  // Phones with notifications on show it too (the same words as Activity).
+  const c = contentFor(kind, data as Record<string, unknown>, null);
+  if (c) {
+    const text = c.lines.find((l, i) => i > 0 || !/^Hi\b/.test(l)) ?? c.subject;
+    // About a conversation (a mention, a reply in a thread): replaces that conversation's message notification.
+    const conv = (data as { conversationId?: unknown }).conversationId;
+    const tag = typeof conv === "string" ? conv.replace(/-/g, "") : kind;
+    await queuePush(db, ids, { title: c.title, body: text, url: c.cta?.path ?? "/activity", tag, kind });
+  }
 }
 
 /** Approved administrators of the church in the current tenant transaction. */
