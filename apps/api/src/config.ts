@@ -91,6 +91,17 @@ export const config = {
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
+  /**
+   * Push notifications to phones and browsers (Web Push). Off until both VAPID
+   * keys are set. Make a pair once with `npx web-push generate-vapid-keys` and
+   * keep it: changing it stops every existing subscription. VAPID_SUBJECT is a
+   * contact the push services can use: an https:// address or mailto:.
+   */
+  push: {
+    publicKey: env.VAPID_PUBLIC_KEY || "",
+    privateKey: env.VAPID_PRIVATE_KEY || "",
+    subject: env.VAPID_SUBJECT || (env.APP_URL?.startsWith("https://") ? env.APP_URL.replace(/\/+$/, "") : "mailto:support@daveup.app"),
+  },
   /** Audio and video calls through LiveKit (cloud.livekit.io or self-hosted). Calls are off until all three are set. */
   livekit: {
     url: env.LIVEKIT_URL || "",
@@ -152,6 +163,12 @@ if (config.storage.provider === "s3") {
   }
 }
 
+if (!config.push.publicKey !== !config.push.privateKey) {
+  throw new Error("Push notifications need both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY");
+}
+if (config.push.publicKey && !/^(https:\/\/|mailto:)/.test(config.push.subject)) {
+  throw new Error("VAPID_SUBJECT must start with https:// or mailto:");
+}
 if (!config.google.clientId !== !config.google.clientSecret) {
   throw new Error("Google sign-in needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
 }

@@ -9,6 +9,7 @@ import { HomeMenu } from "@/components/site/HomeMenu";
 import { BackToTop } from "@/components/site/BackToTop";
 import { HomeThemeToggle } from "@/components/site/HomeThemeToggle";
 import { HomeNavScroll } from "@/components/site/HomeNavScroll";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 
 export const metadata: Metadata = {
   title: "DaveUp: Growth you can see",
@@ -38,6 +39,7 @@ export default function HomePage() {
       <BackToTop />
       <HomeThemeToggle />
       <HomeNavScroll />
+      <InstallPrompt where="site" />
     </div>
   );
 }

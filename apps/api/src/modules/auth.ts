@@ -239,6 +239,8 @@ export async function authRoutes(app: FastifyInstance) {
   app.post("/auth/logout", async (req, reply) => {
     const auth = requireAuth(req);
     await ownerDb.updateTable("session").set({ revoked_at: new Date() }).where("id", "=", auth.sessionId).execute();
+    // This device stops getting notifications for this person.
+    await ownerDb.deleteFrom("push_subscription").where("session_id", "=", auth.sessionId).execute();
     clearSessionCookie(reply);
     return { ok: true };
   });

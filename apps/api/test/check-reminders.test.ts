@@ -31,7 +31,7 @@ async function signIn(name: string): Promise<P> {
 }
 
 /** Check notifications a person has, oldest first. */
-const checkNotes = async (p: P) =>
+const checkNotes = async (p: P): Promise<Array<Record<string, unknown> & { kind: string }>> =>
   (await ownerDb.selectFrom("notification").select(["kind", "data"]).where("person_id", "=", p.id).where("kind", "like", "check.%").orderBy("created_at").orderBy("id").execute()).map((n) => ({
     kind: n.kind,
     ...(n.data as Record<string, unknown>),

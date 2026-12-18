@@ -12,6 +12,18 @@ export default {
       { source: "/library", destination: "/resources/library", permanent: false },
     ];
   },
+  // The service worker is checked for updates on every visit, never served from a cache.
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+    ];
+  },
   // Same-origin API: the browser calls /api/*, Next forwards to the API server,
   // so the httpOnly session cookie works without CORS.
   async rewrites() {

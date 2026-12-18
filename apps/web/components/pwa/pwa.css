@@ -1,0 +1,171 @@
+/* The install and notifications card (components/pwa/InstallPrompt.tsx).
+   Plain CSS with fixed colours, so it looks the same on the website and in the
+   app, in light and dark. */
+.pwa-card {
+  position: fixed;
+  z-index: 45;
+  left: 12px;
+  right: 12px;
+  margin: 0 auto;
+  max-width: 440px;
+  padding: 16px 16px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 18, 44, 0.94);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  color: #f4f7ff;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  font: 15px/1.5 var(--font-inter, system-ui), system-ui, -apple-system, sans-serif;
+  animation: pwa-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+/* The website: at the bottom of the screen. */
+.pwa-site {
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
+/* Home: above the tab bar. */
+.pwa-home {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .pwa-home {
+    bottom: 24px;
+  }
+}
+@keyframes pwa-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pwa-card {
+    animation: none;
+  }
+}
+.pwa-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.pwa-head-text {
+  flex: 1;
+  min-width: 0;
+}
+.pwa-sub {
+  margin: 2px 0 0;
+  color: #c9d4f2;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pwa-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.pwa-title {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #fff;
+}
+.pwa-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin: -6px -6px 0 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #b4c2e8;
+  cursor: pointer;
+}
+.pwa-close:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.pwa-text {
+  margin: 0 0 14px;
+  color: #c9d4f2;
+}
+.pwa-text b,
+.pwa-steps b {
+  color: #fff;
+}
+.pwa-steps {
+  margin: 0 0 14px;
+  padding-left: 22px;
+  color: #c9d4f2;
+  /* The site's base styles remove list markers; the steps need their numbers. */
+  list-style: decimal;
+}
+.pwa-steps li {
+  margin: 4px 0;
+  padding-left: 2px;
+}
+.pwa-steps li::marker {
+  color: #01fdff;
+  font-weight: 700;
+}
+.pwa-share {
+  display: inline-block;
+  vertical-align: -3px;
+  color: #01fdff;
+}
+.pwa-error {
+  margin: -6px 0 12px;
+  color: #fca5a5;
+  font-size: 14px;
+}
+.pwa-card > :last-child {
+  margin-bottom: 0;
+}
+.pwa-btn {
+  flex: 1;
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pwa-btn-wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+}
+.pwa-btn-primary {
+  border-color: transparent;
+  background: #fff;
+  color: #082f87;
+}
+.pwa-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.pwa-btn:focus-visible,
+.pwa-close:focus-visible {
+  outline: 3px solid #01fdff;
+  outline-offset: 2px;
+}
+
+/* While the card is open, the website's back-to-top button (same corner) steps aside. */
+html.pwa-card-open .dvh .dvh-top {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
