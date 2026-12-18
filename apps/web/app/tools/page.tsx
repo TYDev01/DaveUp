@@ -66,6 +66,7 @@ export default function Tools() {
               )}
               <Sec>Personal</Sec>
               <Set>
+                <T i="users" t="DaveUp Community" s="Ideas, help, chat and what's new" href="/community" />
                 <T i="mega" t="Announcements" s="Updates from DaveUp" href="/announcements" />
                 <T i="clock" t="Reminders" s="Alarms and quiet reminders" href="/reminders" />
                 <T i="smile" t="Year wrap-up" s={`Your ${year} in numbers`} href="/wrap" />

@@ -16,7 +16,7 @@ export const STAFF_PERMISSION_INFO: Record<StaffPermission, { label: string; doe
   safety: { label: "Safety", does: "Suspend and reinstate organizations", built: true },
   verify: { label: "Verification", does: "Verify new organizations", built: true },
   mod: { label: "Moderation", does: "Reports about people and content", built: true },
-  ideas: { label: "Ideas", does: "Community ideas and their status", built: false },
+  ideas: { label: "Ideas and What's new", does: "Set the status of Community ideas and post What's new", built: true },
   learn: { label: "Training and library", does: "DaveUp courses and resources", built: true },
   draft: { label: "Draft announcements", does: "Write announcements to users", built: true },
   approve: { label: "Approve announcements", does: "Approve announcements someone else wrote", built: true },
