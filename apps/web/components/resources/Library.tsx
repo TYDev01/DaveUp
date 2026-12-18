@@ -42,7 +42,7 @@ export function Library() {
       {shown.length === 0 && (
         <Box>
           <div className="rs-lead">{items.length ? "Nothing matches" : "Nothing here yet"}</div>
-          <div className="rs-mut">{items.length ? "Try another word or type." : "Teachings, guides and files from your organization and DaveUp appear here."}</div>
+          <div className="rs-mut">{items.length ? "Try another word or type." : d.rights.orgName ? "Teachings, guides and files from your organization and DaveUp appear here." : "Teachings, guides and files from DaveUp appear here."}</div>
         </Box>
       )}
       {(d.rights.org || d.rights.daveup) && <Go href="/resources/teach/library" kind="line">Library publishing</Go>}

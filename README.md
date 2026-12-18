@@ -480,7 +480,7 @@ The member app has five sections: **Home** (discipleship and assessments), **Spa
 
 **Journal (migration 0009).** Private entries that belong to the person, not an organization. Any entry can be shared with the discipler in one of their relationships, and unshared again; disciplers read shared entries in the relationship's Journal tab. Sharing ends when the relationship does.
 
-**Training and Resource Centre (migration 0010).** Content is DaveUp's (every organization sees it; DaveUp staff add it) or an organization's own (its members see it; its administrators add it). Resources are documents (uploaded to the same storage as chat files), videos (YouTube and Vimeo play inline) or links, in categories. Courses are lessons with text, a video and a handout; they stay drafts until published, and each person's progress is kept.
+**Training and Resource Centre (migration 0010).** Content is DaveUp's (every organization sees it; DaveUp staff add it) or an organization's own (its members see it; its administrators add it). The library is open to everyone signed in: people in no organization see DaveUp's items. Courses still need an organization. Resources are documents (uploaded to the same storage as chat files), videos (YouTube and Vimeo play inline) or links, in categories. Courses are lessons with text, a video and a handout; they stay drafts until published, and each person's progress is kept.
 
 ## Email notifications
 
