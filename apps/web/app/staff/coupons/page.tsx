@@ -10,7 +10,7 @@ import { api, useAction, useApi } from "@/lib/api";
 import { useStaffGuard } from "@/lib/session";
 
 export default function StaffCoupons() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("plans", "billing");
   const list = useApi<CouponDto[]>(ready ? "/staff/coupons" : null);
   const [code, setCode] = useState("");
   const [kind, setKind] = useState<"percent" | "amount">("percent");

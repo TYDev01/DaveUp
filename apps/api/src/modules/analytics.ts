@@ -13,7 +13,7 @@ import { z } from "zod";
 import { HEARD_ABOUT, type HeardAbout, type StaffMarketingDto, type StaffVisitsDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
-import { requireSuperAdmin } from "../lib/context";
+import { requireStaff } from "../lib/context";
 import { parse } from "../lib/errors";
 
 const VisitSchema = z.object({
@@ -84,7 +84,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
   /** Visits over the last `days` days (default 30), counted in DaveUp's time zone. */
   app.get("/staff/visits", async (req): Promise<StaffVisitsDto> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "stats");
     const { days } = parse(z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }), req.query);
     const tz = config.timeZone;
     const today = sql<string>`(now() at time zone ${tz})::date`;
@@ -143,7 +143,7 @@ export async function analyticsRoutes(app: FastifyInstance) {
 
   /** How organizations found DaveUp (payment page answers). */
   app.get("/staff/marketing", async (req): Promise<StaffMarketingDto> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "stats");
     const counts = await ownerDb
       .selectFrom("church")
       .select(["heard_about", (eb) => eb.fn.countAll<string>().as("n")])

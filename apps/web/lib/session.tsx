@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import type { MeDto } from "@daveup/shared";
+import { staffCan, type MeDto, type StaffPermission } from "@daveup/shared";
 import { useApi } from "./api";
 import { draftsBelongTo } from "./drafts";
 
@@ -52,7 +52,7 @@ export function nextStep(me: MeDto | null): string {
   if (!me.person.fullName) return "/profile";
   // DaveUp staff who do not belong to a church go straight to the staff console.
   // "Personal use": the journal, with the organization sheet a tap away.
-  if (!me.membership) return me.personal ? "/journal" : me.person.isSuperAdmin ? "/staff" : "/start";
+  if (!me.membership) return me.personal ? "/journal" : me.person.staff ? "/staff" : "/start";
   if (me.membership.status === "pending" || me.membership.churchStatus === "suspended") return "/pending";
   return me.membership.isAdmin ? "/admin" : "/home";
 }
@@ -62,7 +62,7 @@ export function nextStep(me: MeDto | null): string {
  * when they also belong to an organization ("Back to my organization" is there).
  */
 export function afterSignIn(me: MeDto | null): string {
-  if (me?.person.isSuperAdmin && me.person.fullName) return "/staff";
+  if (me?.person.staff && me.person.fullName) return "/staff";
   return nextStep(me);
 }
 
@@ -70,13 +70,18 @@ function isApprovedMember(me: MeDto | null): boolean {
   return !!me?.person.fullName && me.membership?.status === "approved" && me.membership.churchStatus !== "suspended";
 }
 
-/** Guard for the DaveUp staff console. */
-export function useStaffGuard() {
+/**
+ * Guard for the DaveUp staff console: any staff role, and any of `need` when
+ * given. Staff whose role does not include a page go to the overview.
+ */
+export function useStaffGuard(...need: StaffPermission[]) {
   const { me, loading } = useSession();
   const router = useRouter();
-  const ok = !!me?.person.isSuperAdmin;
+  const staff = me?.person.staff ?? null;
+  const ok = staffCan(staff, ...need);
   useEffect(() => {
-    if (!loading && !ok) router.replace(nextStep(me));
+    if (!loading && !ok) router.replace(staff ? "/staff" : nextStep(me));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, ok, me, router]);
   return { me: ok ? me! : null, ready: !loading && ok };
 }
@@ -97,7 +102,7 @@ export function useGuard(need: "member" | "admin" | "library" | "person" = "memb
     need === "person"
       ? !!me?.person.fullName
       : need === "library"
-        ? isApprovedMember(me) || !!me?.person.isSuperAdmin
+        ? isApprovedMember(me) || staffCan(me?.person.staff, "learn")
         : isApprovedMember(me) && (need === "member" || !!me!.membership!.isAdmin);
   useEffect(() => {
     if (loading) return;

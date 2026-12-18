@@ -18,7 +18,7 @@ import {
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { DB } from "../db/types";
-import { requireAuth, requireSuperAdmin } from "../lib/context";
+import { requireAuth, requireStaff, staffIdsWith } from "../lib/context";
 import { notFound, parse, tooMany } from "../lib/errors";
 import { notify } from "../lib/notify";
 import { publish } from "../lib/realtime";
@@ -46,16 +46,9 @@ function toDto(m: { id: string; from_staff: boolean; body: string; created_at: D
   return { id: m.id, fromStaff: m.from_staff, staffName, body: m.body, createdAt: m.created_at.toISOString() };
 }
 
-/** Everyone with staff access (flagged, or named in server settings with a verified email), except one person. */
+/** Staff who answer support messages, except one person. */
 async function staffIds(db: Kysely<DB>, except: string): Promise<string[]> {
-  const emails = config.superAdminEmails;
-  const rows = await db
-    .selectFrom("person")
-    .select("id")
-    .where("id", "!=", except)
-    .where((eb) => (emails.length ? eb.or([eb("is_super_admin", "=", true), eb.and([eb(sql<string>`lower(email)`, "in", emails), eb("email_verified_at", "is not", null)])]) : eb("is_super_admin", "=", true)))
-    .execute();
-  return rows.map((r) => r.id);
+  return (await staffIdsWith(db, "tickets")).filter((id) => id !== except);
 }
 
 /** Summaries for the staff inbox, newest first. */
@@ -162,14 +155,14 @@ export async function supportRoutes(app: FastifyInstance) {
   // ---- Staff console ----
 
   app.get("/staff/support", async (req): Promise<StaffSupportThreadDto[]> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "tickets");
     const { status } = parse(ListQuery, req.query);
     return staffThreads(status === "all" ? {} : { status });
   });
 
   /** One thread. Opening it marks the person's messages as read by staff. */
   app.get("/staff/support/:personId", async (req): Promise<StaffSupportDetailDto> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "tickets");
     const { personId } = parse(PersonParam, req.params);
     const [thread] = await staffThreads({ personId });
     if (!thread) throw notFound("This person has not written to support");
@@ -180,7 +173,7 @@ export async function supportRoutes(app: FastifyInstance) {
 
   /** Reply as DaveUp Support. The person gets a live update and an email. */
   app.post("/staff/support/:personId/messages", async (req, reply): Promise<SupportMessageDto> => {
-    const staff = await requireSuperAdmin(req);
+    const staff = await requireStaff(req, "tickets");
     const { personId } = parse(PersonParam, req.params);
     const { body } = parse(SupportMessageSchema, req.body);
     const out = await ownerDb.transaction().execute(async (tx) => {
@@ -206,7 +199,7 @@ export async function supportRoutes(app: FastifyInstance) {
 
   /** Close a thread when it is resolved (a new message from the person reopens it). */
   app.post("/staff/support/:personId/status", async (req): Promise<StaffSupportThreadDto> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "tickets");
     const { personId } = parse(PersonParam, req.params);
     const { status } = parse(SupportStatusSchema, req.body);
     const r = await ownerDb.updateTable("support_thread").set({ status }).where("person_id", "=", personId).executeTakeFirst();

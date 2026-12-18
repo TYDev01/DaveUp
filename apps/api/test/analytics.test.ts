@@ -8,6 +8,7 @@ import { closeDbs, ownerDb } from "../src/db/pool";
 import { setEmailSender } from "../src/lib/email";
 import { hmac, newSessionToken } from "../src/lib/crypto";
 import { cleanPath } from "../src/modules/analytics";
+import { staffRole } from "./staff-role";
 
 let app: FastifyInstance;
 type P = { id: string; token: string };
@@ -17,7 +18,7 @@ const UA = { "user-agent": "Mozilla/5.0 (Macintosh) Chrome/131" };
 async function person(name: string, staff = false): Promise<P> {
   const { id } = await ownerDb
     .insertInto("person")
-    .values({ full_name: name, email: `a${++seq}@visits.test`, email_verified_at: new Date(), is_super_admin: staff })
+    .values({ full_name: name, email: `a${++seq}@visits.test`, email_verified_at: new Date(), staff_role_id: staff ? staffRole() : null })
     .returning("id")
     .executeTakeFirstOrThrow();
   const token = newSessionToken();

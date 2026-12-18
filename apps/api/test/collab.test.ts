@@ -525,19 +525,21 @@ describe("staff console", () => {
     expect(detail.recentActivity.map((a: any) => a.action)).toEqual(expect.arrayContaining(["staff.church_suspended", "staff.church_verified"]));
   });
 
-  it("finds people and grants and removes staff access", async () => {
+  it("finds people and gives and removes staff roles", async () => {
     const found = (await call(staff.token, "GET", "/staff/people?q=ada")).body;
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ fullName: "Ada Obi", church: { name: "Grace Chapel" }, isSuperAdmin: false });
+    expect(found[0]).toMatchObject({ fullName: "Ada Obi", church: { name: "Grace Chapel" }, isSuperAdmin: false, staffRole: null });
+    const roles = (await call(staff.token, "GET", "/staff/roles")).body;
+    const agent = roles.find((r: any) => r.key === "support_agent").id;
     // Staff need a verified email.
-    expect((await call(staff.token, "POST", "/staff/super-admins", { personId: ada.personId, grant: true })).status).toBe(400);
+    expect((await call(staff.token, "PUT", `/staff/people/${ada.personId}/role`, { roleId: agent })).status).toBe(400);
     const eve = await emailSignIn("eve@daveup.test", "Eve Staff");
-    expect((await call(staff.token, "POST", "/staff/super-admins", { personId: eve.personId, grant: true })).status).toBe(200);
+    expect((await call(staff.token, "PUT", `/staff/people/${eve.personId}/role`, { roleId: agent })).status).toBe(200);
     expect((await call(eve.token, "GET", "/staff/overview")).status).toBe(200);
-    // Config staff cannot be removed in the app, and nobody removes themselves.
-    expect((await call(eve.token, "POST", "/staff/super-admins", { personId: staff.personId, grant: false })).status).toBe(409);
-    expect((await call(eve.token, "POST", "/staff/super-admins", { personId: eve.personId, grant: false })).status).toBe(400);
-    expect((await call(staff.token, "POST", "/staff/super-admins", { personId: eve.personId, grant: false })).status).toBe(200);
+    // A Support Agent cannot change roles. Config staff cannot be changed in the app, and nobody changes themselves.
+    expect((await call(eve.token, "PUT", `/staff/people/${staff.personId}/role`, { roleId: null })).status).toBe(403);
+    expect((await call(staff.token, "PUT", `/staff/people/${staff.personId}/role`, { roleId: null })).status).toBe(400);
+    expect((await call(staff.token, "PUT", `/staff/people/${eve.personId}/role`, { roleId: null })).status).toBe(200);
     expect((await call(eve.token, "GET", "/staff/overview")).status).toBe(403);
     const staffList = (await call(staff.token, "GET", "/staff/people?staff=1")).body;
     expect(staffList.map((p: any) => p.fullName)).toEqual(["Sam Staff"]);

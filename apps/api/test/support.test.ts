@@ -9,6 +9,7 @@ import { closeDbs, ownerDb } from "../src/db/pool";
 import { setOtpSender } from "../src/lib/otp-sender";
 import { setEmailSender } from "../src/lib/email";
 import { config } from "../src/config";
+import { staffRole } from "./staff-role";
 
 let app: FastifyInstance;
 const sentCodes = new Map<string, string>();
@@ -58,7 +59,7 @@ describe("DaveUp Support", () => {
   it("lets anyone signed in write, with or without an organization", async () => {
     staff = await signIn("Grace Staff");
     staff2 = await signIn("Femi Staff");
-    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "in", [staff.personId, staff2.personId]).execute();
+    await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "in", [staff.personId, staff2.personId]).execute();
     ada = await signIn("Ada Member");
     ben = await signIn("Ben Solo");
     orgName = "Support Chapel";

@@ -93,7 +93,7 @@ export default function Tools() {
                 <T i="users" t="My profile" s="Photo, name, title and birthday" href="/profile" />
                 <T i="tool" t="Account settings" s="Organizations, email, blocked people" href="/account" />
               </Set>
-              {me.person.isSuperAdmin && (
+              {me.person.staff && (
                 <>
                   <Sec>DaveUp staff</Sec>
                   <Set>

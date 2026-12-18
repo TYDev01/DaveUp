@@ -8,7 +8,7 @@ import { useStaffGuard } from "@/lib/session";
 
 /** "How did you know about DaveUp?" answers from the payment page. */
 export default function StaffMarketing() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("stats");
   const m = useApi<StaffMarketingDto>(ready ? "/staff/marketing" : null);
   if (!ready) return <Loading />;
   const d = m.data;

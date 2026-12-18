@@ -7,7 +7,7 @@ import { api, useAction, useApi } from "@/lib/api";
 import { useStaffGuard } from "@/lib/session";
 
 export default function StaffReports() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("mod");
   const res = useApi<ReportDto[]>(ready ? "/staff/reports" : null);
   const { busy, error, run } = useAction();
   if (!ready) return <Loading />;

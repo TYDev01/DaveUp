@@ -15,6 +15,7 @@ import { setEmailSender, type EmailMessage } from "../src/lib/email";
 import { deliverPending } from "../src/lib/notify";
 import { setPaystack, type Paystack, type PaystackTxn } from "../src/lib/paystack";
 import { runBilling } from "../src/modules/billing";
+import { staffRole } from "./staff-role";
 
 let app: FastifyInstance;
 const sentCodes = new Map<string, string>();
@@ -358,7 +359,7 @@ describe("renewals, grace and Basic", () => {
 describe("DaveUp staff", () => {
   it("can grant a plan until a date, and it ends by itself", async () => {
     const staff = await signIn("Staff Person");
-    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "=", staff.personId).execute();
+    await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "=", staff.personId).execute();
     expect((await call(grace.admin.token, "POST", `/staff/churches/${grace.churchId}/plan`, { plan: "campus" })).status).toBe(403);
     const until = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
     const r = await call(staff.token, "POST", `/staff/churches/${grace.churchId}/plan`, { plan: "campus", seats: 10, memberPacks: 2, until, note: "Pilot" });
@@ -374,7 +375,7 @@ describe("DaveUp staff", () => {
 
   it("receives Campus and Network enquiries by email", async () => {
     const staffEmail = "staff@daveup.example";
-    const s = await ownerDb.selectFrom("person").select("id").where("is_super_admin", "=", true).executeTakeFirstOrThrow();
+    const s = await ownerDb.selectFrom("person").select("id").where("staff_role_id", "is not", null).executeTakeFirstOrThrow();
     await ownerDb.updateTable("person").set({ email: staffEmail, email_verified_at: new Date() }).where("id", "=", s.id).execute();
     const r = await call(grace.admin.token, "POST", "/billing/enquiry", { plan: "network", message: "We are a network of 14 churches in Akwa Ibom." });
     expect(r.status).toBe(200);
@@ -390,7 +391,7 @@ describe("coupons", () => {
 
   it("are made by DaveUp staff only", async () => {
     staff = await signIn("Coupon Staff");
-    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "=", staff.personId).execute();
+    await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "=", staff.personId).execute();
     expect((await call(grace.admin.token, "POST", "/staff/coupons", { code: "HALF", kind: "percent", value: 50 })).status).toBe(403);
     const c = await call(staff.token, "POST", "/staff/coupons", { code: "half", kind: "percent", value: 50, payments: 2, maxRedemptions: 5 });
     expect(c.status).toBe(201);
@@ -466,7 +467,7 @@ describe("coupons for chosen plans, saved codes, grants and sales leads (migrati
 
   it("limits a coupon to the plans staff choose", async () => {
     staff = await signIn("Sales Staff");
-    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "=", staff.personId).execute();
+    await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "=", staff.personId).execute();
     expect((await call(staff.token, "POST", "/staff/coupons", { code: "BADPLAN", kind: "percent", value: 10, plans: ["basic"] })).status).toBe(400);
     const c = await call(staff.token, "POST", "/staff/coupons", { code: "CAMPUS20", kind: "percent", value: 20, plans: ["campus", "network"] });
     expect(c.body).toMatchObject({ code: "CAMPUS20", plans: ["campus", "network"] });

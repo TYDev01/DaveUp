@@ -23,7 +23,7 @@ import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
 import { blockedEitherWay, postMessage } from "../lib/chat";
-import { requireAuth, requireMember, requireSuperAdmin } from "../lib/context";
+import { requireAuth, requireMember, requireStaff, staffIdsWith } from "../lib/context";
 import { badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
 import { accessRows, atLeast, entryFor, membersOf, nameOf, targetFor } from "../lib/together";
@@ -362,9 +362,8 @@ export async function togetherRoutes(app: FastifyInstance) {
       .values({ reporter_id: ctx.personId, about_id: b.aboutId, church_id: churchId, reason: b.reason, details: b.details, target_type: b.targetType, target_id: b.targetId, tell_admins: b.tellAdmins && !!churchId })
       .returning("id")
       .executeTakeFirstOrThrow();
-    const emails = config.superAdminEmails;
-    const staff = await ownerDb.selectFrom("person").select("id").where((e) => (emails.length ? e.or([e("is_super_admin", "=", true), e.and([e(sql<string>`lower(email)`, "in", emails), e("email_verified_at", "is not", null)])]) : e("is_super_admin", "=", true))).execute();
-    await notify(ownerDb, null, staff.map((s) => s.id).filter((s) => s !== b.aboutId), "staff.report", { reason: REPORT_REASON_LABEL[b.reason] });
+    const staff = await staffIdsWith(ownerDb, "mod");
+    await notify(ownerDb, null, staff.filter((s) => s !== b.aboutId), "staff.report", { reason: REPORT_REASON_LABEL[b.reason] });
     if (b.tellAdmins && churchId) {
       const admins = await ownerDb.selectFrom("membership").select("person_id").where("church_id", "=", churchId).where("status", "=", "approved").where("is_admin", "=", true).execute();
       await notify(ownerDb, churchId, admins.map((a) => a.person_id).filter((a) => a !== b.aboutId && a !== ctx.personId), "admin.report", { reason: REPORT_REASON_LABEL[b.reason] });
@@ -386,9 +385,9 @@ export async function togetherRoutes(app: FastifyInstance) {
     if (churchId) q = q.where("r.church_id", "=", churchId).where("r.tell_admins", "=", true).where((e) => e.or([e("r.about_id", "is", null), e("r.about_id", "!=", me)]));
     return (await q.execute()).map((r) => ({ id: r.id, reason: r.reason, details: r.details, targetType: r.target_type, targetId: r.target_id, reporterName: r.reporter ?? "Member", aboutName: r.about, churchName: r.church, createdAt: r.created_at.toISOString(), handledAt: r.handled_at?.toISOString() ?? null }));
   };
-  app.get("/staff/reports", async (req) => reports(null, (await requireSuperAdmin(req)).personId));
+  app.get("/staff/reports", async (req) => reports(null, (await requireStaff(req, "mod")).personId));
   app.put("/staff/reports/:id", async (req) => {
-    const { personId } = await requireSuperAdmin(req);
+    const { personId } = await requireStaff(req, "mod");
     const { id } = parse(IdParam, req.params);
     const { handled } = parse(z.object({ handled: z.boolean() }), req.body);
     const r = await ownerDb.updateTable("content_report").set({ handled_at: handled ? new Date() : null, handled_by: handled ? personId : null }).where("id", "=", id).returning(["id", "church_id"]).executeTakeFirst();

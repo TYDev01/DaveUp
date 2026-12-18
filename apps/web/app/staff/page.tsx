@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import type { StaffChurchDto, StaffOverviewDto, StaffVisitsDto } from "@daveup/shared";
+import { staffCan, type StaffChurchDto, type StaffOverviewDto, type StaffVisitsDto } from "@daveup/shared";
 import { fileSize } from "@/components/chat/kit";
 import { fmtDate, StaffScreen } from "@/components/staff/StaffShell";
 import { Card, ErrorText, H1, Loading } from "@/components/ui";
@@ -20,35 +20,38 @@ function Stat({ label, value, href, tone }: { label: string; value: string | num
 export default function StaffOverview() {
   const { me, ready } = useStaffGuard();
   const ov = useApi<StaffOverviewDto>(ready ? "/staff/overview" : null);
-  const waiting = useApi<StaffChurchDto[]>(ready ? "/staff/churches?status=unverified" : null);
-  const visits = useApi<StaffVisitsDto>(ready ? "/staff/visits?days=7" : null);
+  const staff = me?.person.staff ?? null;
+  const orgs = staffCan(staff, "acct", "plans", "billing", "safety", "verify");
+  const stats = staffCan(staff, "stats");
+  const waiting = useApi<StaffChurchDto[]>(ready && orgs ? "/staff/churches?status=unverified" : null);
+  const visits = useApi<StaffVisitsDto>(ready && stats ? "/staff/visits?days=7" : null);
   if (!ready) return <Loading />;
   const o = ov.data;
   return (
     <StaffScreen>
-      <H1 sub="Every organization on DaveUp. Staff see who belongs where and how much DaveUp is used, never messages, files or assessment answers.">Welcome, {me?.person.fullName?.split(" ")[0]}</H1>
+      <H1 sub={`Your role: ${staff?.roleName ?? "Staff"}. Staff see who belongs where and how much DaveUp is used, never messages, files or assessment answers.`}>Welcome, {me?.person.fullName?.split(" ")[0]}</H1>
       <ErrorText>{ov.error?.message}</ErrorText>
       {!o ? (
         <Loading />
       ) : (
         <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Organizations" value={o.churches.total} href="/staff/churches" />
-          <Stat label="Waiting for verification" value={o.churches.unverified} href="/staff/churches?status=unverified" tone={o.churches.unverified ? "warn" : undefined} />
-          <Stat label="Suspended" value={o.churches.suspended} href="/staff/churches?status=suspended" tone={o.churches.suspended ? "danger" : undefined} />
-          <Stat label="People signed up" value={o.people} href="/staff/people" />
+          <Stat label="Organizations" value={o.churches.total} href={orgs ? "/staff/churches" : undefined} />
+          <Stat label="Waiting for verification" value={o.churches.unverified} href={orgs ? "/staff/churches?status=unverified" : undefined} tone={o.churches.unverified ? "warn" : undefined} />
+          <Stat label="Suspended" value={o.churches.suspended} href={orgs ? "/staff/churches?status=suspended" : undefined} tone={o.churches.suspended ? "danger" : undefined} />
+          <Stat label="People signed up" value={o.people} href={staffCan(staff, "acct", "roles") ? "/staff/people" : undefined} />
           <Stat label="Approved members" value={o.approvedMembers} />
           <Stat label="Members waiting for approval" value={o.pendingMembers} />
           <Stat label="Active cells" value={o.cells} />
           <Stat label="Messages, last 7 days" value={o.messagesLast7Days} />
           <Stat label="Calls, last 7 days" value={o.callsLast7Days} />
           <Stat label="Files stored" value={fileSize(o.filesStoredBytes)} />
-          <Stat label="Visitors today" value={visits.data?.today.visitors ?? "…"} href="/staff/visits" />
-          <Stat label="Visitors, last 7 days" value={visits.data?.last7Days.visitors ?? "…"} href="/staff/visits" />
+          {stats && <Stat label="Visitors today" value={visits.data?.today.visitors ?? "…"} href="/staff/visits" />}
+          {stats && <Stat label="Visitors, last 7 days" value={visits.data?.last7Days.visitors ?? "…"} href="/staff/visits" />}
         </div>
       )}
 
-      <h2 className="mb-3 text-[20px] font-extrabold text-ink">Waiting for verification</h2>
-      {waiting.loading ? (
+      {orgs && <h2 className="mb-3 text-[20px] font-extrabold text-ink">Waiting for verification</h2>}
+      {!orgs ? null : waiting.loading ? (
         <Loading />
       ) : (waiting.data ?? []).length === 0 ? (
         <Card tone="soft">

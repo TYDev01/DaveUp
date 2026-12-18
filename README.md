@@ -292,7 +292,7 @@ npm run typecheck   # all workspaces
 
 **Spaces** (everyone): General, departments, cells, channels and topics, direct and group chats, meetings, check-ins, shared files and voice and video calls. See [Spaces, calls and files](#spaces-calls-and-files).
 
-**DaveUp staff console** (super administrators): verify, suspend and reinstate churches, change plans, find people, grant staff access. See [DaveUp staff console](#daveup-staff-console).
+**DaveUp staff console** (by staff role): verify, suspend and reinstate churches, change plans, find people, give staff roles. See [DaveUp staff console](#daveup-staff-console).
 
 ## Spaces, calls and files
 
@@ -409,13 +409,37 @@ The staff console (`/staff`) is for DaveUp's own team, not churches.
 
 - **Overview:** churches by status, people, members, cells, and messages, calls and storage used.
 - **Churches:** search and filter. Verify a new church, suspend it (a reason is required), or reinstate it. A suspended church's members see "Access paused" and the API refuses their requests; nothing is deleted. The church's administrators are emailed on verify, suspend and reinstate. Change the plan.
-- **People & staff:** find anyone by name, email or phone, and give or remove staff access. Staff need a verified email.
+- **People & staff:** find anyone by name, email or phone, and choose each staff member's role (or "Not staff"). Staff need a verified email.
+- **Roles:** the built-in roles and any custom roles, with what each one allows.
 - **Sales leads:** every "Talk to us" request becomes a lead (New, Contacted, Won, Lost), with the organization's message, contact details and staff notes. A second request from the same organization is added to its open lead instead of making a new one. DaveUp staff are still emailed about each request.
 - **Activity:** every staff action, newest first. Everything is in the audit log.
 
 Staff see who belongs where and how much DaveUp is used. They never see message text, files, assessment answers, reflections or meeting notes.
 
-**The first staff member:** set `SUPER_ADMIN_EMAILS=you@example.org` on the API and sign in with that email. Staff named there can't be removed from inside the app; others can be added and removed in the console. Staff who are not in a church land in the staff console after signing in; staff who are church members reach it from the sidebar or Account settings.
+**Roles and permissions (migration 0034).** Each staff member has one role (`person.staff_role_id`), and a role is a set of permissions. The API checks them on every staff route and the console hides what a role can't use.
+
+| Permission | Allows |
+| --- | --- |
+| `tickets` | Support inbox |
+| `acct` | Look up organizations and people, rename organizations |
+| `plans` | Set plans, coupons, sales leads |
+| `billing` | Billing views, coupons, sales leads |
+| `safety` | Suspend and reinstate organizations |
+| `verify` | Verify organizations |
+| `mod` | Reports about people and content |
+| `learn` | DaveUp training and library |
+| `stats` | Visits and marketing figures |
+| `roles` | Staff roles and who has them, the staff activity log |
+| `ideas`, `draft`, `approve`, `ads`, `music`, `tech` | Reserved for features not built yet |
+
+- Eleven built-in roles: Super Admin (everything), Support Agent, Support Lead, Billing and Finance, Safety, Community Manager, Moderator, Technical, Content, Partnerships and Analyst. Built-in roles can't be changed or deleted; custom roles can be made, edited and deleted (not while someone has the role).
+- Someone with `roles` can only give, change or remove roles whose permissions they hold themselves, and never their own.
+- There must always be at least two Super Admins (`MIN_SUPER_ADMINS`); the last two can't be moved to another role.
+- Emails about new reports, support messages and sales enquiries go to staff whose role covers them.
+- No permission opens journals, prayer requests, assessment answers or chats.
+- Migration 0034 replaced the old `person.is_super_admin` flag: everyone who had it became a Super Admin.
+
+**The first staff member:** set `SUPER_ADMIN_EMAILS=you@example.org` on the API and sign in with that email. People named there are always Super Admins and can't be changed from inside the app; others get their roles in the console. Staff who are not in a church land in the staff console after signing in; staff who are church members reach it from the sidebar or Account settings.
 
 ## Organizations, Journal, Training and Resources
 
@@ -550,7 +574,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
 | `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
-| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/activity` | DaveUp staff console |
+| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/activity` | DaveUp staff console |
 
 Administrators land in the Church console after signing in. A "Member app" link takes them to the member side if they also disciple people.
 

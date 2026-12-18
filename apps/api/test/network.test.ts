@@ -9,6 +9,7 @@ import { setOtpSender } from "../src/lib/otp-sender";
 import { setEmailSender, type EmailMessage } from "../src/lib/email";
 import { deliverPending } from "../src/lib/notify";
 import { runBilling } from "../src/modules/billing";
+import { staffRole } from "./staff-role";
 
 let app: FastifyInstance;
 const sentCodes = new Map<string, string>();
@@ -101,7 +102,7 @@ let tokenA: string;
 describe("setting up a network", () => {
   it("starts when DaveUp staff put an organization on the Network plan", async () => {
     staff = await signIn("Network Staff");
-    await ownerDb.updateTable("person").set({ is_super_admin: true }).where("id", "=", staff.personId).execute();
+    await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "=", staff.personId).execute();
     owner = await org("Owner Ministries");
     expect((await call(owner.admin.token, "GET", "/network")).body).toEqual({ role: "none" });
     const g = await call(staff.token, "POST", `/staff/churches/${owner.churchId}/plan`, { plan: "network", seats: 20, billing: "billed" });

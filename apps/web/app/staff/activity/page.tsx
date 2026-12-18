@@ -6,7 +6,7 @@ import { useApi } from "@/lib/api";
 import { useStaffGuard } from "@/lib/session";
 
 export default function StaffActivity() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("roles");
   const log = useApi<StaffAuditDto[]>(ready ? "/staff/audit" : null);
   if (!ready) return <Loading />;
   return (

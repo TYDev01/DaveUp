@@ -57,9 +57,9 @@ export function mainNav(): NavItem[] {
   ];
 }
 
-/** DaveUp staff (super administrators): the staff console. */
+/** DaveUp staff (any staff role): the staff console. */
 export function staffNav(me: MeDto | null): NavItem[] {
-  if (!me?.person.isSuperAdmin) return [];
+  if (!me?.person.staff) return [];
   return [{ href: "/staff", label: "DaveUp staff", short: "Staff", icon: icons.staff }];
 }
 
