@@ -1,12 +1,13 @@
 "use client";
-// Choose a plan and pay. Priced per leader: a new plan starts with 1 to 3
-// leaders, and more can be added once it is active (Standard up to 24, Pro up
-// to 25). Coupons made by DaveUp staff take money off.
+// Choose a plan and pay. Priced per leader: Pro starts with 5 leaders, and
+// more can be added in groups of 5 once it is active. Coupons made by DaveUp
+// staff take money off.
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   HEARD_ABOUT,
   HEARD_ABOUT_LABEL,
+  MAX_SEATS,
   MEMBERS_PER_LEADER,
   PLAN_INFO,
   START_MAX_LEADERS,
@@ -25,21 +26,32 @@ import { fmtDate } from "@/components/console/billing";
 import { api, ApiError, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
 
-function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
-  const set = (n: number) => onChange(Math.max(min, Math.min(max, Number.isFinite(n) ? Math.round(n) : min)));
+/** Round up to a whole number of groups, within min and max. */
+const fit = (n: number, min: number, max: number, step: number) => Math.max(min, Math.min(max - (max % step), Math.ceil((Number.isFinite(n) ? n : min) / step) * step));
+
+function Stepper({ label, value, min, max, step, onChange }: { label: string; value: number; min: number; max: number; step: number; onChange: (n: number) => void }) {
+  // Typing is a draft until the field is left (or Enter), then it snaps to a group of `step`.
+  const [draft, setDraft] = useState<string | null>(null);
+  const set = (n: number) => onChange(fit(n, min, max, step));
+  const commit = () => {
+    if (draft !== null) set(Number(draft) || min);
+    setDraft(null);
+  };
   return (
     <div className="flex items-center gap-2">
-      <button type="button" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => set(value - 1)} className="h-11 w-11 rounded-full border border-surface-line text-[22px] font-bold text-ink disabled:opacity-40">
+      <button type="button" aria-label={`Fewer ${label}`} disabled={value <= min} onClick={() => set(value - step)} className="h-11 w-11 rounded-full border border-surface-line text-[22px] font-bold text-ink disabled:opacity-40">
         −
       </button>
       <input
         aria-label={label}
         inputMode="numeric"
-        value={value}
-        onChange={(e) => set(Number(e.target.value.replace(/\D/g, "")) || min)}
+        value={draft ?? value}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && commit()}
         className="h-11 w-16 rounded-2xl glass-card text-center text-[18px] font-extrabold text-ink"
       />
-      <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => set(value + 1)} className="h-11 w-11 rounded-full border border-surface-line text-[22px] font-bold text-ink disabled:opacity-40">
+      <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => set(value + step)} className="h-11 w-11 rounded-full border border-surface-line text-[22px] font-bold text-ink disabled:opacity-40">
         +
       </button>
     </div>
@@ -69,7 +81,7 @@ export default function ChangePlan() {
   const router = useRouter();
   const billing = useApi<BillingDto>(ready ? "/billing" : null);
   const { busy, error, run } = useAction();
-  const [plan, setPlan] = useState<SelfServePlan>("standard");
+  const [plan, setPlan] = useState<SelfServePlan>("pro");
   const [interval, setPeriod] = useState<BillingInterval>("month");
   const [seats, setSeats] = useState(1);
   const [quote, setQuote] = useState<BillingQuoteDto | null>(null);
@@ -89,18 +101,22 @@ export default function ChangePlan() {
     setStarted(true);
     const wanted = new URLSearchParams(window.location.search).get("plan");
     if (b.status !== "free" && (b.plan === "standard" || b.plan === "pro")) {
-      setPlan(b.plan);
-      setSeats(b.seats);
+      // Older subscriptions can have any number of leaders: show the nearest group of 5.
+      setPlan("pro");
+      setSeats(fit(b.seats, PLAN_INFO.pro.minLeaders, MAX_SEATS, PLAN_INFO.pro.seatStep));
       if (b.interval) setPeriod(b.interval);
-    } else if (wanted === "basic" || wanted === "standard" || wanted === "pro") {
-      setPlan(wanted);
+    } else {
+      if (wanted === "basic" || wanted === "pro") setPlan(wanted);
+      setSeats(PLAN_INFO.pro.minLeaders);
     }
   }, [b, started]);
 
-  const maxSeats = plan === "basic" ? 1 : active ? (PLAN_INFO[plan].maxLeaders ?? 1) : START_MAX_LEADERS;
+  const minSeats = PLAN_INFO[plan].minLeaders;
+  const step = PLAN_INFO[plan].seatStep;
+  const maxSeats = plan === "basic" ? 1 : active ? (PLAN_INFO[plan].maxLeaders ?? MAX_SEATS) : START_MAX_LEADERS;
   const choose = (p: SelfServePlan) => {
     setPlan(p);
-    setSeats((n) => (p === "basic" ? 1 : Math.min(Math.max(n, 1), active ? (PLAN_INFO[p].maxLeaders ?? 1) : START_MAX_LEADERS)));
+    setSeats((n) => (p === "basic" ? 1 : fit(n, PLAN_INFO[p].minLeaders, active ? (PLAN_INFO[p].maxLeaders ?? MAX_SEATS) : START_MAX_LEADERS, PLAN_INFO[p].seatStep)));
   };
 
   // Price for the current choice, from the server (it knows the credit for unused time and the coupon).
@@ -126,7 +142,7 @@ export default function ChangePlan() {
   }
 
   const yearly = interval === "year";
-  const per = (p: "standard" | "pro") => naira(yearly ? PLAN_INFO[p].leaderYearKobo : PLAN_INFO[p].leaderMonthKobo);
+  const per = (p: "pro") => naira(yearly ? PLAN_INFO[p].leaderYearKobo : PLAN_INFO[p].leaderMonthKobo);
   const needEmail = !b.billingEmail && !me!.person.email;
 
   const go = () =>
@@ -167,11 +183,8 @@ export default function ChangePlan() {
             <PlanCard title="Basic" price="Free forever" note="No card needed" selected={plan === "basic"} onChoose={() => choose("basic")}>
               1 leader and up to 3 members. Unlimited departments and cells, journal and assessments. 1 GB storage.
             </PlanCard>
-            <PlanCard title="Standard" price={`${per("standard")} / leader / ${interval}`} note={`1 to ${PLAN_INFO.standard.maxLeaders} leaders`} selected={plan === "standard"} onChoose={() => choose("standard")}>
-              For a growing organization, fellowship or coaching group. {MEMBERS_PER_LEADER} members per leader, 2 GB storage per leader.
-            </PlanCard>
-            <PlanCard title="Pro" price={`${per("pro")} / leader / ${interval}`} note={`1 to ${PLAN_INFO.pro.maxLeaders} leaders`} selected={plan === "pro"} onChoose={() => choose("pro")}>
-              For large and multi-site organizations. Everything in Standard, 5 GB storage per leader.
+            <PlanCard title="Pro" price={`${per("pro")} / leader / ${interval}`} note={`From ${PLAN_INFO.pro.minLeaders} leaders, in groups of ${PLAN_INFO.pro.seatStep}`} selected={plan === "pro"} onChoose={() => choose("pro")}>
+              For growing organizations, fellowships and coaching groups. {MEMBERS_PER_LEADER} members per leader, leader insight, group training, organization reports and paid access for your programs.
             </PlanCard>
             <a href="/admin/billing/talk?plan=campus" className="block rounded-card glass-card p-5 hover:border-brand-line">
               <div className="flex items-baseline justify-between gap-2">
@@ -179,15 +192,15 @@ export default function ChangePlan() {
                 <span className="text-[18px] font-extrabold text-brand">Talk to us</span>
               </div>
               <p className="mt-1 text-[14px] font-semibold text-ok">{naira(PLAN_INFO.campus.leaderMonthKobo)} per leader a month</p>
-              <p className="mt-2 text-[15px] text-ink-muted">Standard features at a student rate, for campus fellowships and student groups.</p>
+              <p className="mt-2 text-[15px] text-ink-muted">For verified campus fellowships and student groups. From {PLAN_INFO.campus.minLeaders} leaders, in groups of {PLAN_INFO.campus.seatStep}.</p>
             </a>
             <a href="/admin/billing/talk?plan=network" className="block rounded-card glass-card p-5 hover:border-brand-line">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[20px] font-extrabold text-ink">Network</span>
                 <span className="text-[18px] font-extrabold text-brand">Talk to us</span>
               </div>
-              <p className="mt-1 text-[14px] font-semibold text-ok">From {naira(PLAN_INFO.network.leaderMonthKobo)} per leader a month</p>
-              <p className="mt-2 text-[15px] text-ink-muted">Denominations, ministries and training programs, on an annual contract.</p>
+              <p className="mt-1 text-[14px] font-semibold text-ok">{naira(PLAN_INFO.network.leaderMonthKobo)} per leader a month</p>
+              <p className="mt-2 text-[15px] text-ink-muted">Denominations, ministries and training programs. One contract and one invoice, from {PLAN_INFO.network.minLeaders} leaders across at least 5 organizations.</p>
             </a>
           </div>
         </div>
@@ -201,10 +214,10 @@ export default function ChangePlan() {
                   <p className="text-[17px] font-bold text-ink">Leaders</p>
                   <p className="mt-0.5 text-[14px] text-ink-muted">
                     People who disciple others. You have {b.usage.disciplers} now.{" "}
-                    {active ? `Up to ${PLAN_INFO[plan].maxLeaders} on ${plan === "pro" ? "Pro" : "Standard"}.` : `Start with up to ${START_MAX_LEADERS}; add more once your plan is active.`}
+                    {active ? `Leaders come in groups of ${step}. Added leaders are charged for the rest of this period; fewer leaders start at renewal.` : `Start with ${START_MAX_LEADERS}; add more in groups of ${step} once your plan is active.`}
                   </p>
                 </div>
-                <Stepper label="leaders" value={Math.min(seats, maxSeats)} min={1} max={maxSeats} onChange={setSeats} />
+                <Stepper label="leaders" value={fit(seats, minSeats, maxSeats, step)} min={minSeats} max={maxSeats} step={step} onChange={setSeats} />
               </div>
             </Card>
           )}

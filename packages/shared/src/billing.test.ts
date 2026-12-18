@@ -3,52 +3,57 @@ import { BillingSelectionSchema, addInterval, changeStartsNow, limitsFor, naira,
 
 describe("per-leader prices", () => {
   it("charges per leader seat, plus member packs", () => {
-    expect(periodPrice({ plan: "standard", interval: "month", seats: 5, memberPacks: 0 })).toBe(25_000_00);
-    expect(periodPrice({ plan: "standard", interval: "month", seats: 5, memberPacks: 2 })).toBe(28_600_00);
-    expect(periodPrice({ plan: "pro", interval: "month", seats: 25, memberPacks: 0 })).toBe(162_500_00);
+    expect(periodPrice({ plan: "pro", interval: "month", seats: 5, memberPacks: 0 })).toBe(25_000_00);
+    expect(periodPrice({ plan: "pro", interval: "month", seats: 5, memberPacks: 2 })).toBe(28_600_00);
+    expect(periodPrice({ plan: "pro", interval: "month", seats: 25, memberPacks: 0 })).toBe(125_000_00);
+    expect(periodPrice({ plan: "campus", interval: "month", seats: 10, memberPacks: 0 })).toBe(25_000_00);
     expect(periodPrice({ plan: "basic", interval: "month", seats: 1, memberPacks: 0 })).toBe(0);
   });
 
   it("charges the yearly seat price, and 10 months for packs", () => {
-    expect(periodPrice({ plan: "standard", interval: "year", seats: 5, memberPacks: 1 })).toBe(250_000_00 + 18_000_00);
+    expect(periodPrice({ plan: "pro", interval: "year", seats: 5, memberPacks: 1 })).toBe(250_000_00 + 18_000_00);
   });
 
   it("formats Naira", () => {
     expect(naira(5_000_00)).toBe("₦5,000");
   });
 
-  it("allows 1 to 24 leaders on Standard and 1 to 25 on Pro, and Basic's fixed size", () => {
+  it("sells Pro from 5 leaders in groups of 5, Basic at its fixed size, and Standard no more", () => {
     const ok = (plan: string, seats: number) => BillingSelectionSchema.safeParse({ plan, interval: "month", seats, memberPacks: 0 }).success;
-    expect(ok("standard", 1)).toBe(true);
-    expect(ok("standard", 24)).toBe(true);
-    expect(ok("standard", 25)).toBe(false);
-    expect(ok("pro", 25)).toBe(true);
-    expect(ok("pro", 26)).toBe(false);
+    expect(ok("pro", 5)).toBe(true);
+    expect(ok("pro", 10)).toBe(true);
+    expect(ok("pro", 500)).toBe(true);
+    expect(ok("pro", 1)).toBe(false);
+    expect(ok("pro", 4)).toBe(false);
+    expect(ok("pro", 7)).toBe(false);
+    expect(ok("basic", 1)).toBe(true);
     expect(ok("basic", 2)).toBe(false);
+    expect(ok("standard", 5)).toBe(false);
+    expect(ok("campus", 10)).toBe(false);
   });
 });
 
 describe("plan limits", () => {
   it("gives 12 members per leader plus packs, and leaves cells unlimited", () => {
     expect(limitsFor("basic", 1, 0)).toEqual({ disciplers: 1, disciples: 3, cells: null });
-    expect(limitsFor("standard", 5, 0)).toEqual({ disciplers: 5, disciples: 60, cells: null });
-    expect(limitsFor("standard", 5, 2)).toEqual({ disciplers: 5, disciples: 84, cells: null });
+    expect(limitsFor("pro", 5, 0)).toEqual({ disciplers: 5, disciples: 60, cells: null });
+    expect(limitsFor("pro", 5, 2)).toEqual({ disciplers: 5, disciples: 84, cells: null });
     expect(limitsFor("network", 0, 0)).toEqual({ disciplers: null, disciples: null, cells: null });
   });
 
   it("labels a subscription", () => {
-    expect(subscriptionLabel("standard", 8, 2)).toBe("Standard, 8 leaders and 2 member packs");
+    expect(subscriptionLabel("pro", 10, 2)).toBe("Pro, 10 leaders and 2 member packs");
     expect(subscriptionLabel("basic", 1, 0)).toBe("Basic");
   });
 });
 
 describe("changing plan", () => {
-  const std = { plan: "standard" as const, seats: 5, memberPacks: 0, interval: "month" as const };
+  const std = { plan: "pro" as const, seats: 5, memberPacks: 0, interval: "month" as const };
   it("starts upgrades now and keeps downgrades for the end of the period", () => {
     expect(changeStartsNow(std, { ...std, seats: 6 })).toBe(true);
     expect(changeStartsNow(std, { ...std, memberPacks: 1 })).toBe(true);
     expect(changeStartsNow(std, { ...std, interval: "year" })).toBe(true);
-    expect(changeStartsNow(std, { ...std, plan: "pro", seats: 25 })).toBe(true);
+    expect(changeStartsNow(std, { ...std, plan: "network", seats: 100 })).toBe(true);
     expect(changeStartsNow({ ...std, seats: 8 }, std)).toBe(false);
     expect(changeStartsNow({ ...std, seats: 8 }, { ...std, seats: 6, memberPacks: 3 })).toBe(false);
     expect(changeStartsNow(std, { plan: "basic", seats: 1, memberPacks: 0, interval: "month" })).toBe(false);

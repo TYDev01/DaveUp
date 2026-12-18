@@ -195,7 +195,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
               </div>
             )}
             <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(planLabel) as ChurchPlan[]).map((p) => (
+              {(Object.keys(planLabel) as ChurchPlan[]).filter((p) => p !== "standard").map((p) => (
                 <button
                   key={p}
                   disabled={busy}

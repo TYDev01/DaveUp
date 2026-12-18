@@ -584,11 +584,21 @@ export async function billingRoutes(app: FastifyInstance) {
     return billingDto(ctx.membership.churchId);
   });
 
+  /** Paid plans never go below the leaders an organization has in use. */
+  async function checkSeatsInUse(db: Db, churchId: string, sel: BillingSelection): Promise<void> {
+    if (sel.plan === "basic") return;
+    const { disciplers } = await churchUsage(db, churchId);
+    if (sel.seats < disciplers) {
+      throw badRequest("SEATS_IN_USE", `You have ${disciplers} leaders. Choose at least ${disciplers} leader seats, or remove leaders first.`);
+    }
+  }
+
   /** What a change would cost now, or when it would start. */
   app.post("/billing/quote", async (req): Promise<BillingQuoteDto> => {
     const ctx = await requireAdmin(req);
     const sel = parse(BillingSelectionSchema, req.body);
     const now = new Date();
+    await checkSeatsInUse(ownerDb, ctx.membership.churchId, sel);
     const b = await billingRow(ownerDb, ctx.membership.churchId);
     const { coupon, error } = await couponFor(ownerDb, sel.couponCode, ctx.membership.churchId, now);
     const { periodStartsAt: _, ...q } = quoteFor(b, sel, now, coupon, error);
@@ -602,6 +612,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const churchId = ctx.membership.churchId;
     const now = new Date();
 
+    await checkSeatsInUse(ownerDb, churchId, sel);
     const prepared = await ownerDb.transaction().execute(async (tx) => {
       const b = await billingRow(tx, churchId, true);
       const { coupon, error: couponError } = await couponFor(tx, sel.couponCode, churchId, now);

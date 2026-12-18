@@ -1,205 +1,525 @@
 "use client";
-// Behaviour for the DaveUp.html homepage: the monthly/yearly price switch, the
-// rotating quotes, "Open DaveUp" for people already signed in, and the
-// light/dark choice made in the app (otherwise the device setting decides).
+// Behaviour for the DaveUpN.html homepage, ported from the design's scripts:
+// scroll reveal and counters, the progress bar, the interactive Home screen in
+// the hero, the scrolling story, the mixer, Academy and Library previews, and
+// the monthly/yearly price switch. Plus, for people already signed in, buttons
+// that open the app. Light or dark follows html[data-site-theme] (lib/theme).
 import { useEffect } from "react";
 import { nextStep, useSession } from "@/lib/session";
+
+const qsa = (root: ParentNode, sel: string): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(sel));
 
 export function HomeScripts() {
   const { me, loading } = useSession();
 
-  // Light or dark: the app's choice, if the person made one.
   useEffect(() => {
     const root = document.querySelector<HTMLElement>(".dvh");
     if (!root) return;
-    try {
-      const t = localStorage.getItem("daveup.theme");
-      if (t === "light" || t === "dark") root.dataset.theme = t;
-    } catch {}
-  }, []);
+    const ac = new AbortController();
+    const on = { signal: ac.signal } as const;
+    const passive = { signal: ac.signal, passive: true } as const;
+    const timers: Array<ReturnType<typeof setInterval>> = [];
+    const observers: IntersectionObserver[] = [];
+    const rm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fine = matchMedia("(pointer:fine)").matches;
+    const d = document;
 
-  // Motion: hero entrance (CSS), scroll reveal and counting numbers. Off for reduced motion.
-  useEffect(() => {
-    const root = document.querySelector<HTMLElement>(".dvh");
-    if (!root || matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
-    root.classList.add("anim");
-    const groups = [
-      ".sec .eyebrow",
-      ".sec h2",
-      ".sec .lead",
-      ".sub-h",
-      ".bento > *",
-      ".scene",
-      ".steps > li",
-      ".who",
-      ".why",
-      ".plan",
-      ".addon",
-      ".gen > div",
-      ".faq > details",
-      ".qwrap",
-      ".cta h2",
-      ".cta .cta-row",
-      ".cta p",
-      "footer .wrap > *",
-    ];
-    const els: HTMLElement[] = [];
-    for (const sel of groups) {
-      root.querySelectorAll<HTMLElement>(sel).forEach((el) => {
-        if (el.closest(".hero") || el.hasAttribute("data-rv")) return;
-        // Stagger siblings that come in together.
-        const sibs = el.parentElement ? Array.from(el.parentElement.children).filter((c) => c.matches(sel)) : [];
-        const n = Math.max(0, sibs.indexOf(el));
-        el.dataset.rv = "";
-        el.style.setProperty("--rv", `${Math.min(n, 8) * 90}ms`);
-        els.push(el);
+    // ---- Reveal on scroll, counting numbers, progress bar, header shadow, hero tilt ----
+    root.classList.add("js");
+    const sel =
+      ".swap,.hl,.prem .pt,.prem .pp,.sec h2,.sec .eyebrow,.sec .lead,.tile,.plan,.steps li,.who,.scene,.area,.toggle,.cmp,.addon,.faq details,.qwrap,.gen div,.mult svg,.cta h2,.cta .sub,.cta .cta-row";
+    const els = qsa(root, sel);
+    els.forEach((e) => {
+      e.classList.add("rv");
+      const sib = e.parentElement ? Array.prototype.indexOf.call(e.parentElement.children, e) : 0;
+      e.style.setProperty("--d", `${Math.min(sib, 6) * 0.08}s`);
+    });
+    const count = (el: Element) => {
+      const t = el.getAttribute("data-to");
+      if (!t) return;
+      const n = parseInt(t.replace(/,/g, ""), 10);
+      let st: number | null = null;
+      const f = (ts: number) => {
+        if (st === null) st = ts;
+        const p = Math.min((ts - st) / 1400, 1);
+        el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))).toLocaleString("en-US");
+        if (p < 1) requestAnimationFrame(f);
+      };
+      requestAnimationFrame(f);
+    };
+    qsa(root, ".gen b").forEach((b) => b.getAttribute("data-to") ?? b.setAttribute("data-to", b.textContent ?? ""));
+    if ("IntersectionObserver" in window && !rm) {
+      const io = new IntersectionObserver(
+        (en) =>
+          en.forEach((x) => {
+            if (!x.isIntersecting) return;
+            x.target.classList.add("in");
+            const c = x.target.querySelector("[data-to]");
+            if (x.target.hasAttribute("data-to")) count(x.target);
+            else if (c) count(c);
+            io.unobserve(x.target);
+          }),
+        { threshold: 0.15, rootMargin: "0px 0px -6% 0px" },
+      );
+      els.forEach((e) => io.observe(e));
+      observers.push(io);
+    } else els.forEach((e) => e.classList.add("in"));
+
+    const nav = root.querySelector<HTMLElement>(".nav");
+    const prog = root.querySelector<HTMLElement>("#prog");
+    const onScrollBar = () => {
+      const y = window.scrollY || 0;
+      const h = d.documentElement.scrollHeight - innerHeight;
+      nav?.classList.toggle("sc", y > 8);
+      if (prog) prog.style.transform = `scaleX(${h > 0 ? y / h : 0})`;
+    };
+    window.addEventListener("scroll", onScrollBar, passive);
+    onScrollBar();
+
+    const hero = root.querySelector<HTMLElement>(".hero");
+    const ph = root.querySelector<HTMLElement>(".hph");
+    if (hero && !rm && fine) {
+      hero.addEventListener(
+        "pointermove",
+        (e) => {
+          const r = hero.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width;
+          const y = (e.clientY - r.top) / r.height;
+          hero.style.setProperty("--mx", `${x * 100}%`);
+          hero.style.setProperty("--my", `${y * 100}%`);
+          if (ph) {
+            ph.style.setProperty("--ry", `${(x - 0.5) * 12}deg`);
+            ph.style.setProperty("--rx", `${(0.5 - y) * 8}deg`);
+          }
+        },
+        on,
+      );
+      hero.addEventListener(
+        "pointerleave",
+        () => {
+          ph?.style.setProperty("--ry", "0deg");
+          ph?.style.setProperty("--rx", "0deg");
+        },
+        on,
+      );
+    }
+
+    // ---- The scrolling story: the phone shows the step in view ----
+    const steps = qsa(root, ".stp");
+    const scr = qsa(root, ".sph .scr");
+    const setS = (i: number) => {
+      steps.forEach((e, k) => e.classList.toggle("on", k === i));
+      scr.forEach((e, k) => e.classList.toggle("on", k === i));
+    };
+    if ("IntersectionObserver" in window && steps.length) {
+      const o = new IntersectionObserver((en) => en.forEach((x) => x.isIntersecting && setS(Number(x.target.getAttribute("data-s")))), {
+        rootMargin: "-42% 0px -42% 0px",
+      });
+      steps.forEach((e) => o.observe(e));
+      observers.push(o);
+    }
+    window.addEventListener("scroll", () => hero?.style.setProperty("--sy", String(Math.min(window.scrollY, 700))), passive);
+    const ch = qsa(root, "#hch i");
+    let ci = 0;
+    if (!rm && ch.length) {
+      timers.push(
+        setInterval(() => {
+          ci = (ci + 1) % ch.length;
+          ch.forEach((e, k) => e.classList.toggle("on", k === ci));
+        }, 2600),
+      );
+    }
+    const hlist = root.querySelector<HTMLElement>("#hlist");
+    if (!rm && hlist) {
+      timers.push(
+        setInterval(() => {
+          const r = hlist.lastElementChild as HTMLElement | null;
+          if (!r) return;
+          hlist.insertBefore(r, hlist.firstChild);
+          r.classList.remove("new");
+          void r.offsetWidth;
+          r.classList.add("new");
+        }, 7000),
+      );
+    }
+
+    // ---- Monthly or yearly prices ----
+    const tgs = qsa(root, ".tg");
+    const setMode = (mode: string) => {
+      qsa(root, "[data-m]").forEach((el) => (el.textContent = el.getAttribute(mode === "y" ? "data-y" : "data-m")));
+      tgs.forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === mode)));
+    };
+    tgs.forEach((b) => b.addEventListener("click", () => setMode(b.getAttribute("data-mode") ?? "m"), on));
+
+    // ---- The Home screen in the hero: Team and Pitch views, people, quick updates ----
+    let hmq: ((i: number) => void) | null = null;
+    let hmstop: (() => void) | null = null;
+    let hmScroll = false;
+    const hm = root.querySelector<HTMLElement>(".hmscr");
+    if (hm) {
+      const map = hm.querySelector<HTMLElement>(".hm-map")!;
+      const avs = qsa(map, ".hm-av");
+      const tip = map.querySelector<HTMLElement>(".hm-tip")!;
+      const role = ["Department lead", "Team lead", "Mentor", "Member", "Member", "Team lead", "Member", "Member", "Owner"];
+      const team = avs.map((a) => ({ l: parseFloat(a.style.left), t: parseFloat(a.style.top), w: parseFloat(a.style.width) }));
+      const pit: Array<[number, number]> = [[80, 52], [170, 52], [50, 128], [125, 118], [200, 128], [55, 200], [125, 196], [195, 200], [125, 258]];
+      const hideTip = () => {
+        tip.classList.remove("on");
+        avs.forEach((x) => x.classList.remove("sel"));
+      };
+      const place = (mode: "p" | "t") => {
+        avs.forEach((a, i) => {
+          const spot = team[i];
+          const p = pit[i];
+          const w = spot ? spot.w : 40;
+          if (mode === "p" && p) {
+            a.style.left = `${p[0] - w / 2}px`;
+            a.style.top = `${p[1] - w / 2}px`;
+          } else if (spot) {
+            a.style.left = `${spot.l}px`;
+            a.style.top = `${spot.t}px`;
+          }
+        });
+        hideTip();
+      };
+      const views = qsa(hm, ".hm-tg span");
+      views.forEach((t, k) => {
+        t.setAttribute("role", "tab");
+        t.tabIndex = 0;
+        const go = () => {
+          views.forEach((x, j) => x.classList.toggle("on", j === k));
+          hm.classList.toggle("pitch", k === 1);
+          place(k === 1 ? "p" : "t");
+        };
+        t.addEventListener("click", go, on);
+        t.addEventListener(
+          "keydown",
+          (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              go();
+            }
+          },
+          on,
+        );
+      });
+      const showTip = (a: HTMLElement) => {
+        const i = avs.indexOf(a);
+        const mr = map.getBoundingClientRect();
+        const ar = a.getBoundingClientRect();
+        tip.replaceChildren();
+        const b = d.createElement("b");
+        b.textContent = a.getAttribute("aria-label");
+        const s = d.createElement("small");
+        s.textContent = role[i] || "New member";
+        tip.append(b, s);
+        tip.style.left = `${Math.max(40, Math.min(mr.width - 40, ar.left - mr.left + ar.width / 2))}px`;
+        tip.style.top = `${ar.top - mr.top}px`;
+        tip.classList.add("on");
+        avs.forEach((x) => x.classList.toggle("sel", x === a));
+      };
+      const bind = (a: HTMLElement) => {
+        a.addEventListener("pointerenter", () => showTip(a), on);
+        a.addEventListener("focus", () => showTip(a), on);
+        a.addEventListener(
+          "click",
+          (e) => {
+            e.stopPropagation();
+            showTip(a);
+          },
+          on,
+        );
+        a.addEventListener("pointerleave", hideTip, on);
+        a.addEventListener("blur", hideTip, on);
+      };
+      avs.forEach(bind);
+      const mm = root.querySelector<HTMLElement>("#hmM");
+      let mn = 23;
+      const fill = (sl: HTMLElement) => {
+        const l = parseFloat(sl.style.left);
+        const t = parseFloat(sl.style.top);
+        const n = d.createElement("span");
+        n.className = "hm-av g new";
+        n.tabIndex = 0;
+        n.setAttribute("role", "button");
+        n.setAttribute("aria-label", "New member");
+        n.style.cssText = `left:${l}px;top:${t}px;width:38px;height:38px`;
+        n.innerHTML = avs[3]?.innerHTML ?? "";
+        n.style.setProperty("--bd", "0s");
+        map.insertBefore(n, sl);
+        avs.splice(avs.length - 1, 0, n);
+        team.splice(team.length - 1, 0, { l, t, w: 38 });
+        role.splice(role.length - 1, 0, "Just joined");
+        bind(n);
+        sl.remove();
+        mn++;
+        if (mm) mm.textContent = String(mn);
+      };
+      qsa(map, ".hm-slot").forEach((sl) => {
+        sl.addEventListener("click", () => fill(sl), on);
+        sl.addEventListener(
+          "keydown",
+          (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              fill(sl);
+            }
+          },
+          on,
+        );
+      });
+      d.addEventListener("click", hideTip, on);
+      if (hero && !rm && fine) {
+        hero.addEventListener(
+          "pointermove",
+          (e) => {
+            const r = hero.getBoundingClientRect();
+            hm.style.setProperty("--px", String(((e.clientX - r.left) / r.width - 0.5) * 2));
+            hm.style.setProperty("--py", String(((e.clientY - r.top) / r.height - 0.5) * 2));
+          },
+          on,
+        );
+      }
+      const big = root.querySelector<HTMLElement>("#hmN");
+      if (big && !rm) {
+        let t0: number | null = null;
+        const f = (ts: number) => {
+          if (t0 === null) t0 = ts;
+          const p = Math.min((ts - t0) / 1400, 1);
+          big.textContent = String(Math.round(1728 * (1 - Math.pow(1 - p, 3))));
+          if (p < 1) requestAnimationFrame(f);
+        };
+        requestAnimationFrame(f);
+      }
+      // Quick updates carousel.
+      const qt = hm.querySelector<HTMLElement>(".hm-qt")!;
+      const qu = hm.querySelector<HTMLElement>(".hm-qu")!;
+      const dots = qsa(hm, ".hm-dots i");
+      let qi = 0;
+      let timer: ReturnType<typeof setInterval> | null = null;
+      const q = (i: number) => {
+        const n = qt.children.length;
+        qi = (i + n) % n;
+        qt.style.transform = `translateX(calc(-1 * ${qi} * (100% + 8px)))`;
+        dots.forEach((x, k) => x.classList.toggle("on", k === qi));
+      };
+      const stop = () => {
+        if (timer) clearInterval(timer);
+        timer = null;
+      };
+      const run = () => {
+        if (rm || hmScroll) return;
+        stop();
+        timer = setInterval(() => q(qi + 1), 2800);
+      };
+      hmq = q;
+      hmstop = stop;
+      run();
+      hm.addEventListener("pointerenter", stop, on);
+      hm.addEventListener("pointerleave", run, on);
+      let sx: number | null = null;
+      qu.addEventListener("pointerdown", (e) => (sx = e.clientX), on);
+      window.addEventListener(
+        "pointerup",
+        (e) => {
+          if (sx === null) return;
+          const dx = e.clientX - sx;
+          sx = null;
+          if (Math.abs(dx) > 30) q(qi + (dx < 0 ? 1 : -1));
+          else if ((e.target as Element | null)?.closest?.(".hm-qu")) q(qi + 1);
+        },
+        on,
+      );
+      ac.signal.addEventListener("abort", stop);
+    }
+
+    // ---- Mixer preview ----
+    const mx = root.querySelector<HTMLElement>("[data-pv=mx]");
+    if (mx) {
+      qsa(mx, ".mx-tabs button").forEach((b) =>
+        b.addEventListener(
+          "click",
+          () => {
+            qsa(mx, ".mx-tabs button").forEach((x) => x.classList.toggle("on", x === b));
+            qsa(mx, ".mx-p").forEach((p) => p.classList.toggle("on", p.getAttribute("data-p") === b.getAttribute("data-t")));
+          },
+          on,
+        ),
+      );
+      qsa(mx, ".mx-ms button,.mx-r").forEach((b) =>
+        b.addEventListener("click", () => b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true"), on),
+      );
+      qsa(mx, ".mx-chips").forEach((g) =>
+        g.addEventListener(
+          "click",
+          (e) => {
+            const b = (e.target as Element).closest("button");
+            if (!b) return;
+            Array.from(g.children).forEach((x) => x.classList.toggle("on", x === b));
+          },
+          on,
+        ),
+      );
+      qsa(mx, ".mx-fd").forEach((f) => {
+        f.style.setProperty("--v", f.getAttribute("data-v") ?? "0");
+        const set = (e: PointerEvent) => {
+          const r = f.getBoundingClientRect();
+          f.style.setProperty("--v", String(Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height))));
+        };
+        let down = false;
+        f.addEventListener(
+          "pointerdown",
+          (e) => {
+            down = true;
+            f.setPointerCapture(e.pointerId);
+            set(e);
+          },
+          on,
+        );
+        f.addEventListener("pointermove", (e) => down && set(e), on);
+        f.addEventListener("pointerup", () => (down = false), on);
       });
     }
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          e.target.classList.add("in");
-          io.unobserve(e.target);
-        }
-      },
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
-    );
-    els.forEach((el) => io.observe(el));
 
-    // The multiplication numbers count up the first time they are seen.
-    const nums = Array.from(root.querySelectorAll<HTMLElement>(".gen b"));
-    const counter = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (!e.isIntersecting) continue;
-          counter.unobserve(e.target);
-          const el = e.target as HTMLElement;
-          const target = Number((el.textContent ?? "").replace(/[^0-9]/g, ""));
-          if (!target) continue;
-          const start = performance.now();
-          const dur = 1400;
-          const tick = (now: number) => {
-            const p = Math.min(1, (now - start) / dur);
-            el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3))).toLocaleString("en-NG");
-            if (p < 1) requestAnimationFrame(tick);
-          };
-          requestAnimationFrame(tick);
-        }
-      },
-      { threshold: 0.6 },
-    );
-    nums.forEach((n) => counter.observe(n));
-    return () => {
-      io.disconnect();
-      counter.disconnect();
-    };
-  }, []);
+    // ---- Academy preview ----
+    const acd = root.querySelector<HTMLElement>("[data-pv=ac]");
+    const acT = root.querySelector<HTMLElement>("#acT");
+    const acB = root.querySelector<HTMLElement>("#acB");
+    const acR = root.querySelector<HTMLElement>("#acR");
+    if (acd && acT && acB && acR) {
+      const st = qsa(acd, ".ac-s");
+      const left = () => st.filter((x) => x.getAttribute("data-done") !== "1");
+      const upd = () => {
+        const tot = st.length;
+        const n = tot - left().length;
+        const nx = left()[0];
+        st.forEach((x) => x.classList.toggle("nx", x === nx));
+        acT.textContent = n === tot ? `All ${tot} steps done · Course complete` : `${n} of ${tot} steps · About ${(tot - n) * 9} minutes left`;
+        acB.style.width = `${(n / tot) * 100}%`;
+        acR.textContent = nx ? `Resume: ${nx.querySelector("b")?.textContent ?? ""}` : "Course complete";
+      };
+      st.forEach((x) =>
+        x.addEventListener(
+          "click",
+          () => {
+            x.setAttribute("data-done", x.getAttribute("data-done") === "1" ? "0" : "1");
+            upd();
+          },
+          on,
+        ),
+      );
+      acR.addEventListener(
+        "click",
+        () => {
+          const nx = left()[0];
+          if (nx) {
+            nx.setAttribute("data-done", "1");
+            upd();
+          }
+        },
+        on,
+      );
+      upd();
+    }
 
-  // Phone menu: open and close, close on a link, Escape, or growing to desktop width.
-  useEffect(() => {
-    const btn = document.querySelector<HTMLButtonElement>(".dvh .menu-btn");
-    const panel = document.getElementById("mmenu");
-    if (!btn || !panel) return;
-    const setOpen = (open: boolean) => {
-      panel.hidden = !open;
-      btn.setAttribute("aria-expanded", String(open));
-      btn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
-    };
-    const onBtn = () => setOpen(panel.hidden);
-    const onLink = (e: Event) => (e.target as HTMLElement).closest("a") && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !panel.hidden && (setOpen(false), btn.focus());
-    const wide = matchMedia("(min-width: 861px)");
-    const onWide = () => wide.matches && setOpen(false);
-    btn.addEventListener("click", onBtn);
-    panel.addEventListener("click", onLink);
-    document.addEventListener("keydown", onKey);
-    wide.addEventListener("change", onWide);
-    return () => {
-      btn.removeEventListener("click", onBtn);
-      panel.removeEventListener("click", onLink);
-      document.removeEventListener("keydown", onKey);
-      wide.removeEventListener("change", onWide);
-    };
-  }, []);
-
-  // Monthly or yearly prices.
-  useEffect(() => {
-    const btns = Array.from(document.querySelectorAll<HTMLElement>(".dvh .tg"));
-    const set = (mode: string) => {
-      document.querySelectorAll<HTMLElement>(".dvh [data-m]").forEach((el) => {
-        el.textContent = el.getAttribute(mode === "y" ? "data-y" : "data-m");
+    // ---- Library preview ----
+    const lb = root.querySelector<HTMLElement>("[data-pv=lb]");
+    const lbQ = root.querySelector<HTMLInputElement>("#lbQ");
+    if (lb && lbQ) {
+      const items = qsa(lb, ".lb-i");
+      const fb = qsa(root, "#lbF button");
+      let mode = "all";
+      const filt = () => {
+        const q = lbQ.value.trim().toLowerCase();
+        items.forEach((i) => {
+          const paid = i.getAttribute("data-paid") === "1";
+          const ok = (mode === "all" || (mode === "paid" ? paid : !paid)) && (!q || (i.getAttribute("data-t") ?? "").includes(q));
+          i.hidden = !ok;
+        });
+      };
+      fb.forEach((b) =>
+        b.addEventListener(
+          "click",
+          () => {
+            mode = b.getAttribute("data-f") ?? "all";
+            fb.forEach((x) => x.classList.toggle("on", x === b));
+            filt();
+          },
+          on,
+        ),
+      );
+      lbQ.addEventListener("input", filt, on);
+      items.forEach((i) => {
+        if (i.getAttribute("data-paid") !== "1") return;
+        i.addEventListener(
+          "click",
+          () => {
+            const b = i.querySelector<HTMLElement>(".lb-b");
+            if (!b) return;
+            const own = i.classList.toggle("own");
+            if (!i.hasAttribute("data-pr")) i.setAttribute("data-pr", b.textContent ?? "");
+            b.textContent = own ? "Owned" : i.getAttribute("data-pr");
+          },
+          on,
+        );
       });
-      btns.forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === mode)));
-    };
-    const handlers = btns.map((b) => {
-      const h = () => set(b.getAttribute("data-mode") ?? "m");
-      b.addEventListener("click", h);
-      return () => b.removeEventListener("click", h);
-    });
-    return () => handlers.forEach((off) => off());
-  }, []);
+      lb.querySelector(".lb-p")?.addEventListener("click", (e) => e.preventDefault(), on);
+    }
 
-  // Quotes that turn by themselves, with previous, pause and next.
-  useEffect(() => {
-    const root = document.querySelector<HTMLElement>(".dvh");
-    const box = document.querySelector<HTMLElement>(".dvh .qwrap");
-    const pb = document.getElementById("qpause");
-    const prev = document.getElementById("qprev");
-    const next = document.getElementById("qnext");
-    if (!root || !box || !pb || !prev || !next) return;
-    const slides = Array.from(box.querySelectorAll<HTMLElement>(".qs"));
-    const dots = Array.from(box.querySelectorAll<HTMLElement>(".qd"));
-    let i = 0;
-    let t: ReturnType<typeof setInterval> | null = null;
-    let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.classList.add("js-q");
-    const show = (n: number) => {
-      i = (n + slides.length) % slides.length;
-      slides.forEach((e, k) => e.classList.toggle("on", k === i));
-      dots.forEach((e, k) => e.setAttribute("aria-current", String(k === i)));
-    };
-    const stop = () => {
-      if (t) clearInterval(t);
-      t = null;
-    };
-    const go = () => {
-      stop();
-      if (!paused) t = setInterval(() => show(i + 1), 7000);
-    };
-    const setP = (v: boolean) => {
-      paused = v;
-      pb.textContent = v ? "Play" : "Pause";
-      pb.setAttribute("aria-label", v ? "Resume rotation" : "Pause rotation");
-      go();
-    };
-    const onPrev = () => (show(i - 1), go());
-    const onNext = () => (show(i + 1), go());
-    const onPause = () => setP(!paused);
-    prev.addEventListener("click", onPrev);
-    next.addEventListener("click", onNext);
-    pb.addEventListener("click", onPause);
-    const dotHandlers = dots.map((d, k) => {
-      const h = () => (show(k), go());
-      d.addEventListener("click", h);
-      return () => d.removeEventListener("click", h);
-    });
-    box.addEventListener("mouseenter", stop);
-    box.addEventListener("mouseleave", go);
-    box.addEventListener("focusin", stop);
-    box.addEventListener("focusout", go);
-    setP(paused);
-    show(0);
+    // ---- Scrolling the hero walks through the Home screen's views ----
+    if (hero && hm && !rm) {
+      const views = qsa(hm, ".hm-tg span");
+      const f1 = root.querySelector<HTMLElement>(".f1");
+      const f2 = root.querySelector<HTMLElement>(".f2");
+      const T: Array<[string, string]> = [
+        ["Tunde joined Sales team", "Faith up 4 points"],
+        ["Game Mode: Pitch view", "9 players on the field"],
+        ["Weekly standup in 5 min", "3 tasks due today"],
+      ];
+      let stage = -1;
+      let last = -1;
+      const setF = (el: HTMLElement | null, t: string) => {
+        if (!el) return;
+        el.classList.add("sw");
+        setTimeout(() => {
+          if (el.lastChild) el.lastChild.textContent = t;
+          el.classList.remove("sw");
+        }, 180);
+      };
+      const upd = () => {
+        const r = hero.getBoundingClientRect();
+        const pin = getComputedStyle((hero.firstElementChild as Element) || hero).position === "sticky";
+        const span = pin ? Math.max(1, hero.offsetHeight - innerHeight) : innerHeight * 0.9;
+        const p = Math.min(1, Math.max(0, -r.top / span));
+        hm.style.setProperty("--sp", p.toFixed(3));
+        hmScroll = p > 0.02;
+        if (hmScroll) hmstop?.();
+        const s = p < 0.3 ? 0 : p < 0.72 ? 1 : 2;
+        if (s !== stage) {
+          stage = s;
+          if (p > 0.02 || s > 0) {
+            const tg = views[s === 1 ? 1 : 0];
+            if (tg && !tg.classList.contains("on")) tg.click();
+            setF(f1, T[s]![0]);
+            setF(f2, T[s]![1]);
+          }
+        }
+        const qi = Math.min(4, Math.floor(p * 5));
+        if (qi !== last && hmq && p > 0.02) {
+          last = qi;
+          hmq(qi);
+        }
+      };
+      window.addEventListener("scroll", upd, passive);
+      window.addEventListener("resize", upd, on);
+      upd();
+    }
+
     return () => {
-      stop();
-      prev.removeEventListener("click", onPrev);
-      next.removeEventListener("click", onNext);
-      pb.removeEventListener("click", onPause);
-      dotHandlers.forEach((off) => off());
-      box.removeEventListener("mouseenter", stop);
-      box.removeEventListener("mouseleave", go);
-      box.removeEventListener("focusin", stop);
-      box.removeEventListener("focusout", go);
+      ac.abort();
+      timers.forEach(clearInterval);
+      observers.forEach((o) => o.disconnect());
+      root.classList.remove("js");
     };
   }, []);
 
@@ -211,7 +531,6 @@ export function HomeScripts() {
     document.querySelectorAll<HTMLAnchorElement>(".dvh a[data-plan]").forEach((a) => {
       const plan = a.dataset.plan!;
       if (plan === "basic") a.href = admin ? "/admin/billing" : nextStep(me);
-      else if (plan === "campus" || plan === "network") a.href = admin ? `/admin/billing/talk?plan=${plan}` : `/register-church?plan=${plan}`;
       else a.href = admin ? `/admin/billing/change?plan=${plan}` : `/register-church?plan=${plan}`;
     });
   }, [me, loading]);
@@ -221,11 +540,8 @@ export function HomeScripts() {
     if (loading || !me) return;
     const nav = document.querySelector<HTMLElement>(".dvh header.nav");
     if (!nav) return;
-    const signIn = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href="/signin"]'));
-    const start = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a[href="/signup"]'));
-    signIn.forEach((a) => (a.style.display = "none"));
-    start.forEach((a) => {
-      if (!a.closest(".mmenu")) a.style.marginLeft = "auto";
+    nav.querySelectorAll<HTMLAnchorElement>('a[href="/signin"]').forEach((a) => (a.style.display = "none"));
+    nav.querySelectorAll<HTMLAnchorElement>('a[href="/signup"]').forEach((a) => {
       a.href = nextStep(me);
       a.textContent = "Open DaveUp";
     });

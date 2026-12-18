@@ -363,12 +363,13 @@ Pricing is **per leader** (a person who disciples others; migration 0012). Each 
 | Plan | Price per leader | Minimum leaders | Bought |
 |---|---|---|---|
 | Basic | Free: 1 leader, up to 3 members | 1 | Online |
-| Standard | ₦5,000 a month, ₦50,000 a year | 1 (up to 24) | Online |
-| Pro | ₦6,500 a month, ₦65,000 a year | 1 (up to 25) | Online |
-| Campus | ₦2,500 a month, ₦25,000 a year | 10 | Talk to us (staff set it) |
+| Pro | ₦5,000 a month, ₦50,000 a year | 5, in groups of 5 | Online |
+| Campus | ₦2,500 a month, ₦25,000 a year | 10, in groups of 5 | Talk to us (staff set it) |
 | Network | From ₦4,000 a month (₦3,500 from 500, ₦3,000 from 2,000), annual | 100 | Talk to us (staff set it; 0 seats = no limit) |
 
-A new paid plan starts with 1 to 3 leaders; more can be added once it is active (Standard up to 24, Pro up to 25). Member packs are no longer sold online (staff can still set them).
+A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it is active. Paid seats never go below the leaders an organization has (`SEATS_IN_USE`). Member packs are no longer sold online (staff can still set them).
+
+**Standard is retired** (migration 0031, December 2026): Standard subscriptions moved to Pro at the same ₦5,000, keeping their seats, and Pro subscriptions renew at ₦5,000 instead of ₦6,500. Older subscriptions can keep a number of leaders that is not a multiple of 5; their next change rounds up to a group of 5. Official events (group training) need Pro, Campus or Network.
 
 **Coupons (migration 0014):** DaveUp staff create codes in the staff console (Coupons): a percentage or a Naira amount off the first payment or a number of payments, with an optional expiry date and usage limit. Each organization can use a code once. A code that covers a whole payment starts or renews the plan without a payment page.
 
@@ -543,16 +544,15 @@ Breakpoints follow the desktop design guide:
 - below 768px: phone layout with a bottom tab bar
 - 1280px and up: a right-hand context column on some screens
 
-## Homepage and pictures
+## Homepage
 
-The public homepage is `apps/web/app/page.tsx`. Its copy describes only what DaveUp does today, and the features still being built are listed under "Coming next".
+The public homepage (`apps/web/app/page.tsx`) is the `DaveUpN.html` design (December 2026), ported as it is:
 
-Every picture on it is listed in **`apps/web/lib/site-images.ts`**, one entry per slot. To add or replace a picture:
+- **Markup:** `components/site/homeMarkup.ts`, with real links (sign up, sign in, register an organization, `/privacy`, `/terms`).
+- **Styles:** `components/site/daveup-home.css`, scoped under `.dvh` with the design's animations renamed `dvh-*`. The end of the file holds what the live site adds: the header's light/dark button, the floating header on scroll, the phone menu and back-to-top.
+- **Behaviour:** `components/site/HomeScripts.tsx` (the design's scripts: reveal on scroll, the interactive Home screen in the hero, the mixer, Academy and Library previews, the monthly/yearly switch), plus "Open DaveUp" for people already signed in.
 
-1. Save a web-sized copy in `apps/web/public/images/home/`: about 2000px wide and under 1 MB. On a Mac: `sips -Z 2000 -s formatOptions 74 photo.jpg --out apps/web/public/images/home/photo.jpg`.
-2. Set that slot's `src`, and describe the picture in `alt` for screen readers.
-
-Slots with `src: null` (church team, family, app preview) show a navy panel with an icon until a picture is added. Next.js serves smaller versions of each picture per screen size automatically.
+Light or dark follows the site theme (`html[data-site-theme]`), otherwise the device. Edit the files above directly; the design file is not read at build time.
 
 ## Not built yet
 
@@ -561,7 +561,7 @@ Checked against the code in December 2026.
 - **Before real users:** set `BREVO_API_KEY` and a verified `EMAIL_FROM`. SMS codes for phone sign-in still need a Termii account.
 - **Weekly brief:** a weekly summary email. What it should contain is not decided yet.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
-- **Notifications:** push notifications, and email digests of unread messages.
+- **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
 - **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
 - **DaveUp staff console:** disputes, and billing operations beyond changing an organization's plan.

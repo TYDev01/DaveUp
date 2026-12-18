@@ -1,4 +1,4 @@
-// The public homepage: the DaveUp.html design (Nov 2026), ported as it is.
+// The public homepage: the DaveUpN.html design (Dec 2026).
 // Markup in components/site/homeMarkup.ts, styles (scoped under .dvh) in
 // components/site/daveup-home.css, behaviour in components/site/HomeScripts.tsx.
 import type { Metadata } from "next";
@@ -14,10 +14,10 @@ import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 export const metadata: Metadata = {
   title: "DaveUp: Growth you can see",
   description:
-    "Level up in faith, work and life with people who have your back. DaveUp pairs you with a discipler, mentor or coach and shows your progress month by month. Built for churches, faith-based businesses and organizations.",
+    "DaveUp brings faith and social transformation together in one connected system, with team chat, meetings, tasks and growth tracking to guide progress, strengthen accountability and deliver growth you can see.",
   openGraph: {
     title: "DaveUp: Growth you can see",
-    description: "Faith and impact, in one picture. Join or create an organization and grow together.",
+    description: "One connected system for chat, meetings, tasks and growth you can see.",
     siteName: "DaveUp",
     type: "website",
     images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: "DaveUp" }],
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     images: ["/brand/og.png"],
     title: "DaveUp: Growth you can see",
-    description: "Faith and impact, in one picture. Join or create an organization and grow together.",
+    description: "One connected system for chat, meetings, tasks and growth you can see.",
   },
 };
 

@@ -85,7 +85,7 @@ export function EventsHome() {
       {(mine.length > 0 || d.canCreate || d.needsPlan) && <h2>Organising</h2>}
       {mine.map((e) => <Row key={e.id} icon="people" title={e.name} sub={e.status === "invited" ? "You are invited to facilitate" : `${roleName[e.role]} · ${dates(e)}`} tag={tag(e.status)} tone="wn" href={e.status === "invited" ? `${E}/${e.id}` : `${E}/${e.id}/library`} />)}
       {d.canCreate && <Go href={`${E}/new`} kind="line">+ Create official event</Go>}
-      {d.needsPlan && <Box><b>Official events need the Standard plan</b><div className="rs-mut">{d.orgName} can add it under Plan and billing.</div><TextLink href="/admin/billing">See plans</TextLink></Box>}
+      {d.needsPlan && <Box><b>Official events need a paid plan</b><div className="rs-mut">{d.orgName} can add it under Plan and billing.</div><TextLink href="/admin/billing">See plans</TextLink></Box>}
       <Box><b>Your notes stay yours</b><div className="rs-mut">Conference notes you create are personal. They are not an official event.</div></Box>
       <TextLink href="/journal/new?kind=meeting&format=conference">Write my own conference notes</TextLink>
     </Page>
@@ -99,7 +99,7 @@ export function EventNew() {
   const m = useMsg();
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   if (!home.data) return <Page close={E} title="New event"><Wait error={home.error} retry={home.reload} back={E} /></Page>;
-  if (!home.data.canCreate) return <Page close={E} title="New event"><div className="jr-empty">{home.data.needsPlan ? "Official events need the Standard plan or higher." : "Administrators of an organization create official events."}</div></Page>;
+  if (!home.data.canCreate) return <Page close={E} title="New event"><div className="jr-empty">{home.data.needsPlan ? "Official events need a paid plan: Pro, Campus or Network." : "Administrators of an organization create official events."}</div></Page>;
   return (
     <Page close={E} eyebrow="Organizer only" title="New event">
       <div className="rs-mut">Belongs to {home.data.orgName}</div>
