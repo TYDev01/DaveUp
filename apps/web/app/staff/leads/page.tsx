@@ -15,7 +15,7 @@ type View = "open" | "won" | "lost";
 const TONE: Record<LeadStatus, "green" | "amber" | "grey" | "red"> = { new: "amber", contacted: "green", won: "green", lost: "grey" };
 
 export default function StaffLeads() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("plans", "billing");
   const [view, setView] = useState<View>("open");
   const list = useApi<SalesLeadDto[]>(ready ? `/staff/leads?status=${view}` : null);
   if (!ready) return <Loading />;

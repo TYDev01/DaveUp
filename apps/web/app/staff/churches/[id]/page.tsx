@@ -1,6 +1,6 @@
 "use client";
 import { use, useState } from "react";
-import { PLAN_INFO, PLAN_NAME, naira, type BillingDto, type ChurchPlan, type ChurchStatus, type StaffChurchDetailDto } from "@daveup/shared";
+import { PLAN_INFO, PLAN_NAME, naira, staffCan, type BillingDto, type ChurchPlan, type ChurchStatus, type StaffChurchDetailDto } from "@daveup/shared";
 import { fmtDate as fmtLongDate, planTitle, standing } from "@/components/console/billing";
 import { actionLabel, fmtDate, fmtDateTime, planLabel, StaffScreen, statusLabel, statusTone } from "@/components/staff/StaffShell";
 import { Button, Card, ErrorText, Field, Loading, Pill, Segmented, TopBar, inputClass } from "@/components/ui";
@@ -10,9 +10,18 @@ import { useStaffGuard } from "@/lib/session";
 
 export default function StaffChurch({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { ready } = useStaffGuard();
+  const { me, ready } = useStaffGuard("acct", "plans", "billing", "safety", "verify");
+  // What this staff member's role allows here; the API checks the same.
+  const staff = me?.person.staff ?? null;
+  const can = {
+    rename: staffCan(staff, "acct"),
+    verify: staffCan(staff, "verify"),
+    safety: staffCan(staff, "safety"),
+    plans: staffCan(staff, "plans"),
+    billing: staffCan(staff, "acct", "plans", "billing"),
+  };
   const church = useApi<StaffChurchDetailDto>(ready ? `/staff/churches/${id}` : null);
-  const billing = useApi<BillingDto>(ready ? `/staff/churches/${id}/billing` : null);
+  const billing = useApi<BillingDto>(ready && can.billing ? `/staff/churches/${id}/billing` : null);
   const [plan, setPlanChoice] = useState<ChurchPlan | null>(null);
   const [seats, setSeats] = useState(5);
   const [packs, setPacks] = useState(0);
@@ -65,9 +74,9 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
           {renaming === null ? (
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-[28px] font-extrabold leading-tight text-ink">{c.name}</h1>
-              <button onClick={() => setRenaming(c.name)} className="rounded-full border border-surface-line px-3 py-1 text-[13px] font-semibold text-brand hover:border-brand">
+              {can.rename && <button onClick={() => setRenaming(c.name)} className="rounded-full border border-surface-line px-3 py-1 text-[13px] font-semibold text-brand hover:border-brand">
                 Rename
-              </button>
+              </button>}
             </div>
           ) : (
             <form className="mb-2 flex max-w-xl flex-wrap items-center gap-2" onSubmit={(e) => (e.preventDefault(), void rename())}>
@@ -149,17 +158,17 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
               {c.status === "verified" ? `Verified on ${fmtDate(c.verifiedAt!)}.` : c.status === "suspended" ? "Members cannot use DaveUp while the organization is suspended. Nothing is deleted." : "Check that this is a real organization and its administrator is genuine, then verify it."}
             </p>
             <div className="flex flex-col gap-2">
-              {c.status !== "verified" && (
+              {c.status !== "verified" && (c.status === "suspended" ? can.safety : can.verify) && (
                 <Button disabled={busy} onClick={() => void setStatus("verified")}>
                   {c.status === "suspended" ? "Reinstate and verify" : "Verify organization"}
                 </Button>
               )}
-              {c.status === "suspended" && (
+              {c.status === "suspended" && can.safety && (
                 <Button variant="secondary" disabled={busy} onClick={() => void setStatus("unverified")}>
                   Reinstate as unverified
                 </Button>
               )}
-              {c.status !== "suspended" && !suspending && (
+              {c.status !== "suspended" && !suspending && can.safety && (
                 <Button variant="danger" disabled={busy} onClick={() => setSuspending(true)}>
                   Suspend organization
                 </Button>
@@ -182,7 +191,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
             )}
           </Card>
 
-          <Card>
+          {can.billing && <Card>
             <p className="mb-1 text-[17px] font-bold text-ink">Plan</p>
             {b && (
               <div className="mb-4">
@@ -195,7 +204,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                 </p>
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2">
+            {can.plans && <div className="grid grid-cols-2 gap-2">
               {(Object.keys(planLabel) as ChurchPlan[]).filter((p) => p !== "standard").map((p) => (
                 <button
                   key={p}
@@ -211,8 +220,8 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                   {planLabel[p]}
                 </button>
               ))}
-            </div>
-            {plan && (
+            </div>}
+            {plan && can.plans && (
               <div className="mt-4">
                 {plan !== "basic" && (
                   <>
@@ -270,7 +279,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                 ))}
               </div>
             )}
-          </Card>
+          </Card>}
         </div>
       </div>
     </StaffScreen>

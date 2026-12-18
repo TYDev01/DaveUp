@@ -135,7 +135,7 @@ function AccountBody({ me }: { me: MeDto }) {
             title="Discipler status"
             sub={me.disciplerStatus === "approved" ? "Approved" : me.disciplerStatus === "requested" ? "Waiting for approval" : "Not a discipler"}
           />
-          {me.person.isSuperAdmin && <Row href="/staff" title="DaveUp staff console" sub="Organizations, verification and staff access" />}
+          {me.person.staff && <Row href="/staff" title="DaveUp staff console" sub="Organizations, verification and staff access" />}
         </div>
       </Card>
       <Organizations me={me} />

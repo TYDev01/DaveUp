@@ -89,7 +89,7 @@ function ConsoleRail() {
       </nav>
 
       <div className="mt-auto flex flex-col gap-2 border-t border-surface-line pt-4">
-        {me?.person.isSuperAdmin && (
+        {me?.person.staff && (
           <Link href="/staff" title="DaveUp staff console" aria-label="DaveUp staff console" className={`${item} h-11 text-[14px] text-ink-muted hover:bg-surface hover:text-ink`}>
             <Icon size={20}>{icons.staff}</Icon>
           </Link>

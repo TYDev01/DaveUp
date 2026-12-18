@@ -1,7 +1,10 @@
 // Request identity: who is signed in, and their current church membership.
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { sql, type Kysely } from "kysely";
+import { SUPER_ADMIN_ROLE, STAFF_PERMISSIONS, staffCan, type StaffPermission } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
+import type { DB } from "../db/types";
 import { AppError, forbidden, unauthorized } from "./errors";
 import { hmac } from "./crypto";
 
@@ -122,21 +125,67 @@ export async function requireMember(req: FastifyRequest): Promise<Auth & { membe
   return { ...auth, membership };
 }
 
-/** DaveUp staff: flagged in the database, or named by verified email in SUPER_ADMIN_EMAILS. */
-export async function isSuperAdmin(personId: string): Promise<boolean> {
-  const p = await ownerDb.selectFrom("person").select(["is_super_admin", "email", "email_verified_at"]).where("id", "=", personId).executeTakeFirst();
-  if (!p) return false;
-  return p.is_super_admin || isConfigSuperAdmin(p.email, p.email_verified_at);
+/** A staff member's role and permissions. */
+export interface StaffAccess {
+  roleId: string | null;
+  roleName: string;
+  permissions: StaffPermission[];
+  superAdmin: boolean;
+  /** A Super Admin through SUPER_ADMIN_EMAILS (changed only on the server). */
+  fromConfig: boolean;
+}
+
+const ALL_PERMISSIONS = [...STAFF_PERMISSIONS];
+
+/** DaveUp staff access: the person's staff role, or Super Admin when SUPER_ADMIN_EMAILS names their verified email. Null for everyone else. */
+export async function staffAccess(personId: string): Promise<StaffAccess | null> {
+  const p = await ownerDb
+    .selectFrom("person as p")
+    .leftJoin("staff_role as r", "r.id", "p.staff_role_id")
+    .select(["p.email", "p.email_verified_at", "r.id as role_id", "r.key", "r.name", "r.permissions"])
+    .where("p.id", "=", personId)
+    .executeTakeFirst();
+  if (!p) return null;
+  if (isConfigSuperAdmin(p.email, p.email_verified_at)) return { roleId: p.role_id, roleName: "Super Admin", permissions: ALL_PERMISSIONS, superAdmin: true, fromConfig: true };
+  if (!p.role_id) return null;
+  return { roleId: p.role_id, roleName: p.name!, permissions: (p.permissions ?? []) as StaffPermission[], superAdmin: p.key === SUPER_ADMIN_ROLE, fromConfig: false };
 }
 
 export function isConfigSuperAdmin(email: string | null, verifiedAt: Date | null): boolean {
   return !!email && !!verifiedAt && config.superAdminEmails.includes(email.toLowerCase());
 }
 
-export async function requireSuperAdmin(req: FastifyRequest): Promise<Auth> {
+/** Any DaveUp staff member, whatever their role. */
+export async function isStaff(personId: string): Promise<boolean> {
+  return !!(await staffAccess(personId));
+}
+
+/**
+ * Signed in as DaveUp staff with any of `need` (or any staff role, when
+ * none is given). Throws 403 otherwise.
+ */
+export async function requireStaff(req: FastifyRequest, ...need: StaffPermission[]): Promise<Auth & { staff: StaffAccess }> {
   const auth = requireAuth(req);
-  if (!(await isSuperAdmin(auth.personId))) throw forbidden("Only DaveUp staff can do this");
-  return auth;
+  const staff = await staffAccess(auth.personId);
+  if (!staff) throw forbidden("Only DaveUp staff can do this");
+  if (!staffCan(staff, ...need)) throw forbidden("Your staff role does not include this");
+  return { ...auth, staff };
+}
+
+/** Everyone whose staff role has any of `need`, Super Admins named in server settings included. */
+export async function staffIdsWith(db: Kysely<DB>, ...need: StaffPermission[]): Promise<string[]> {
+  const emails = config.superAdminEmails;
+  const rows = await db
+    .selectFrom("person as p")
+    .leftJoin("staff_role as r", "r.id", "p.staff_role_id")
+    .select("p.id")
+    .where((eb) => {
+      const parts = [eb(sql<boolean>`r.permissions && ${sql.val(need)}::text[]`, "=", true)];
+      if (emails.length) parts.push(eb.and([eb(sql<string>`lower(p.email)`, "in", emails), eb("p.email_verified_at", "is not", null)]));
+      return eb.or(parts);
+    })
+    .execute();
+  return rows.map((r) => r.id);
 }
 
 export async function requireAdmin(req: FastifyRequest): Promise<Auth & { membership: Membership }> {

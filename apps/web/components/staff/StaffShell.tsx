@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { staffCan, type StaffPermission } from "@daveup/shared";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "../ConsoleShell";
 import { Icon } from "../nav";
@@ -17,19 +18,23 @@ const icons = {
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
 };
 
-const NAV = [
-  { href: "/staff", label: "Overview", icon: icons.overview },
-  { href: "/staff/churches", label: "Organizations", icon: icons.churches },
-  { href: "/staff/people", label: "People & staff", icon: icons.people },
-  { href: "/staff/support", label: "Support inbox", icon: <path d="M4 13v-1a8 8 0 0 1 16 0v1M3 13h4v6H4.5A1.5 1.5 0 0 1 3 17.5zM21 13h-4v6h2.5a1.5 1.5 0 0 0 1.5-1.5zM19 19c0 1.5-2 2-5 2" /> },
-  { href: "/staff/reports", label: "Reports", icon: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" /> },
-  { href: "/staff/activity", label: "Activity", icon: icons.activity },
-  { href: "/staff/visits", label: "Site visits", icon: <path d="M3 3v18h18M7 15l4-4 3 3 6-6" /> },
-  { href: "/staff/marketing", label: "Marketing channels", icon: <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14" /> },
-  { href: "/staff/leads", label: "Sales leads", icon: <path d="M3 4h18l-7 8v6l-4 2v-8z" /> },
-  { href: "/staff/coupons", label: "Coupons", icon: <path d="M20 12V8a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v4a2 2 0 0 1 0 4v4h20v-4a2 2 0 0 1 0-4zM13 6v12" /> },
-  { href: "/resources/teach", label: "Training", icon: <path d="M22 9 12 4 2 9l10 5 10-5zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" /> },
-  { href: "/resources/teach/library", label: "Library", icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" /> },
+const ORG: StaffPermission[] = ["acct", "plans", "billing", "safety", "verify"];
+
+/** Each section, and the permissions that open it (none: every staff member). */
+const NAV: { href: string; label: string; icon: ReactNode; need: StaffPermission[] }[] = [
+  { href: "/staff", label: "Overview", icon: icons.overview, need: [] },
+  { href: "/staff/churches", label: "Organizations", icon: icons.churches, need: ORG },
+  { href: "/staff/people", label: "People & staff", icon: icons.people, need: ["acct", "roles"] },
+  { href: "/staff/roles", label: "Roles", icon: <path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3zM9 12l2 2 4-4" />, need: ["roles"] },
+  { href: "/staff/support", label: "Support inbox", icon: <path d="M4 13v-1a8 8 0 0 1 16 0v1M3 13h4v6H4.5A1.5 1.5 0 0 1 3 17.5zM21 13h-4v6h2.5a1.5 1.5 0 0 0 1.5-1.5zM19 19c0 1.5-2 2-5 2" />, need: ["tickets"] },
+  { href: "/staff/reports", label: "Reports", icon: <path d="M5 21V4M5 4h12l-2.5 4L17 12H5" />, need: ["mod"] },
+  { href: "/staff/activity", label: "Activity", icon: icons.activity, need: ["roles"] },
+  { href: "/staff/visits", label: "Site visits", icon: <path d="M3 3v18h18M7 15l4-4 3 3 6-6" />, need: ["stats"] },
+  { href: "/staff/marketing", label: "Marketing channels", icon: <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15 8a5 5 0 0 1 0 8M18 5a9 9 0 0 1 0 14" />, need: ["stats"] },
+  { href: "/staff/leads", label: "Sales leads", icon: <path d="M3 4h18l-7 8v6l-4 2v-8z" />, need: ["plans", "billing"] },
+  { href: "/staff/coupons", label: "Coupons", icon: <path d="M20 12V8a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v4a2 2 0 0 1 0 4v4h20v-4a2 2 0 0 1 0-4zM13 6v12" />, need: ["plans", "billing"] },
+  { href: "/resources/teach", label: "Training", icon: <path d="M22 9 12 4 2 9l10 5 10-5zM6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5" />, need: ["learn"] },
+  { href: "/resources/teach/library", label: "Library", icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />, need: ["learn"] },
 ];
 
 const isOn = (path: string, href: string) => path === href || (href !== "/staff" && path.startsWith(href + "/"));
@@ -39,6 +44,7 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
   const { me } = useSession();
   const signOut = useSignOut();
   const item = "flex h-[52px] items-center justify-center rounded-xl transition-colors";
+  const nav = NAV.filter((n) => staffCan(me?.person.staff, ...n.need));
   const current = title ?? NAV.find((n) => isOn(path, n.href))?.label ?? "Staff console";
   return (
     <div className="min-h-dvh md:flex">
@@ -47,7 +53,7 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
           <Logo size={40} markOnly light />
         </Link>
         <nav className="mt-10 flex flex-col gap-3" aria-label="Staff console">
-          {NAV.map((it) => (
+          {nav.map((it) => (
             <Link key={it.href} href={it.href} title={it.label} aria-label={it.label} aria-current={isOn(path, it.href) ? "page" : undefined} className={`${item} ${isOn(path, it.href) ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
               <Icon size={24}>{it.icon}</Icon>
             </Link>
@@ -83,7 +89,7 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
       </div>
       <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-surface-line bg-page/95 backdrop-blur md:hidden">
         <div className="mx-auto flex max-w-md">
-          {NAV.map((it) => (
+          {nav.map((it) => (
             <Link key={it.href} href={it.href} aria-label={it.label} title={it.label} className={`flex flex-1 flex-col items-center gap-1.5 pb-4 pt-2.5 ${isOn(path, it.href) ? "text-brand" : "text-ink-muted"}`}>
               <span className={`mb-0.5 h-[3px] w-8 rounded-full ${isOn(path, it.href) ? "bg-brand" : "bg-transparent"}`} />
               <Icon size={24}>{it.icon}</Icon>
@@ -108,10 +114,14 @@ export function actionLabel(action: string): string {
     "staff.church_suspended": "Suspended the organization",
     "staff.church_unverified": "Marked the organization unverified",
     "staff.church_plan": "Changed the plan",
+    "staff.granted": "Gave a staff role",
+    "staff.revoked": "Removed staff access",
+    "staff.role_changed": "Changed a staff role",
+    "staff.role_created": "Made a staff role",
+    "staff.role_updated": "Changed a staff role's permissions",
+    "staff.role_deleted": "Deleted a staff role",
     "staff.church_renamed": "Renamed the organization",
     "church.renamed": "Renamed the organization",
-    "staff.granted": "Gave staff access",
-    "staff.revoked": "Removed staff access",
     "cell.created": "Created a cell",
     "cell.archived": "Archived a cell",
     "cell.unarchived": "Reopened a cell",

@@ -14,7 +14,7 @@ import { sql } from "kysely";
 import { z } from "zod";
 import { AVATAR_MAX_BYTES, type AvatarDirectoryDto } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
-import { isSuperAdmin, requireAuth, requireMember } from "../lib/context";
+import { isStaff, requireAuth, requireMember } from "../lib/context";
 import { badRequest, notFound, parse } from "../lib/errors";
 
 const PersonParam = z.object({ personId: z.string().uuid() });
@@ -59,7 +59,7 @@ async function maySee(viewerId: string, personId: string): Promise<boolean> {
     .where("b.status", "in", ["approved", "pending"])
     .limit(1)
     .executeTakeFirst();
-  return !!shared || (await isSuperAdmin(viewerId));
+  return !!shared || (await isStaff(viewerId));
 }
 
 export async function avatarRoutes(app: FastifyInstance) {

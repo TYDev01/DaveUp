@@ -23,7 +23,7 @@ export default function StaffSupportPage() {
 }
 
 function StaffSupport() {
-  const { me, ready } = useStaffGuard();
+  const { me, ready } = useStaffGuard("tickets");
   const params = useSearchParams();
   const router = useRouter();
   const selected = params.get("person");

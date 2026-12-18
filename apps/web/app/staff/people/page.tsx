@@ -1,13 +1,20 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { StaffPersonDto } from "@daveup/shared";
+import { staffCan, type StaffPersonDto, type StaffRoleDto } from "@daveup/shared";
 import { fmtDate, StaffScreen } from "@/components/staff/StaffShell";
-import { Button, Card, ErrorText, H1, Initials, Loading, Pill, inputClass } from "@/components/ui";
+import { Card, ErrorText, H1, Initials, Loading, Pill, inputClass } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
 import { formatPhone } from "@/lib/labels";
 import { useStaffGuard } from "@/lib/session";
 
-function PersonRow({ p, meId, busy, onToggle }: { p: StaffPersonDto; meId: string; busy: boolean; onToggle: (p: StaffPersonDto) => void }) {
+type Roles = StaffRoleDto[] | null;
+
+function PersonRow({ p, meId, roles, mine, busy, onRole }: { p: StaffPersonDto; meId: string; roles: Roles; mine: string[]; busy: boolean; onRole: (p: StaffPersonDto, roleId: string | null) => void }) {
+  const within = (perms: string[]) => perms.every((x) => mine.includes(x));
+  const current = roles?.find((r) => r.id === p.staffRole?.id);
+  // A role manager can only move people whose access, and only to roles whose access, they hold themselves.
+  const canChange = !!roles && p.personId !== meId && !p.superAdminFromConfig && (!current || within(current.permissions));
+  const options = (roles ?? []).filter((r) => within(r.permissions));
   return (
     <li className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-center">
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -15,7 +22,7 @@ function PersonRow({ p, meId, busy, onToggle }: { p: StaffPersonDto; meId: strin
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-ink">
             {p.fullName ?? "No name yet"}
-            {p.isSuperAdmin && <Pill tone="green">Staff</Pill>}
+            {p.staffRole && <Pill tone="green">{p.staffRole.name}</Pill>}
           </p>
           <p className="truncate text-[14px] text-ink-muted">
             {[p.email ? `${p.email}${p.emailVerified ? "" : " (unverified)"}` : null, p.phone ? formatPhone(p.phone) : null].filter(Boolean).join(" · ")}
@@ -25,20 +32,34 @@ function PersonRow({ p, meId, busy, onToggle }: { p: StaffPersonDto; meId: strin
           </p>
         </div>
       </div>
-      {p.personId !== meId &&
-        (p.superAdminFromConfig ? (
-          <span className="text-[13px] text-ink-muted">Staff through server settings</span>
+      {p.personId !== meId && p.superAdminFromConfig ? (
+        <span className="text-[13px] text-ink-muted">Super Admin through server settings</span>
+      ) : canChange ? (
+        !p.staffRole && !p.emailVerified ? (
+          <span className="text-[13px] text-ink-muted">Needs a verified email to be staff</span>
         ) : (
-          <Button variant={p.isSuperAdmin ? "danger" : "secondary"} disabled={busy || (!p.isSuperAdmin && !p.emailVerified)} onClick={() => onToggle(p)} className="!min-h-[40px] !text-[14px]">
-            {p.isSuperAdmin ? "Remove staff access" : p.emailVerified ? "Make staff" : "Needs a verified email"}
-          </Button>
-        ))}
+          <select
+            aria-label={`Staff role for ${p.fullName ?? p.email ?? "this person"}`}
+            value={p.staffRole?.id ?? ""}
+            disabled={busy}
+            onChange={(e) => onRole(p, e.target.value || null)}
+            className={`${inputClass} md:!w-56`}
+          >
+            <option value="">Not staff</option>
+            {options.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        )
+      ) : null}
     </li>
   );
 }
 
 export default function StaffPeople() {
-  const { me, ready } = useStaffGuard();
+  const { me, ready } = useStaffGuard("acct", "roles");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -47,20 +68,26 @@ export default function StaffPeople() {
   }, [q]);
   const people = useApi<StaffPersonDto[]>(ready ? `/staff/people${query ? `?q=${encodeURIComponent(query)}` : ""}` : null);
   const staff = useApi<StaffPersonDto[]>(ready ? "/staff/people?staff=1" : null);
+  const canRoles = staffCan(me?.person.staff, "roles");
+  const roles = useApi<StaffRoleDto[]>(ready && canRoles ? "/staff/roles" : null);
   const { busy, error, run } = useAction();
 
   if (!ready || !me) return <Loading />;
-  const toggle = (p: StaffPersonDto) => {
-    if (!confirm(p.isSuperAdmin ? `Remove staff access for ${p.fullName}?` : `Give ${p.fullName} DaveUp staff access? They will be able to verify and suspend any organization.`)) return;
+  const mine = me.person.staff?.permissions ?? [];
+  const onRole = (p: StaffPersonDto, roleId: string | null) => {
+    const role = roles.data?.find((r) => r.id === roleId);
+    const who = p.fullName ?? p.email ?? "this person";
+    if (!confirm(role ? `Give ${who} the ${role.name} role?` : `Remove staff access for ${who}?`)) return;
     void run(async () => {
-      await api("/staff/super-admins", { method: "POST", body: { personId: p.personId, grant: !p.isSuperAdmin } });
-      await Promise.all([people.reload(), staff.reload()]);
+      await api(`/staff/people/${p.personId}/role`, { method: "PUT", body: { roleId } });
+      await Promise.all([people.reload(), staff.reload(), roles.reload()]);
     });
   };
+  const rowProps = { meId: me.person.id, roles: canRoles ? (roles.data ?? null) : null, mine, busy, onRole };
 
   return (
     <StaffScreen>
-      <H1 sub="Find anyone on DaveUp, and manage who has staff access.">People & staff</H1>
+      <H1 sub={canRoles ? "Find anyone on DaveUp, and choose who is staff and what their role lets them do." : "Find anyone on DaveUp."}>People & staff</H1>
       <ErrorText>{error}</ErrorText>
 
       <h2 className="mb-3 text-[18px] font-extrabold text-ink">DaveUp staff</h2>
@@ -70,7 +97,7 @@ export default function StaffPeople() {
         ) : (
           <ul className="divide-y divide-surface-line">
             {(staff.data ?? []).map((p) => (
-              <PersonRow key={p.personId} p={p} meId={me.person.id} busy={busy} onToggle={toggle} />
+              <PersonRow key={p.personId} p={p} {...rowProps} />
             ))}
           </ul>
         )}
@@ -87,7 +114,7 @@ export default function StaffPeople() {
           ) : (
             <ul className="divide-y divide-surface-line">
               {people.data!.map((p) => (
-                <PersonRow key={p.personId} p={p} meId={me.person.id} busy={busy} onToggle={toggle} />
+                <PersonRow key={p.personId} p={p} {...rowProps} />
               ))}
             </ul>
           )}

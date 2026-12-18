@@ -15,7 +15,7 @@ const FILTERS: { key: ChurchStatus | "all"; label: string }[] = [
 ];
 
 export default function StaffChurches() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("acct", "plans", "billing", "safety", "verify");
   const [status, setStatus] = useState<ChurchStatus | "all">("all");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");

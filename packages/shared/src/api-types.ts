@@ -14,8 +14,10 @@ export interface PersonDto {
   emailVerified: boolean;
   /** Email notifications on or off (Account settings). */
   notifyEmail: boolean;
-  /** DaveUp staff: can open the staff console. */
+  /** DaveUp staff with the Super Admin role. */
   isSuperAdmin: boolean;
+  /** DaveUp staff access (any role): opens the staff console. Null for everyone else. */
+  staff: import("./staff").StaffAccessDto | null;
   /** Changes whenever the profile picture changes; null when there is none. */
   avatarVersion: string | null;
   /** Day and month only (Celebrations). */

@@ -58,7 +58,7 @@ import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { ChurchBillingTable, DB } from "../db/types";
 import { audit } from "../lib/audit";
-import { requireAdmin, requireSuperAdmin } from "../lib/context";
+import { requireAdmin, requireStaff, staffIdsWith } from "../lib/context";
 import { ensureNetwork } from "./network";
 import { AppError, badRequest, conflict, notFound, parse, tooMany } from "../lib/errors";
 import { churchUsage } from "../lib/limits";
@@ -872,15 +872,7 @@ export async function billingRoutes(app: FastifyInstance) {
       ownerDb.selectFrom("person").select(["full_name", "email", "phone"]).where("id", "=", ctx.personId).executeTakeFirstOrThrow(),
       churchUsage(ownerDb, churchId),
     ]);
-    const staff = await ownerDb
-      .selectFrom("person")
-      .select("id")
-      .where((eb) => {
-        const parts = [eb("is_super_admin", "=", true)];
-        if (config.superAdminEmails.length) parts.push(eb.and([eb("email", "in", config.superAdminEmails), eb("email_verified_at", "is not", null)]));
-        return eb.or(parts);
-      })
-      .execute();
+    const staff = (await staffIdsWith(ownerDb, "plans", "billing")).map((id) => ({ id }));
     await ownerDb.transaction().execute(async (tx) => {
       // A sales lead for staff: a second request adds to the open lead instead of making another.
       const open = await tx.selectFrom("sales_lead").select("id").where("church_id", "=", churchId).where("status", "in", ["new", "contacted"]).forUpdate().executeTakeFirst();
@@ -944,7 +936,7 @@ export async function billingRoutes(app: FastifyInstance) {
    * to Basic. Replaces any online subscription (it stops renewing).
    */
   app.post("/staff/churches/:id/plan", async (req): Promise<BillingDto> => {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requireStaff(req, "plans");
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     const body = parse(StaffPlanSchema, req.body);
     const until = body.until ? new Date(`${body.until}T23:59:59+01:00`) : null;
@@ -999,13 +991,13 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   app.get("/staff/coupons", async (req): Promise<CouponDto[]> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "plans", "billing");
     const rows = await ownerDb.selectFrom("coupon").selectAll().orderBy("created_at", "desc").limit(200).execute();
     return rows.map(couponDto);
   });
 
   app.post("/staff/coupons", async (req, reply): Promise<CouponDto> => {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requireStaff(req, "plans", "billing");
     const b = parse(CouponSchema, req.body);
     if (b.kind === "percent" && (b.value > 100 || !Number.isInteger(b.value))) throw badRequest("BAD_PERCENT", "A percentage must be a whole number from 1 to 100");
     const value = b.kind === "percent" ? b.value : Math.round(b.value * 100);
@@ -1032,7 +1024,7 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   app.put("/staff/coupons/:id", async (req): Promise<CouponDto> => {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requireStaff(req, "plans", "billing");
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     const { active } = parse(z.object({ active: z.boolean() }), req.body);
     const row = await ownerDb.updateTable("coupon").set({ active }).where("id", "=", id).returningAll().executeTakeFirst();
@@ -1094,13 +1086,13 @@ export async function billingRoutes(app: FastifyInstance) {
   }
 
   app.get("/staff/leads", async (req): Promise<SalesLeadDto[]> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "plans", "billing");
     const { status } = parse(z.object({ status: z.enum(["open", "new", "contacted", "won", "lost"]).optional() }), req.query);
     return leadDtos({ status });
   });
 
   app.put("/staff/leads/:id/status", async (req): Promise<SalesLeadDto> => {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requireStaff(req, "plans", "billing");
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     const { status } = parse(LeadStatusSchema, req.body);
     await ownerDb.transaction().execute(async (tx) => {
@@ -1119,7 +1111,7 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   app.post("/staff/leads/:id/notes", async (req): Promise<SalesLeadDto> => {
-    const auth = await requireSuperAdmin(req);
+    const auth = await requireStaff(req, "plans", "billing");
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     const { body } = parse(LeadNoteSchema, req.body);
     await ownerDb.transaction().execute(async (tx) => {
@@ -1133,7 +1125,7 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   app.get("/staff/churches/:id/billing", async (req): Promise<BillingDto> => {
-    await requireSuperAdmin(req);
+    await requireStaff(req, "acct", "plans", "billing");
     const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
     const c = await ownerDb.selectFrom("church").select("id").where("id", "=", id).executeTakeFirst();
     if (!c) throw notFound("Organization not found");

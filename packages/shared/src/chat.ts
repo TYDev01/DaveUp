@@ -88,7 +88,6 @@ export const ChurchStatusSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 export const ChurchPlanSchema = z.object({ plan: z.enum(["basic", "standard", "pro", "campus", "network"]) });
-export const SuperAdminSchema = z.object({ personId: Uuid, grant: z.boolean() });
 
 // ---- Responses ----
 
@@ -335,6 +334,8 @@ export interface StaffPersonDto {
   isSuperAdmin: boolean;
   /** Staff because SUPER_ADMIN_EMAILS names them; cannot be removed in the app. */
   superAdminFromConfig: boolean;
+  /** Their staff role; null for people who are not staff. */
+  staffRole: { id: string | null; name: string } | null;
 }
 
 export interface StaffAuditDto {

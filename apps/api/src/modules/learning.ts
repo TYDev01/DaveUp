@@ -18,9 +18,10 @@ import {
   type LibraryUploadTicketDto,
   type ResourceDto,
   type ResourceListDto,
+  staffCan,
 } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
-import { currentMembership, isSuperAdmin, requireAuth } from "../lib/context";
+import { currentMembership, requireAuth, staffAccess } from "../lib/context";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { LocalStorage, contentDisposition, getStorage, isInlineSafe, isS3 } from "../lib/storage";
 import { audit } from "../lib/audit";
@@ -42,7 +43,7 @@ export interface Viewer {
 /** Members see DaveUp's and their organization's content; DaveUp staff see DaveUp's even without an organization. */
 export async function viewer(req: FastifyRequest): Promise<Viewer> {
   const { personId, activeChurchId, personal } = requireAuth(req);
-  const [m, staff] = await Promise.all([currentMembership(personId, activeChurchId, personal), isSuperAdmin(personId)]);
+  const [m, staff] = await Promise.all([currentMembership(personId, activeChurchId, personal), staffAccess(personId).then((a) => staffCan(a, "learn"))]);
   const member = m && m.status === "approved" && m.churchStatus !== "suspended" ? m : null;
   if (!member && !staff) throw forbidden("Join your organization first");
   const teaches = member ? await ownerDb.selectFrom("church_instructor").select("person_id").where("church_id", "=", member.churchId).where("person_id", "=", personId).executeTakeFirst() : null;

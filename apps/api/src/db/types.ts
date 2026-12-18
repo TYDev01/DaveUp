@@ -13,7 +13,8 @@ export interface PersonTable {
   email: string | null;
   email_verified_at: NullableTimestamp;
   notify_email: Generated<boolean>;
-  is_super_admin: Generated<boolean>;
+  /** The staff role; null for everyone who is not DaveUp staff (migration 0034). */
+  staff_role_id: string | null;
   google_sub: string | null;
   terms_accepted_at: NullableTimestamp;
   birth_month: number | null;
@@ -1247,6 +1248,17 @@ export interface NetworkLogTable {
   created_at: Generated<Date>;
 }
 
+export interface StaffRoleTable {
+  id: Generated<string>;
+  key: string | null;
+  name: string;
+  description: string | null;
+  permissions: ColumnType<string[], string[], string[]>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1318,6 +1330,7 @@ export interface DB {
   network_member: NetworkMemberTable;
   network_invite: NetworkInviteTable;
   network_log: NetworkLogTable;
+  staff_role: StaffRoleTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;

@@ -98,7 +98,7 @@ function Table({ title, head, rows, empty }: { title: string; head: string[]; ro
 }
 
 export default function StaffVisits() {
-  const { ready } = useStaffGuard();
+  const { ready } = useStaffGuard("stats");
   const [days, setDays] = useState<(typeof RANGES)[number]>(30);
   const v = useApi<StaffVisitsDto>(ready ? `/staff/visits?days=${days}` : null);
   if (!ready) return <Loading />;
