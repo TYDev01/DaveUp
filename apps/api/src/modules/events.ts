@@ -41,8 +41,8 @@ import { serveFile } from "../lib/serve";
 import { nameOf, ownFile } from "../lib/together";
 
 const IdParam = z.object({ id: z.string().uuid() });
-/** Plans that include official events. */
-const PLANS = ["standard", "pro", "network"];
+/** Plans that include official events (group training). Standard is retired; kept for safety. */
+const PLANS = ["standard", "pro", "campus", "network"];
 const MIN = 60_000;
 /** The online room opens this long before a session starts, and closes this long after it should end. */
 const OPENS_BEFORE = 10 * MIN;
@@ -154,7 +154,7 @@ export async function eventRoutes(app: FastifyInstance) {
     const { personId, membership } = await requireAdmin(req);
     const b = parse(EventSchema, req.body);
     const c = await ownerDb.selectFrom("church").select("plan").where("id", "=", membership.churchId).executeTakeFirstOrThrow();
-    if (!PLANS.includes(c.plan)) throw conflict("PLAN_NEEDED", "Official events need the Standard plan or higher. An administrator can change it under Plan and billing.");
+    if (!PLANS.includes(c.plan)) throw conflict("PLAN_NEEDED", "Official events need a paid plan (Pro, Campus or Network). An administrator can change it under Plan and billing.");
     const id = await ownerDb.transaction().execute(async (tx) => {
       const { id } = await tx.insertInto("event").values({ church_id: membership.churchId, name: b.name, kind: b.kind, venue: b.venue, starts_on: b.startsOn, ends_on: b.endsOn, code: newCode(), created_by: personId }).returning("id").executeTakeFirstOrThrow();
       await tx.insertInto("event_member").values({ event_id: id, person_id: personId, role: "organizer", status: "joined" }).execute();

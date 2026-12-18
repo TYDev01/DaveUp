@@ -234,7 +234,7 @@ describe("official events", () => {
     const body = { name: "Leaders", kind: "conference", venue: "Main hall", startsOn: "2030-05-01", endsOn: "2030-05-02" };
     expect((await req(ben, "POST", "/events", body)).status).toBe(403);
     expect((await req(ann, "POST", "/events", body)).body.error.code).toBe("PLAN_NEEDED");
-    await ownerDb.updateTable("church").set({ plan: "standard" }).where("id", "=", grace).execute();
+    await ownerDb.updateTable("church").set({ plan: "campus" }).where("id", "=", grace).execute();
     let e = (await req(ann, "POST", "/events", body)).body;
     await req(ann, "PATCH", `/events/${e.id}`, { approval: true, capacity: 1 });
 

@@ -52,7 +52,7 @@ export default function TalkToUs() {
       <Card className="mb-4" tone="soft">
         <p className="text-[15px] text-ink">
           {plan === "campus"
-            ? `Campus: Standard features at a student rate, ${naira(PLAN_INFO.campus.leaderMonthKobo)} per leader a month, from ${PLAN_INFO.campus.minLeaders} leaders. For campus fellowships and student groups.`
+            ? `Campus: ${naira(PLAN_INFO.campus.leaderMonthKobo)} per leader a month, from ${PLAN_INFO.campus.minLeaders} leaders in groups of ${PLAN_INFO.campus.seatStep}. For verified campus fellowships and student groups.`
             : `Network: denominations, ministries and training programs on an annual contract, from ${naira(PLAN_INFO.network.leaderMonthKobo)} per leader a month and at least ${PLAN_INFO.network.minLeaders} leaders. Shared reporting across organizations.`}
         </p>
       </Card>

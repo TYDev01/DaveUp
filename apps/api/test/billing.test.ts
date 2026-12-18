@@ -2,6 +2,8 @@
 // daveup_test database. Paystack itself is replaced by a recorder that plays
 // its part (payment page, verify, card charges); everything else is real.
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { config } from "../src/config";
@@ -137,7 +139,7 @@ async function makeLeader(p: Person) {
   return call(grace.admin.token, "POST", `/admin/discipler-status/${r.id}/approve`, {});
 }
 
-const STD5 = { plan: "standard", interval: "month", seats: 3, memberPacks: 0 };
+const PRO5 = { plan: "pro", interval: "month", seats: 5, memberPacks: 0 };
 
 describe("Basic plan", () => {
   it("starts every organization free on Basic: 1 leader, 3 members, unlimited cells", async () => {
@@ -152,7 +154,7 @@ describe("Basic plan", () => {
 
   it("is only for administrators", async () => {
     expect((await call(grace.members[0]!.token, "GET", "/billing")).status).toBe(403);
-    expect((await call(grace.members[0]!.token, "POST", "/billing/checkout", STD5)).status).toBe(403);
+    expect((await call(grace.members[0]!.token, "POST", "/billing/checkout", PRO5)).status).toBe(403);
   });
 
   it("stops a second leader, with a clear reason", async () => {
@@ -164,23 +166,26 @@ describe("Basic plan", () => {
   });
 });
 
-describe("paying for Standard", () => {
+describe("paying for Pro", () => {
   let reference: string;
 
   it("quotes per leader, with member packs, and yearly prices", async () => {
-    const m = await call(grace.admin.token, "POST", "/billing/quote", STD5);
-    expect(m.body).toMatchObject({ mode: "pay", amountKobo: 15_000_00 });
-    const y = await call(grace.admin.token, "POST", "/billing/quote", { ...STD5, interval: "year", memberPacks: 1 });
-    expect(y.body.amountKobo).toBe(150_000_00 + 18_000_00);
+    const m = await call(grace.admin.token, "POST", "/billing/quote", PRO5);
+    expect(m.body).toMatchObject({ mode: "pay", amountKobo: 25_000_00 });
+    const y = await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, interval: "year", memberPacks: 1 });
+    expect(y.body.amountKobo).toBe(250_000_00 + 18_000_00);
     expect((await call(grace.admin.token, "POST", "/billing/quote", { plan: "basic", interval: "month", seats: 1, memberPacks: 0 })).body.mode).toBe("none");
-    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...STD5, seats: 4 })).body.error.code).toBe("START_MAX");
-    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...STD5, seats: 25 })).status).toBe(400);
+    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, seats: 10 })).body.error.code).toBe("START_MAX");
+    // Pro starts at 5 leaders and comes in groups of 5; Standard is no longer sold.
+    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, seats: 3 })).status).toBe(400);
+    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, seats: 7 })).status).toBe(400);
+    expect((await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, plan: "standard" })).status).toBe(400);
   });
 
   it("needs a billing email for the receipt", async () => {
     await ownerDb.updateTable("person").set({ email: null, email_verified_at: null }).where("id", "=", grace.admin.personId).execute();
     await setBilling(grace.churchId, { billing_email: null });
-    const r = await call(grace.admin.token, "POST", "/billing/checkout", STD5);
+    const r = await call(grace.admin.token, "POST", "/billing/checkout", PRO5);
     expect(r.status).toBe(400);
     expect(r.body.error.code).toBe("NO_BILLING_EMAIL");
     expect((await call(grace.admin.token, "PUT", "/billing/contact", { email: "Accounts@Grace.example" })).body.billingEmail).toBe("accounts@grace.example");
@@ -188,13 +193,13 @@ describe("paying for Standard", () => {
   });
 
   it("sends the administrator to Paystack with the right amount", async () => {
-    const r = await call(grace.admin.token, "POST", "/billing/checkout", STD5);
+    const r = await call(grace.admin.token, "POST", "/billing/checkout", PRO5);
     expect(r.status).toBe(200);
     expect(r.body.mode).toBe("pay");
     reference = r.body.reference;
     expect(r.body.authorizationUrl).toBe(`https://checkout.paystack.com/${reference}`);
     const init = initialized.at(-1)!;
-    expect(init).toMatchObject({ email: "accounts@grace.example", amountKobo: 15_000_00, reference });
+    expect(init).toMatchObject({ email: "accounts@grace.example", amountKobo: 25_000_00, reference });
     expect(init.callbackUrl).toMatch(/\/admin\/billing\/return$/);
     // Nothing changes until Paystack confirms.
     expect((await call(grace.admin.token, "GET", "/billing")).body.plan).toBe("basic");
@@ -206,15 +211,15 @@ describe("paying for Standard", () => {
     expect((await call(grace.admin.token, "GET", "/billing")).body.plan).toBe("basic");
   });
 
-  it("activates Standard once paid, and emails a receipt", async () => {
+  it("activates Pro once paid, and emails a receipt", async () => {
     payOnPaystack(reference);
     const v = await call(grace.admin.token, "POST", "/billing/verify", { reference });
-    expect(v.body).toMatchObject({ status: "success", plan: "standard" });
+    expect(v.body).toMatchObject({ status: "success", plan: "pro" });
     const b = (await call(grace.admin.token, "GET", "/billing")).body;
-    expect(b).toMatchObject({ plan: "standard", seats: 3, status: "active", interval: "month", card: "Visa ending 4081", periodPriceKobo: 15_000_00, limits: { disciplers: 3, disciples: 36, cells: null } });
-    expect(b.payments[0]).toMatchObject({ reference, status: "success", amountKobo: 15_000_00, seats: 3 });
+    expect(b).toMatchObject({ plan: "pro", seats: 5, status: "active", interval: "month", card: "Visa ending 4081", periodPriceKobo: 25_000_00, limits: { disciplers: 5, disciples: 60, cells: null } });
+    expect(b.payments[0]).toMatchObject({ reference, status: "success", amountKobo: 25_000_00, seats: 5 });
     expect((await makeLeader(grace.members[1]!)).status).toBe(200);
-    const receipts = await deliveredTo("Receipt: ₦15,000");
+    const receipts = await deliveredTo("Receipt: ₦25,000");
     expect(receipts).toHaveLength(1);
     expect(receipts[0]!.text).toContain(reference);
   });
@@ -225,7 +230,7 @@ describe("paying for Standard", () => {
     const sig = createHmac("sha512", SECRET).update(body).digest("hex");
     const w = await call(null, "POST", "/billing/paystack/webhook", body, { "content-type": "application/json", "x-paystack-signature": sig });
     expect(w.status).toBe(200);
-    expect(await deliveredTo("Receipt: ₦15,000")).toHaveLength(1);
+    expect(await deliveredTo("Receipt: ₦25,000")).toHaveLength(1);
     const paid = await ownerDb.selectFrom("billing_payment").select("id").where("church_id", "=", grace.churchId).where("status", "=", "success").execute();
     expect(paid).toHaveLength(1);
   });
@@ -244,27 +249,45 @@ describe("paying for Standard", () => {
 
 describe("changing plan", () => {
   it("charges only the difference when adding leaders mid-period", async () => {
-    const q = (await call(grace.admin.token, "POST", "/billing/quote", { ...STD5, seats: 8 })).body;
+    const q = (await call(grace.admin.token, "POST", "/billing/quote", { ...PRO5, seats: 10 })).body;
     expect(q.mode).toBe("pay");
-    expect(q.periodPriceKobo).toBe(40_000_00);
-    expect(q.creditKobo).toBeGreaterThan(14_000_00);
-    expect(q.amountKobo).toBe(40_000_00 - q.creditKobo);
+    expect(q.periodPriceKobo).toBe(50_000_00);
+    expect(q.creditKobo).toBeGreaterThan(24_000_00);
+    expect(q.amountKobo).toBe(50_000_00 - q.creditKobo);
   });
 
   it("schedules a smaller plan for the end of the paid period, and can undo it", async () => {
     const r = await call(grace.admin.token, "POST", "/billing/checkout", { plan: "basic", interval: "month", seats: 1, memberPacks: 0 });
     expect(r.body.mode).toBe("schedule");
     let b = (await call(grace.admin.token, "GET", "/billing")).body;
-    expect(b).toMatchObject({ status: "canceling", plan: "standard" });
+    expect(b).toMatchObject({ status: "canceling", plan: "pro" });
     b = (await call(grace.admin.token, "POST", "/billing/resume")).body;
     expect(b.status).toBe("active");
   });
 
   it("refuses a payment for the wrong amount", async () => {
-    const r = await call(grace.admin.token, "POST", "/billing/checkout", { ...STD5, memberPacks: 2 });
+    const r = await call(grace.admin.token, "POST", "/billing/checkout", { ...PRO5, memberPacks: 2 });
     payOnPaystack(r.body.reference, { amountKobo: 100_00 });
     expect((await call(grace.admin.token, "POST", "/billing/verify", { reference: r.body.reference })).body.status).toBe("failed");
     expect((await call(grace.admin.token, "GET", "/billing")).body.memberPacks).toBe(0);
+  });
+});
+
+describe("leader seats in use", () => {
+  it("never sells fewer paid seats than the leaders an organization has", async () => {
+    const big = await church("Many Leaders Billing", ["L1 Pay", "L2 Pay", "L3 Pay", "L4 Pay", "L5 Pay", "L6 Pay"]);
+    // Six approved leaders (as if a staff grant had allowed them).
+    await ownerDb
+      .insertInto("discipler_status")
+      .values(big.members.map((m) => ({ church_id: big.churchId, person_id: m.personId, status: "approved" as const, note: null, requested_at: new Date(), decided_at: new Date(), decided_by: null })))
+      .execute();
+    const r = await call(big.admin.token, "POST", "/billing/quote", PRO5);
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe("SEATS_IN_USE");
+    expect(r.body.error.message).toContain("6 leaders");
+    expect((await call(big.admin.token, "POST", "/billing/checkout", PRO5)).body.error.code).toBe("SEATS_IN_USE");
+    // Basic is still allowed: its limits stop new leaders, nobody is removed.
+    expect((await call(big.admin.token, "POST", "/billing/quote", { plan: "basic", interval: "month", seats: 1, memberPacks: 0 })).status).toBe(200);
   });
 });
 
@@ -272,7 +295,7 @@ describe("renewals, grace and Basic", () => {
   it("charges the saved card when the period ends", async () => {
     await setBilling(grace.churchId, { period_end: new Date(Date.now() - 60_000) });
     await runBilling();
-    expect(charges.at(-1)).toMatchObject({ authorizationCode: "AUTH_test", email: "accounts@grace.example", amountKobo: 15_000_00 });
+    expect(charges.at(-1)).toMatchObject({ authorizationCode: "AUTH_test", email: "accounts@grace.example", amountKobo: 25_000_00 });
     const b = (await call(grace.admin.token, "GET", "/billing")).body;
     expect(b.status).toBe("active");
     expect(new Date(b.periodEnd).getTime()).toBeGreaterThan(Date.now() + 20 * 86_400_000);
@@ -280,16 +303,16 @@ describe("renewals, grace and Basic", () => {
   });
 
   it("renews with a scheduled smaller number of leaders", async () => {
-    // Seven leaders now (adding to an active plan is allowed), three from the next period.
-    const up = await call(grace.admin.token, "POST", "/billing/checkout", { ...STD5, seats: 7 });
+    // Ten leaders now (adding to an active plan is allowed), five from the next period.
+    const up = await call(grace.admin.token, "POST", "/billing/checkout", { ...PRO5, seats: 10 });
     payOnPaystack(up.body.reference);
     await call(grace.admin.token, "POST", "/billing/verify", { reference: up.body.reference });
-    expect((await call(grace.admin.token, "POST", "/billing/checkout", STD5)).body.mode).toBe("schedule");
-    expect((await call(grace.admin.token, "GET", "/billing")).body.nextChange).toMatchObject({ plan: "standard", seats: 3 });
+    expect((await call(grace.admin.token, "POST", "/billing/checkout", PRO5)).body.mode).toBe("schedule");
+    expect((await call(grace.admin.token, "GET", "/billing")).body.nextChange).toMatchObject({ plan: "pro", seats: 5 });
     await setBilling(grace.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null });
     await runBilling();
-    expect(charges.at(-1)!.amountKobo).toBe(15_000_00);
-    expect((await call(grace.admin.token, "GET", "/billing")).body).toMatchObject({ seats: 3, nextChange: null });
+    expect(charges.at(-1)!.amountKobo).toBe(25_000_00);
+    expect((await call(grace.admin.token, "GET", "/billing")).body).toMatchObject({ seats: 5, nextChange: null });
   });
 
   it("gives 14 days of grace when the card is declined", async () => {
@@ -298,7 +321,7 @@ describe("renewals, grace and Basic", () => {
     await runBilling();
     const b = (await call(grace.admin.token, "GET", "/billing")).body;
     expect(b.status).toBe("grace");
-    expect(b.plan).toBe("standard");
+    expect(b.plan).toBe("pro");
     const days = (new Date(b.graceUntil).getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(13);
     expect(days).toBeLessThanOrEqual(14);
@@ -321,7 +344,7 @@ describe("renewals, grace and Basic", () => {
 
   it("reminds organizations without a saved card before the period ends", async () => {
     declineCharges = false;
-    const r = await call(grace.admin.token, "POST", "/billing/checkout", STD5);
+    const r = await call(grace.admin.token, "POST", "/billing/checkout", PRO5);
     payOnPaystack(r.body.reference, { channel: "bank_transfer" });
     expect((await call(grace.admin.token, "POST", "/billing/verify", { reference: r.body.reference })).body.status).toBe("success");
     await call(grace.admin.token, "POST", "/billing/remove-card");
@@ -373,36 +396,36 @@ describe("coupons", () => {
     expect(c.status).toBe(201);
     expect(c.body).toMatchObject({ code: "HALF", kind: "percent", value: 50, payments: 2, redemptions: 0, active: true });
     expect((await call(staff.token, "POST", "/staff/coupons", { code: "HALF", kind: "percent", value: 10 })).status).toBe(409);
-    expect((await call(staff.token, "POST", "/staff/coupons", { code: "FREE", kind: "amount", value: 15000 })).status).toBe(201);
+    expect((await call(staff.token, "POST", "/staff/coupons", { code: "FREE", kind: "amount", value: 25000 })).status).toBe(201);
   });
 
   it("takes the discount off the quote and the payment, and says why a code fails", async () => {
     other = await church("Coupon Church", []);
-    const bad = (await call(other.admin.token, "POST", "/billing/quote", { ...STD5, couponCode: "NOPE" })).body;
-    expect(bad).toMatchObject({ amountKobo: 15_000_00, discountKobo: 0, coupon: null, couponError: "That code is not valid." });
-    const q = (await call(other.admin.token, "POST", "/billing/quote", { ...STD5, couponCode: "half" })).body;
-    expect(q).toMatchObject({ amountKobo: 7_500_00, discountKobo: 7_500_00, coupon: { code: "HALF", label: "50% off 2 payments" } });
-    expect((await call(other.admin.token, "POST", "/billing/checkout", { ...STD5, couponCode: "NOPE" })).body.error.code).toBe("COUPON");
-    const r = await call(other.admin.token, "POST", "/billing/checkout", { ...STD5, couponCode: "HALF" });
-    expect(initialized.at(-1)).toMatchObject({ amountKobo: 7_500_00, reference: r.body.reference });
+    const bad = (await call(other.admin.token, "POST", "/billing/quote", { ...PRO5, couponCode: "NOPE" })).body;
+    expect(bad).toMatchObject({ amountKobo: 25_000_00, discountKobo: 0, coupon: null, couponError: "That code is not valid." });
+    const q = (await call(other.admin.token, "POST", "/billing/quote", { ...PRO5, couponCode: "half" })).body;
+    expect(q).toMatchObject({ amountKobo: 12_500_00, discountKobo: 12_500_00, coupon: { code: "HALF", label: "50% off 2 payments" } });
+    expect((await call(other.admin.token, "POST", "/billing/checkout", { ...PRO5, couponCode: "NOPE" })).body.error.code).toBe("COUPON");
+    const r = await call(other.admin.token, "POST", "/billing/checkout", { ...PRO5, couponCode: "HALF" });
+    expect(initialized.at(-1)).toMatchObject({ amountKobo: 12_500_00, reference: r.body.reference });
     payOnPaystack(r.body.reference);
     expect((await call(other.admin.token, "POST", "/billing/verify", { reference: r.body.reference })).body.status).toBe("success");
     // Used once per organization, and the second payment is discounted too.
-    expect((await call(other.admin.token, "POST", "/billing/quote", { ...STD5, seats: 4, couponCode: "HALF" })).body.couponError).toBe("Your organization has already used that code.");
+    expect((await call(other.admin.token, "POST", "/billing/quote", { ...PRO5, seats: 10, couponCode: "HALF" })).body.couponError).toBe("Your organization has already used that code.");
     await setBilling(other.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null });
     await runBilling();
-    expect(charges.at(-1)).toMatchObject({ amountKobo: 7_500_00 });
+    expect(charges.at(-1)).toMatchObject({ amountKobo: 12_500_00 });
     await setBilling(other.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null });
     await runBilling();
-    expect(charges.at(-1)).toMatchObject({ amountKobo: 15_000_00 });
+    expect(charges.at(-1)).toMatchObject({ amountKobo: 25_000_00 });
   });
 
   it("starts the plan without a payment page when a coupon covers it all", async () => {
     const free = await church("Free Coupon Church", []);
-    const r = await call(free.admin.token, "POST", "/billing/checkout", { ...STD5, couponCode: "FREE" });
+    const r = await call(free.admin.token, "POST", "/billing/checkout", { ...PRO5, couponCode: "FREE" });
     expect(r.body).toMatchObject({ mode: "none", authorizationUrl: null });
     const b = (await call(free.admin.token, "GET", "/billing")).body;
-    expect(b).toMatchObject({ plan: "standard", seats: 3, status: "active" });
+    expect(b).toMatchObject({ plan: "pro", seats: 5, status: "active" });
     expect(b.payments[0]).toMatchObject({ amountKobo: 0, status: "success", channel: "coupon" });
   });
 
@@ -412,7 +435,26 @@ describe("coupons", () => {
     expect(half.redemptions).toBe(1);
     expect((await call(staff.token, "PUT", `/staff/coupons/${half.id}`, { active: false })).body.active).toBe(false);
     const fresh = await church("Late Church", []);
-    expect((await call(fresh.admin.token, "POST", "/billing/quote", { ...STD5, couponCode: "HALF" })).body.couponError).toBe("That code is not valid.");
+    expect((await call(fresh.admin.token, "POST", "/billing/quote", { ...PRO5, couponCode: "HALF" })).body.couponError).toBe("That code is not valid.");
   });
 });
 
+describe("retiring Standard (migration 0031)", () => {
+  it("moves Standard subscriptions to Pro at the same price, and keeps their seats", async () => {
+    const old = await church("Old Standard Church", []);
+    const end = new Date(Date.now() + 10 * 86_400_000);
+    await setBilling(old.churchId, { status: "active", plan: "standard", seats: 3, interval: "month", period_start: new Date(), period_end: end, period_price_kobo: 15_000_00, next_plan: "standard", next_seats: 3, next_interval: "month" });
+    await ownerDb.updateTable("church").set({ plan: "standard", seats: 3 }).where("id", "=", old.churchId).execute();
+    const file = new URL("../src/db/migrations/0031_retire_standard.sql", import.meta.url);
+    await sql.raw(readFileSync(file, "utf8")).execute(ownerDb);
+    const b = (await call(old.admin.token, "GET", "/billing")).body;
+    expect(b).toMatchObject({ plan: "pro", seats: 3, status: "active", nextChange: { plan: "pro", seats: 3 } });
+    const c = await ownerDb.selectFrom("church").select(["plan", "seats"]).where("id", "=", old.churchId).executeTakeFirstOrThrow();
+    expect(c).toEqual({ plan: "pro", seats: 3 });
+    // It renews online at Pro's price, which is Standard's old price.
+    await setBilling(old.churchId, { period_end: new Date(Date.now() - 60_000), last_attempt_at: null, auth_code: "AUTH_test", auth_label: "Visa ending 4081", billing_email: "accounts@old.example" });
+    declineCharges = false;
+    await runBilling();
+    expect(charges.at(-1)).toMatchObject({ amountKobo: 15_000_00 });
+  });
+});

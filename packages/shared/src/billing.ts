@@ -3,7 +3,11 @@
 //
 // Pricing is per leader (a person who disciples others). Each leader seat
 // includes 12 members; more members come in packs of 12. Basic is free for 1
-// leader and up to 3 members. Departments and cells are unlimited everywhere.
+// leader and up to 3 members. Pro and Campus seats come in groups of 5.
+// Departments and cells are unlimited everywhere.
+//
+// Standard is a retired plan (December 2026): its subscriptions moved to Pro,
+// at the same price. It stays in the types for old payment records.
 //
 // Amounts are in kobo (₦1 = 100 kobo), as Paystack expects.
 import { z } from "zod";
@@ -13,7 +17,7 @@ export const BILLING_INTERVALS = ["month", "year"] as const;
 export type BillingInterval = (typeof BILLING_INTERVALS)[number];
 
 /** Plans an administrator can buy online. Campus and Network are agreed with DaveUp and set by staff. */
-export const SELF_SERVE_PLANS = ["basic", "standard", "pro"] as const;
+export const SELF_SERVE_PLANS = ["basic", "pro"] as const;
 export type SelfServePlan = (typeof SELF_SERVE_PLANS)[number];
 
 export const PLAN_NAME: Record<ChurchPlan, string> = { basic: "Basic", standard: "Standard", pro: "Pro", campus: "Campus", network: "Network" };
@@ -35,8 +39,10 @@ export interface PlanInfo {
   leaderYearKobo: number;
   /** Fewest leader seats on this plan. */
   minLeaders: number;
-  /** Most leader seats on this plan (null: agreed with DaveUp). */
+  /** Most leader seats on this plan (null: no plan limit beyond MAX_SEATS). */
   maxLeaders: number | null;
+  /** Seats are bought in groups of this many. */
+  seatStep: number;
   /** Storage, in GB: total for Basic, per leader otherwise. */
   storageGb: number;
   /** Bought online (otherwise: talk to DaveUp). */
@@ -44,15 +50,15 @@ export interface PlanInfo {
 }
 
 export const PLAN_INFO: Record<ChurchPlan, PlanInfo> = {
-  basic: { leaderMonthKobo: 0, leaderYearKobo: 0, minLeaders: 1, maxLeaders: 1, storageGb: 1, selfServe: true },
-  standard: { leaderMonthKobo: 5_000_00, leaderYearKobo: 50_000_00, minLeaders: 1, maxLeaders: 24, storageGb: 2, selfServe: true },
-  pro: { leaderMonthKobo: 6_500_00, leaderYearKobo: 65_000_00, minLeaders: 1, maxLeaders: 25, storageGb: 5, selfServe: true },
-  campus: { leaderMonthKobo: 2_500_00, leaderYearKobo: 25_000_00, minLeaders: 10, maxLeaders: null, storageGb: 2, selfServe: false },
-  network: { leaderMonthKobo: 4_000_00, leaderYearKobo: 40_000_00, minLeaders: 100, maxLeaders: null, storageGb: 5, selfServe: false },
+  basic: { leaderMonthKobo: 0, leaderYearKobo: 0, minLeaders: 1, maxLeaders: 1, seatStep: 1, storageGb: 1, selfServe: true },
+  standard: { leaderMonthKobo: 5_000_00, leaderYearKobo: 50_000_00, minLeaders: 1, maxLeaders: null, seatStep: 1, storageGb: 2, selfServe: false },
+  pro: { leaderMonthKobo: 5_000_00, leaderYearKobo: 50_000_00, minLeaders: 5, maxLeaders: null, seatStep: 5, storageGb: 5, selfServe: true },
+  campus: { leaderMonthKobo: 2_500_00, leaderYearKobo: 25_000_00, minLeaders: 10, maxLeaders: null, seatStep: 5, storageGb: 2, selfServe: false },
+  network: { leaderMonthKobo: 4_000_00, leaderYearKobo: 40_000_00, minLeaders: 100, maxLeaders: null, seatStep: 1, storageGb: 5, selfServe: false },
 };
 
-/** A new paid plan starts with at most this many leaders; more can be added once it is active. */
-export const START_MAX_LEADERS = 3;
+/** A new paid plan starts with at most this many leaders (one group of 5); more can be added once it is active. */
+export const START_MAX_LEADERS = 5;
 
 /** Network's lower per-leader prices for larger agreements (monthly, kobo). */
 export const NETWORK_TIERS = [
@@ -139,7 +145,7 @@ export function naira(kobo: number): string {
   return `₦${Math.round(kobo / 100).toLocaleString("en-NG")}`;
 }
 
-/** "Standard, 8 leaders and 2 member packs" */
+/** "Pro, 10 leaders and 2 member packs" */
 export function subscriptionLabel(plan: ChurchPlan, seats: number, memberPacks: number): string {
   if (plan === "basic") return "Basic";
   if (plan === "network" && seats === 0) return "Network";
@@ -163,7 +169,9 @@ export const BillingSelectionSchema = z
     if (s.plan === "basic") {
       if (s.seats !== 1 || s.memberPacks !== 0) ctx.addIssue({ code: "custom", path: ["seats"], message: "Basic is 1 leader and up to 3 members" });
     } else if (s.seats < PLAN_INFO[s.plan].minLeaders) {
-      ctx.addIssue({ code: "custom", path: ["seats"], message: `${PLAN_NAME[s.plan]} starts at ${PLAN_INFO[s.plan].minLeaders} leader` });
+      ctx.addIssue({ code: "custom", path: ["seats"], message: `${PLAN_NAME[s.plan]} starts at ${PLAN_INFO[s.plan].minLeaders} leaders` });
+    } else if (s.seats % PLAN_INFO[s.plan].seatStep !== 0) {
+      ctx.addIssue({ code: "custom", path: ["seats"], message: `${PLAN_NAME[s.plan]} leaders come in groups of ${PLAN_INFO[s.plan].seatStep}` });
     } else if (PLAN_INFO[s.plan].maxLeaders !== null && s.seats > PLAN_INFO[s.plan].maxLeaders!) {
       ctx.addIssue({ code: "custom", path: ["seats"], message: `${PLAN_NAME[s.plan]} allows up to ${PLAN_INFO[s.plan].maxLeaders} leaders` });
     }
@@ -178,9 +186,9 @@ export const PlanEnquirySchema = z.object({
   phone: z.string().trim().max(40).optional().or(z.literal("")),
 });
 
-/** Staff set any plan by hand: pilots, Campus and Network agreements. */
+/** Staff set any plan by hand: pilots, Campus and Network agreements. (Not the retired Standard.) */
 export const StaffPlanSchema = z.object({
-  plan: z.enum(["basic", "standard", "pro", "campus", "network"]),
+  plan: z.enum(["basic", "pro", "campus", "network"]),
   /** Leader seats. 0 on Network means no limit. */
   seats: z.number().int().min(0).max(100_000).default(1),
   memberPacks: z.number().int().min(0).max(100_000).default(0),
