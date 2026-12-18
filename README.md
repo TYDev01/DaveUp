@@ -456,7 +456,7 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 
 ## DaveUp Community
 
-Everyone signed in, with or without an organization, at `/community` (also in Tools). Migration 0036. It crosses organizations, so it runs on the owner connection.
+Everyone signed in, with or without an organization, at `/community`: a card on Resources (For you) for everyone, and a row in Tools. Migration 0036. It crosses organizations, so it runs on the owner connection.
 
 - **Ideas:** suggest one (title up to 70 characters, details up to 300), with similar ideas shown while typing. Your own vote is added. At most 3 of your ideas can wait for review at once. Vote, comment, sort by Top or New. Staff with `ideas` set the status (Under review, Planned, In progress, Shipped, Declined) with an optional note; the author and everyone who voted are told.
 - **Help:** search, ask (similar solved questions are shown while typing), answer. The asker marks the answer that solved it. Staff with `tickets` or `mod` answer as DaveUp Support (shown as verified) and verify good answers from others. The staff Questions tab lists questions with no solution and no DaveUp answer. The asker is told about each new answer.
