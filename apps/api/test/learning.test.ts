@@ -76,8 +76,8 @@ describe("resource centre", () => {
   let daveupLink: string;
   let orgFile: string;
 
-  it("is for members and DaveUp staff only", async () => {
-    expect((await req(outsider, "GET", "/resources")).status).toBe(403);
+  it("is open to everyone signed in; adding is for staff and administrators", async () => {
+    expect((await req(outsider, "GET", "/resources")).body).toEqual({ resources: [], rights: { daveup: false, org: false, orgName: null } });
     expect((await req(member, "GET", "/resources")).body.rights).toEqual({ daveup: false, org: false, orgName: "Grace Chapel" });
     expect((await req(admin, "GET", "/resources")).body.rights).toMatchObject({ daveup: false, org: true });
     expect((await req(staff, "GET", "/resources")).body.rights).toMatchObject({ daveup: true, org: false });
@@ -118,6 +118,11 @@ describe("resource centre", () => {
     const theirs = (await req(otherAdmin, "GET", "/resources")).body.resources.map((x: any) => x.title);
     expect(theirs).toEqual(["How to pray"]);
     expect((await req(otherAdmin, "GET", `/library/${t.body.fileId}/download`)).status).toBe(404);
+    // Someone in no organization sees DaveUp's only, and can't add anything.
+    expect((await req(outsider, "GET", "/resources")).body.resources.map((x: any) => x.title)).toEqual(["How to pray"]);
+    expect((await req(outsider, "GET", `/library/${t.body.fileId}/download`)).status).toBe(404);
+    expect((await req(outsider, "POST", "/resources", { title: "Mine", category: "Prayer", kind: "link", url: "https://example.org", scope: "org" })).status).toBe(403);
+    expect((await req(outsider, "POST", "/library/uploads", { name: "x.pdf", mime: "application/pdf", size: 10, scope: "daveup" })).status).toBe(403);
   });
 
   it("lets only the owner side edit and remove", async () => {

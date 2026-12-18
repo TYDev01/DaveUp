@@ -1,7 +1,7 @@
 // The Library (documents, videos and links) and the files behind it. Courses
 // are in academy.ts, which shares the access rules written here.
 //
-// Every item is DaveUp's (church_id NULL: seen by every organization, managed
+// Every item is DaveUp's (church_id NULL: seen by everyone signed in, managed
 // by DaveUp staff) or one organization's (seen by its approved members,
 // managed by its administrators). DaveUp content has no organization, so this
 // module uses the owner connection with the checks written out here.
@@ -40,12 +40,16 @@ export interface Viewer {
   staff: boolean;
 }
 
-/** Members see DaveUp's and their organization's content; DaveUp staff see DaveUp's even without an organization. */
-export async function viewer(req: FastifyRequest): Promise<Viewer> {
+/**
+ * Members see DaveUp's and their organization's content; DaveUp staff see
+ * DaveUp's even without an organization. With `open` (the Library), anyone
+ * signed in sees DaveUp's content, organization or not.
+ */
+export async function viewer(req: FastifyRequest, open = false): Promise<Viewer> {
   const { personId, activeChurchId, personal } = requireAuth(req);
   const [m, staff] = await Promise.all([currentMembership(personId, activeChurchId, personal), staffAccess(personId).then((a) => staffCan(a, "learn"))]);
   const member = m && m.status === "approved" && m.churchStatus !== "suspended" ? m : null;
-  if (!member && !staff) throw forbidden("Join your organization first");
+  if (!member && !staff && !open) throw forbidden("Join your organization first");
   const teaches = member ? await ownerDb.selectFrom("church_instructor").select("person_id").where("church_id", "=", member.churchId).where("person_id", "=", personId).executeTakeFirst() : null;
   const org = member ? await ownerDb.selectFrom("church").select("name").where("id", "=", member.churchId).executeTakeFirst() : null;
   return { personId, churchId: member?.churchId ?? null, orgName: org?.name ?? null, isAdmin: !!member?.isAdmin, instructor: !!teaches, staff };
@@ -120,7 +124,7 @@ export async function learningRoutes(app: FastifyInstance) {
   // ---- Files for resources and lessons ----
 
   app.post("/library/uploads", async (req, reply): Promise<LibraryUploadTicketDto> => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const body = parse(LibraryUploadSchema, req.body);
     if (body.size > FILE_MAX_BYTES) throw badRequest("TOO_LARGE", `Files can be up to ${Math.round(FILE_MAX_BYTES / 1024 / 1024)} MB`);
     // Instructors upload lesson files; only administrators add to the Library itself.
@@ -177,7 +181,7 @@ export async function learningRoutes(app: FastifyInstance) {
   });
 
   app.get("/library/:id/download", async (req, reply) => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const { id } = parse(IdParam, req.params);
     const { inline } = parse(DownloadQuery, req.query);
     const storage = requireStorage();
@@ -199,7 +203,7 @@ export async function learningRoutes(app: FastifyInstance) {
   // ---- Resource Centre ----
 
   app.get("/resources", async (req): Promise<ResourceListDto> => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const rows = await resourceQuery()
       .where((e) => (v.churchId ? e.or([e("r.church_id", "is", null), e("r.church_id", "=", v.churchId)]) : e("r.church_id", "is", null)))
       .orderBy("r.created_at", "desc")
@@ -208,7 +212,7 @@ export async function learningRoutes(app: FastifyInstance) {
   });
 
   app.post("/resources", async (req, reply): Promise<ResourceDto> => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const b = parse(ResourceSchema, req.body);
     const churchId = churchFor(v, b.scope);
     const fileId = b.kind === "file" ? await attachable(b.fileId, churchId) : null;
@@ -223,7 +227,7 @@ export async function learningRoutes(app: FastifyInstance) {
   });
 
   app.put("/resources/:id", async (req): Promise<ResourceDto> => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const { id } = parse(IdParam, req.params);
     const r = await ownerDb.selectFrom("resource").select(["church_id"]).where("id", "=", id).executeTakeFirst();
     if (!r || !canSee(v, r.church_id)) throw notFound("Resource not found");
@@ -239,7 +243,7 @@ export async function learningRoutes(app: FastifyInstance) {
   });
 
   app.delete("/resources/:id", async (req) => {
-    const v = await viewer(req);
+    const v = await viewer(req, true);
     const { id } = parse(IdParam, req.params);
     const r = await ownerDb.selectFrom("resource").select(["church_id", "title"]).where("id", "=", id).executeTakeFirst();
     if (!r || !canSee(v, r.church_id)) throw notFound("Resource not found");
