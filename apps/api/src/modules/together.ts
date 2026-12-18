@@ -11,6 +11,7 @@ import {
   ShareLevelSchema,
   SharedEntryEditSchema,
   type AccessDto,
+  type CommunityKind,
   type AccessRowDto,
   type CommentDto,
   type PickDto,
@@ -27,6 +28,7 @@ import { requireAuth, requireMember, requireStaff, staffIdsWith } from "../lib/c
 import { badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
 import { accessRows, atLeast, entryFor, membersOf, nameOf, targetFor } from "../lib/together";
+import { contentOf } from "./community";
 
 const Target = z.object({ target: z.enum(["entries", "items"]), id: z.string().uuid() });
 const RowParam = Target.extend({ accessId: z.string().uuid() });
@@ -352,6 +354,13 @@ export async function togetherRoutes(app: FastifyInstance) {
   app.post("/reports", async (req, reply) => {
     const ctx = requireAuth(req);
     const b = parse(ReportSchema, req.body);
+    // Community content: the report is about whoever wrote it, never told to an organization.
+    if (b.targetType.startsWith("community_")) {
+      const c = b.targetId ? await contentOf(b.targetType.slice("community_".length) as CommunityKind, b.targetId) : null;
+      if (!c || c.removed) throw notFound("Not found");
+      b.aboutId = c.author_id;
+      b.tellAdmins = false;
+    }
     if (b.aboutId === ctx.personId) throw badRequest("SELF", "Choose someone else");
     const recent = await ownerDb.selectFrom("content_report").select(sql<string>`count(*)`.as("n")).where("reporter_id", "=", ctx.personId).where("created_at", ">", new Date(Date.now() - 3_600_000)).executeTakeFirstOrThrow();
     if (Number(recent.n) >= 10) throw conflict("TOO_MANY", "You have sent several reports. DaveUp Support will look at them.");

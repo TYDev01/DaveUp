@@ -48,6 +48,7 @@ import { avatarRoutes } from "./modules/avatars";
 import { careRoutes } from "./modules/care";
 import { pushRoutes } from "./modules/push";
 import { announcementRoutes } from "./modules/announcements";
+import { communityRoutes } from "./modules/community";
 import { realtimeRoutes } from "./lib/realtime";
 import { appDb } from "./db/pool";
 import { sql } from "kysely";
@@ -135,6 +136,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(careRoutes);
   await app.register(pushRoutes);
   await app.register(announcementRoutes);
+  await app.register(communityRoutes);
 
   return app;
 }

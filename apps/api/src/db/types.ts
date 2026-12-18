@@ -1289,6 +1289,95 @@ export interface AnnouncementSeenTable {
   acknowledged: Generated<boolean>;
 }
 
+export interface CommunityMemberTable {
+  person_id: string;
+  agreed_at: Generated<Date>;
+  warnings: Generated<number>;
+  last_warned_at: Date | null;
+}
+
+export type IdeaStatus = "under_review" | "planned" | "in_progress" | "shipped" | "declined";
+
+export interface CommunityIdeaTable {
+  id: Generated<string>;
+  author_id: string | null;
+  title: string;
+  body: Generated<string>;
+  status: Generated<IdeaStatus>;
+  status_note: string | null;
+  status_by: string | null;
+  status_at: Date | null;
+  removed_at: Date | null;
+  removed_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityIdeaVoteTable {
+  idea_id: string;
+  person_id: string;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityIdeaCommentTable {
+  id: Generated<string>;
+  idea_id: string;
+  author_id: string | null;
+  body: string;
+  removed_at: Date | null;
+  removed_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityQuestionTable {
+  id: Generated<string>;
+  author_id: string | null;
+  title: string;
+  body: Generated<string>;
+  solved_answer_id: string | null;
+  removed_at: Date | null;
+  removed_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityAnswerTable {
+  id: Generated<string>;
+  question_id: string;
+  author_id: string | null;
+  body: string;
+  as_staff: Generated<boolean>;
+  verified_at: Date | null;
+  verified_by: string | null;
+  removed_at: Date | null;
+  removed_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityChatTable {
+  id: Generated<string>;
+  author_id: string | null;
+  body: string;
+  removed_at: Date | null;
+  removed_by: string | null;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityHiddenTable {
+  person_id: string;
+  target_type: "idea" | "comment" | "question" | "answer" | "chat";
+  target_id: string;
+  created_at: Generated<Date>;
+}
+
+export interface CommunityReleaseTable {
+  id: Generated<string>;
+  title: string;
+  new_items: ColumnType<string[], string[] | undefined, string[]>;
+  improved_items: ColumnType<string[], string[] | undefined, string[]>;
+  fixed_items: ColumnType<string[], string[] | undefined, string[]>;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1363,6 +1452,15 @@ export interface DB {
   staff_role: StaffRoleTable;
   announcement: AnnouncementTable;
   announcement_seen: AnnouncementSeenTable;
+  community_member: CommunityMemberTable;
+  community_idea: CommunityIdeaTable;
+  community_idea_vote: CommunityIdeaVoteTable;
+  community_idea_comment: CommunityIdeaCommentTable;
+  community_question: CommunityQuestionTable;
+  community_answer: CommunityAnswerTable;
+  community_chat: CommunityChatTable;
+  community_hidden: CommunityHiddenTable;
+  community_release: CommunityReleaseTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;

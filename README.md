@@ -20,6 +20,7 @@ Churches register on DaveUp and approve their own members and disciplers. Each c
 - [What is built](#what-is-built)
 - [Spaces, calls and files](#spaces-calls-and-files)
 - [DaveUp staff console](#daveup-staff-console)
+- [DaveUp Community](#daveup-community)
 - [Organizations, Journal, Training and Resources](#organizations-journal-training-and-resources)
 - [Install as an app and push notifications](#install-as-an-app-and-push-notifications)
 - [Key product rules](#key-product-rules)
@@ -413,6 +414,7 @@ The staff console (`/staff`) is for DaveUp's own team, not churches.
 - **Roles:** the built-in roles and any custom roles, with what each one allows.
 - **Sales leads:** every "Talk to us" request becomes a lead (New, Contacted, Won, Lost), with the organization's message, contact details and staff notes. A second request from the same organization is added to its open lead instead of making a new one. DaveUp staff are still emailed about each request.
 - **Announcements:** updates from DaveUp to the people who use it (see below).
+- **Community:** reports with Remove, Remove and warn, or Dismiss; questions waiting for DaveUp; ideas by votes; What's new (see [DaveUp Community](#daveup-community)).
 - **Activity:** every staff action, newest first. Everything is in the audit log.
 
 Staff see who belongs where and how much DaveUp is used. They never see message text, files, assessment answers, reflections or meeting notes.
@@ -427,13 +429,14 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 | `billing` | Billing views, coupons, sales leads |
 | `safety` | Suspend and reinstate organizations |
 | `verify` | Verify organizations |
-| `mod` | Reports about people and content |
+| `mod` | Reports about people and content, Community moderation, answering Community questions as DaveUp |
 | `learn` | DaveUp training and library |
 | `stats` | Visits and marketing figures |
 | `roles` | Staff roles and who has them, the staff activity log |
 | `draft` | Write announcements |
 | `approve` | Approve, send back and unpublish announcements someone else wrote |
-| `ideas`, `ads`, `music`, `tech` | Reserved for features not built yet |
+| `ideas` | Community idea status and What's new |
+| `ads`, `music`, `tech` | Reserved for features not built yet |
 
 - Eleven built-in roles: Super Admin (everything), Support Agent, Support Lead, Billing and Finance, Safety, Community Manager, Moderator, Technical, Content, Partnerships and Analyst. Built-in roles can't be changed or deleted; custom roles can be made, edited and deleted (not while someone has the role).
 - Someone with `roles` can only give, change or remove roles whose permissions they hold themselves, and never their own.
@@ -450,6 +453,19 @@ Staff see who belongs where and how much DaveUp is used. They never see message 
 - The staff list shows how many people closed the Home card, or pressed Got it for Critical notices.
 
 **The first staff member:** set `SUPER_ADMIN_EMAILS=you@example.org` on the API and sign in with that email. People named there are always Super Admins and can't be changed from inside the app; others get their roles in the console. Staff who are not in a church land in the staff console after signing in; staff who are church members reach it from the sidebar or Account settings.
+
+## DaveUp Community
+
+Everyone signed in, with or without an organization, at `/community` (also in Tools). Migration 0036. It crosses organizations, so it runs on the owner connection.
+
+- **Ideas:** suggest one (title up to 70 characters, details up to 300), with similar ideas shown while typing. Your own vote is added. At most 3 of your ideas can wait for review at once. Vote, comment, sort by Top or New. Staff with `ideas` set the status (Under review, Planned, In progress, Shipped, Declined) with an optional note; the author and everyone who voted are told.
+- **Help:** search, ask (similar solved questions are shown while typing), answer. The asker marks the answer that solved it. Staff with `tickets` or `mod` answer as DaveUp Support (shown as verified) and verify good answers from others. The staff Questions tab lists questions with no solution and no DaveUp answer. The asker is told about each new answer.
+- **Chat:** one moderated conversation for everyone, newest first, refreshed every few seconds. At most 5 messages a minute.
+- **What's new:** release notes staff with `ideas` post, with New, Improved and Fixed items.
+- **Rules:** people agree to the community rules once before they post, vote or comment. Reading needs only a sign-in. Names show as first name and initial.
+- **Report, hide, delete:** anyone can report something (it goes to DaveUp moderators, and the server records who wrote it) or hide it for themselves; you can delete what you wrote. Staff with `mod` remove it, remove it and warn the author (an email that always sends, and a warning count moderators see), or dismiss the report; one decision closes every report about the same post. Moderators can also remove posts directly from the ⋯ menu. Removed posts stay in the database for the audit trail.
+- Limits: 5 questions a day, 20 answers or comments an hour.
+- Announcements, the library (Learn) and Contact DaveUp (the support thread) are linked from the top of the page.
 
 ## Organizations, Journal, Training and Resources
 
@@ -585,7 +601,8 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
 | `/announcements` | Announcements from DaveUp |
-| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/announcements`, `/staff/activity` | DaveUp staff console |
+| `/community`, `/community/ideas/[id]`, `/community/help/[id]` | DaveUp Community |
+| `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/announcements`, `/staff/community`, `/staff/activity` | DaveUp staff console |
 
 Administrators land in the Church console after signing in. A "Member app" link takes them to the member side if they also disciple people.
 
@@ -616,7 +633,7 @@ Checked against the code in December 2026.
 - **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
 - **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
-- **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, the Community (ideas, help, free chat), sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
+- **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.
 - **Infrastructure:** CI, a deploy setup for the web app (the API has `apps/api/railway.json`), backups and monitoring.
 

@@ -90,7 +90,7 @@ export const ReportSchema = z.object({
   reason: z.enum(REPORT_REASONS),
   details: z.string().trim().max(2000).default(""),
   aboutId: uuid.nullable().default(null),
-  targetType: z.enum(["entry", "project", "board", "note", "comment", "event", "person", "message"]),
+  targetType: z.enum(["entry", "project", "board", "note", "comment", "event", "person", "message", "community_idea", "community_comment", "community_question", "community_answer", "community_chat"]),
   targetId: uuid.nullable().default(null),
   /** Also tell the organization's administrators (never the person reported). */
   tellAdmins: z.boolean().default(false),

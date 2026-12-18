@@ -1,6 +1,7 @@
 "use client";
 // Announcements from DaveUp meant for you: live ones, newest first. The Home
 // card opens this page; closing a card there leaves it here until it expires.
+import Link from "next/link";
 import type { AnnouncementsDto } from "@daveup/shared";
 import { UpdateCard } from "@/components/announcements/UpdateCard";
 import { Card, ErrorText, H1, Loading, Screen, TopBar } from "@/components/ui";
@@ -23,7 +24,7 @@ export default function Announcements() {
   return (
     <Screen nav>
       <TopBar back title="Announcements" />
-      <H1 sub="Updates from the DaveUp team.">Announcements</H1>
+      <H1 sub={<>Updates from the DaveUp team. Ideas, help and chat are in the <Link href="/community" className="font-semibold text-brand">DaveUp Community</Link>.</>}>Announcements</H1>
       <ErrorText>{news.error?.message}</ErrorText>
       {list.length === 0 ? (
         <Card tone="soft">

@@ -87,6 +87,9 @@ type Data = {
   /** To the branch's administrators. */
   "network.left": { orgName: string; networkName: string; how: "approved" | "removed" };
   "network.leave_kept": { orgName: string; networkName: string };
+  "community.answer": { title: string; questionId: string; staff: boolean };
+  "community.idea_status": { title: string; status: string; ideaId: string; note: string | null; yours: boolean };
+  "community.warned": { what: string };
   "staff.plan_enquiry": {
     planName: string;
     churchName: string;
@@ -440,6 +443,27 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         ],
         cta: { label: "Plan and billing", path: "/admin/billing" },
       };
+    case "community.answer":
+      return {
+        subject: `New answer: ${d.title}`,
+        title: d.staff ? "DaveUp answered your question" : "Someone answered your question",
+        lines: [hi, `${d.staff ? "The DaveUp team" : "Someone in the Community"} answered "${d.title}".`],
+        cta: { label: "Read the answer", path: `/community/help/${d.questionId}` },
+      };
+    case "community.idea_status":
+      return {
+        subject: `Idea update: ${d.title}`,
+        title: `${d.yours ? "Your idea" : "An idea you voted for"} is now ${d.status}`,
+        lines: [hi, `"${d.title}" is now ${d.status}.`, ...(d.note ? [d.note] : [])],
+        cta: { label: "See the idea", path: `/community/ideas/${d.ideaId}` },
+      };
+    case "community.warned":
+      return {
+        subject: "Something you posted in the Community was removed",
+        title: "A note from the Community moderators",
+        lines: [hi, `We removed ${d.what} you posted in the DaveUp Community because it broke the community rules: be kind, keep private details private, and no ads or selling.`, "Please keep to the rules so everyone feels safe."],
+        cta: { label: "Open Community", path: "/community" },
+      };
     case "network.leave_kept":
       return {
         subject: `${d.orgName} stays in the ${d.networkName} network`,
@@ -466,7 +490,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 }
 
 /** Receipts, payment problems, staff enquiries and support replies are sent even when someone turned notification emails off. */
-const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied";
+const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied" || kind === "community.warned";
 
 /** Shown in Activity only: an email for every comment would be noise. */
 const IN_APP_ONLY = new Set(["growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);
