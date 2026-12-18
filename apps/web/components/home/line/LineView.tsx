@@ -5,7 +5,7 @@
 // card; tap the number beside a face to open that person's own line.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LINE_MAX_FAVORITES, MAX_ACTIVE_DISCIPLES, type AssessmentHubDto, type JournalListDto, type LineBranchDto, type LineDto, type MeDto, type RelationshipDto } from "@daveup/shared";
 import { api } from "@/lib/api";
 import { Constellation } from "@/components/glass";
@@ -35,6 +35,7 @@ export function LineView({
   focus = false,
   onFocus,
   onChanged,
+  update,
 }: {
   me: MeDto;
   line: LineDto;
@@ -46,6 +47,8 @@ export function LineView({
   onFocus?: (on: boolean) => void;
   /** Something changed (a request approved or declined): load the line again. */
   onChanged?: () => void;
+  /** An announcement card from DaveUp, shown under the line numbers. */
+  update?: ReactNode;
 }) {
   const router = useRouter();
   const activity = useActivityUnread();
@@ -254,6 +257,8 @@ export function LineView({
         )}
         <div className="ml-auto">{stats && !focus && <StatChips stats={stats} of={top ? branch?.person.fullName.split(/\s+/)[0] : undefined} />}</div>
       </div>
+
+      {update && !focus && !top && <div className="relative z-10 shrink-0 px-4 pt-3 md:px-8 lg:max-w-[720px]">{update}</div>}
 
       <div className={`relative z-0 flex min-h-0 flex-1 lg:grid lg:gap-6 lg:px-8 ${focus ? "lg:grid-cols-1 lg:pb-2" : "lg:grid-cols-[minmax(0,1fr)_380px] lg:pb-8"}`}>
         <div className="relative min-h-0 flex-1">
