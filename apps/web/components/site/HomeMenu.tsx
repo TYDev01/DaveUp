@@ -5,10 +5,11 @@ import { StaggeredMenu, type StaggeredMenuItem } from "@/components/reactbits/St
 import { nextStep, useSession } from "@/lib/session";
 
 const SECTIONS: StaggeredMenuItem[] = [
-  { label: "Pricing", ariaLabel: "Pricing", link: "#pricing" },
-  { label: "How it works", ariaLabel: "How DaveUp works", link: "#how" },
-  { label: "Features", ariaLabel: "Features", link: "#features" },
+  { label: "Why DaveUp", ariaLabel: "Why DaveUp", link: "#why" },
+  { label: "Highlights", ariaLabel: "Highlights", link: "#highlights" },
+  { label: "Compare", ariaLabel: "DaveUp compared", link: "#compare" },
   { label: "Who it's for", ariaLabel: "Who DaveUp is for", link: "#who" },
+  { label: "Pricing", ariaLabel: "Pricing", link: "#pricing" },
   { label: "FAQ", ariaLabel: "Questions and answers", link: "#faq" },
 ];
 
@@ -32,8 +33,8 @@ export function HomeMenu() {
         logoUrl="/brand/daveup-logo.png"
         menuButtonColor="var(--fg)"
         changeMenuColorOnOpen={false}
-        colors={["#06236B", "#01FDFF"]}
-        accentColor="#0891B2"
+        colors={["#0C1018", "#123585"]}
+        accentColor="#123585"
       />
     </div>
   );
