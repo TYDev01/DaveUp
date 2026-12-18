@@ -1214,6 +1214,39 @@ export interface SalesLeadNoteTable {
   created_at: Generated<Date>;
 }
 
+export interface NetworkMemberTable {
+  network_id: string;
+  church_id: string;
+  seats: Generated<number>;
+  joined_at: Generated<Date>;
+  leave_requested_at: Date | null;
+  leave_requested_by: string | null;
+  leave_note: string | null;
+}
+
+export interface NetworkInviteTable {
+  id: Generated<string>;
+  network_id: string;
+  org_name: string;
+  email: string;
+  seats: number | null;
+  token_hash: string;
+  status: Generated<"pending" | "accepted" | "cancelled">;
+  accepted_church: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  expires_at: Date;
+  answered_at: Date | null;
+}
+
+export interface NetworkLogTable {
+  id: Generated<string>;
+  network_id: string;
+  actor_id: string | null;
+  text: string;
+  created_at: Generated<Date>;
+}
+
 export interface DB {
   growth_item: GrowthItemTable;
   growth_log: GrowthLogTable;
@@ -1282,6 +1315,9 @@ export interface DB {
   coupon_redemption: CouponRedemptionTable;
   sales_lead: SalesLeadTable;
   sales_lead_note: SalesLeadNoteTable;
+  network_member: NetworkMemberTable;
+  network_invite: NetworkInviteTable;
+  network_log: NetworkLogTable;
   page_view: PageViewTable;
   support_thread: SupportThreadTable;
   support_message: SupportMessageTable;

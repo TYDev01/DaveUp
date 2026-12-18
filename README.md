@@ -392,6 +392,17 @@ A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it i
 
 Without a secret key, online payment is off: the billing screens show plans and usage, and ask churches to contact DaveUp.
 
+### Network (migration 0033)
+
+A Network puts several organizations under one owner with one pool of leader seats. DaveUp staff put the owner on the Network plan (Talk to us); its leader seats are the pool, and 0 means no limit. The owner's administrators manage it at `/admin/network`; it also appears in the console sidebar for Network organizations and on Plan and billing.
+
+- **Invitations:** the owner invites an organization by name and its administrator's email. The email has a link (`/network/join?token=…`, valid 30 days) that the owner can also copy. That administrator opens it signed in and picks which of their organizations joins. An organization that pays for its own plan online must cancel it first, and one already in a network must leave that network first.
+- **Seats:** the owner starts with the whole pool. Seats given to an organization (when it joins or by **Change seats**) come from free seats first, then from the owner's spare seats. Nobody gets fewer seats than the leaders it has. A branch's limits follow its seats, and it cannot buy seats itself (`IN_NETWORK`).
+- **Leaving:** a branch asks to leave from Plan and billing, and the owner approves it or keeps it. The owner can also remove a branch. A branch that leaves keeps its members and spaces and returns to its own plan (Basic unless it has one), and its seats go back to the pool. This is blocked when it would take the network below 5 organizations; the owner itself can't leave.
+- **Privacy:** the owner sees names, seat counts, leaders in use and member totals only, never journals, prayer requests, assessment answers or messages.
+- **Changes** (invitations, joins, seat moves, leave decisions) are listed on the dashboard under Recent changes. Owners and branches are told about joins and leave decisions by email and in Activity.
+- **When the Network plan ends,** every branch returns to its own plan. Staff can't shrink the pool below what the organizations need (`POOL_ASSIGNED`), or give a branch its own plan while it is in a network.
+
 ## DaveUp staff console
 
 The staff console (`/staff`) is for DaveUp's own team, not churches.
