@@ -60,6 +60,14 @@ export function ForYou() {
             {v.canName ? <TextBtn onClick={v.flip}>{v.swap}</TextBtn> : <span style={{ height: 6 }} />}
           </Box>
           <TextLink href="/resources/verse">Verse settings</TextLink>
+          <Box>
+            <div className="rs-lead" style={{ fontSize: 16 }}>DaveUp Community</div>
+            <div className="rs-mut">Suggest ideas, ask and answer questions, and see what&apos;s new, with everyone on DaveUp.</div>
+            <div className="rs-g2">
+              <Go href="/community">Open Community</Go>
+              <Go href="/announcements" kind="line">Announcements</Go>
+            </div>
+          </Box>
           {invite && (
             <Box>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
