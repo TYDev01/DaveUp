@@ -1,8 +1,9 @@
 // Discipler activation (PRD 6.2) and the admin approval queue (PRD 12.2, screen 13).
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { CAPACITY_STATUSES, DecisionSchema, MAX_ACTIVE_DISCIPLES, type AdminOverviewDto, type ApprovalsDto, type DisciplerCardDto } from "@daveup/shared";
+import { CAPACITY_STATUSES, DecisionSchema, MAX_ACTIVE_DISCIPLES, naira, type AdminOverviewDto, type ApprovalsDto, type DisciplerCardDto } from "@daveup/shared";
 import { ownerDb, withTenant } from "../db/pool";
+import { waitingFees } from "../lib/access-fee";
 import { audit } from "../lib/audit";
 import { assertRoom } from "../lib/limits";
 import { churchAdminIds, notify } from "../lib/notify";
@@ -70,7 +71,7 @@ export async function disciplerRoutes(app: FastifyInstance) {
       const members = await tx
         .selectFrom("membership as m")
         .innerJoin("person as p", "p.id", "m.person_id")
-        .select(["m.id as membershipId", "p.id as personId", "p.full_name as fullName", "p.phone", "p.email", "m.participation", "m.department", "m.created_at as requestedAt"])
+        .select(["m.id as membershipId", "p.id as personId", "p.full_name as fullName", "p.phone", "p.email", "m.participation", "m.department", "m.created_at as requestedAt", "m.access_fee_kobo as feeKobo"])
         .where("m.status", "=", "pending")
         .orderBy("m.created_at")
         .execute();
@@ -82,8 +83,9 @@ export async function disciplerRoutes(app: FastifyInstance) {
         .where("ds.status", "=", "requested")
         .orderBy("ds.requested_at")
         .execute();
+      const fees = await waitingFees(ctx.membership.churchId, members);
       return {
-        members: members.map((m) => ({ ...m, requestedAt: m.requestedAt.toISOString() })),
+        members: members.map(({ feeKobo: _f, ...m }) => ({ ...m, requestedAt: m.requestedAt.toISOString(), fee: fees.get(m.personId) ?? null })),
         disciplerRequests: disciplerRequests.map((d) => ({ ...d, requestedAt: d.requestedAt.toISOString() })),
       };
     });
@@ -144,6 +146,9 @@ export async function disciplerRoutes(app: FastifyInstance) {
       const { id } = parse(IdParam, req.params);
       parse(DecisionSchema, req.body ?? {});
       const churchId = ctx.membership.churchId;
+      const asked = await ownerDb.selectFrom("membership").select(["person_id as personId", "access_fee_kobo as feeKobo"]).where("id", "=", id).where("church_id", "=", churchId).where("status", "=", "pending").executeTakeFirst();
+      const fee = asked && (await waitingFees(churchId, [asked])).get(asked.personId);
+      if (decision === "approve" && fee && !fee.paid) throw conflict("FEE_NOT_PAID", `They have not paid the ${naira(fee.amountKobo)} access fee yet. Waive it to let them in without paying.`);
       await withTenant(churchId, async (tx) => {
         const updated = await tx
           .updateTable("membership")
@@ -157,6 +162,10 @@ export async function disciplerRoutes(app: FastifyInstance) {
         if (decision === "approve") {
           const church = await tx.selectFrom("church").select("name").where("id", "=", churchId).executeTakeFirstOrThrow();
           await notify(tx, churchId, [updated.person_id], "member.approved", { churchName: church.name });
+        } else if (fee?.paid) {
+          // The money is with the organization: tell them who to ask about it.
+          const church = await tx.selectFrom("church").select("name").where("id", "=", churchId).executeTakeFirstOrThrow();
+          await notify(tx, churchId, [updated.person_id], "billing.access_declined", { churchName: church.name, amount: naira(fee.amountKobo) });
         }
       });
       return { ok: true };

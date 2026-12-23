@@ -427,6 +427,19 @@ A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it i
 
 Without a secret key, online payment is off: the billing screens show plans and usage, and ask churches to contact DaveUp.
 
+### Paid access to join (migration 0041)
+
+Pro and Network organizations that DaveUp has verified can charge new members once, before admitting them (`/admin/access`, from Settings). The money goes straight to the organization's own bank account through a Paystack **subaccount**; DaveUp never holds it.
+
+- **Payout account:** an administrator picks a bank and enters the account number, and confirms the name Paystack finds. DaveUp keeps the bank, the name and the last 4 digits. Every administrator is emailed when the account is set or changed. Account lookups are limited to 10 an hour per organization, counting the one made on saving.
+- **Joining:** people see the fee and the refund terms before they ask to join, then pay on Paystack's page. Paying does not let anyone in: an administrator still approves, and cannot approve someone who owes the fee without waiving it. People already waiting when a fee is turned on do not owe it, a later change of price does not affect them, and someone who has paid before is not charged again.
+- **When the plan or verification ends,** or paid access is turned off, joining is free again.
+- **Confirming:** as for plans, a payment counts once, after Paystack confirms the exact amount (`/pending/paid`, the same webhook, or the 5-minute background job).
+- **Refunds** are the organization's to make, from its own account. It then records them under Payments (`/admin/access/payments`), and the person is told. Declining someone who paid tells them to ask the organization.
+- **Fees:** Paystack's charge comes out of the organization's part. `MEMBER_FEE_PERCENT` (0 to 20, default 0) is DaveUp's share, shown to administrators before they turn paid access on.
+
+The same Paystack secret key and webhook are used; subaccounts must be allowed on the Paystack business.
+
 ### Network (migration 0033)
 
 A Network puts several organizations under one owner with one pool of leader seats. DaveUp staff put the owner on the Network plan (Talk to us); its leader seats are the pool, and 0 means no limit. The owner's administrators manage it at `/admin/network`; it also appears in the console sidebar for Network organizations and on Plan and billing.
@@ -615,6 +628,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Calendar | `GET /calendar?from=&to=` |
 | Leader insight | `GET /insight` |
 | Storage | `GET /admin/storage` |
+| Paid access | `GET/PUT /admin/access`, `GET /admin/access/banks`, `POST /admin/access/payout/check`, `PUT /admin/access/payout`, `GET /admin/access/sales[.csv]`, `POST /admin/access/sales/:id/refunded`, `POST /admin/members/:id/waive-fee`, `GET /access/status`, `POST /access/{pay,verify}`, `GET /me/receipts` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |

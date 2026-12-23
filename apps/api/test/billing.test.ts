@@ -57,6 +57,9 @@ const paystack: Paystack = {
     txns.set(p.reference, t);
     return t;
   },
+  banks: async () => [],
+  resolveAccount: async () => null,
+  createSubaccount: async () => ({ code: "ACCT_unused" }),
 };
 
 /** The person pays on Paystack's page. */

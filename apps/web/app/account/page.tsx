@@ -135,6 +135,7 @@ function AccountBody({ me }: { me: MeDto }) {
             title="Discipler status"
             sub={me.disciplerStatus === "approved" ? "Approved" : me.disciplerStatus === "requested" ? "Waiting for approval" : "Not a discipler"}
           />
+          <Row href="/purchases" title="Purchases and receipts" sub="What you have paid to join organizations" />
           {me.person.staff && <Row href="/staff" title="DaveUp staff console" sub="Organizations, verification and staff access" />}
         </div>
       </Card>

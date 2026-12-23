@@ -125,6 +125,8 @@ export interface MembershipTable {
   /** How this organization's leaders address them; empty: their own choice. */
   called_title: string | null;
   called_name: string | null;
+  /** The fee they were shown when they asked to join; null when nothing is due. */
+  access_fee_kobo: number | null;
 }
 
 export interface DisciplerStatusTable {
@@ -597,6 +599,47 @@ export interface BillingPaymentTable {
   period_end: NullableTimestamp;
   paid_at: NullableTimestamp;
   created_by: string | null;
+  created_at: Timestamp;
+}
+
+export interface PayoutAccountTable {
+  church_id: string;
+  bank_code: string;
+  bank_name: string;
+  account_name: string;
+  last4: string;
+  subaccount_code: string;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export interface PaidAccessTable {
+  church_id: string;
+  enabled: Generated<boolean>;
+  amount_kobo: number;
+  refund_terms: string;
+  updated_by: string | null;
+  updated_at: Timestamp;
+}
+
+export interface AccessPaymentTable {
+  id: Generated<string>;
+  church_id: string;
+  person_id: string;
+  reference: string;
+  amount_kobo: number;
+  platform_fee_kobo: Generated<number>;
+  subaccount_code: string;
+  payout_last4: string;
+  checkout_url: string | null;
+  status: Generated<"pending" | "success" | "failed" | "abandoned">;
+  channel: string | null;
+  paystack_id: string | number | null;
+  failure: string | null;
+  paid_at: NullableTimestamp;
+  refunded_at: NullableTimestamp;
+  refunded_by: string | null;
+  refund_note: string | null;
   created_at: Timestamp;
 }
 
@@ -1448,6 +1491,9 @@ export interface DB {
   message: MessageTable;
   church_billing: ChurchBillingTable;
   billing_payment: BillingPaymentTable;
+  payout_account: PayoutAccountTable;
+  paid_access: PaidAccessTable;
+  access_payment: AccessPaymentTable;
   journal_entry: JournalEntryTable;
   journal_folder: JournalFolderTable;
   journal_entry_version: JournalEntryVersionTable;

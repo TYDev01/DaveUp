@@ -116,6 +116,8 @@ export const config = {
   paystack: {
     secretKey: env.PAYSTACK_SECRET_KEY || "",
     baseUrl: (env.PAYSTACK_BASE_URL || "https://api.paystack.co").replace(/\/+$/, ""),
+    /** DaveUp's share, in percent, of what members pay an organization to join. 0 unless set. */
+    memberFeePercent: Number(env.MEMBER_FEE_PERCENT || 0),
   },
   /**
    * Sign in with Google (OAuth client of type "Web application" in Google
@@ -174,6 +176,10 @@ if (!config.google.clientId !== !config.google.clientSecret) {
 }
 if (config.paystack.secretKey && !/^sk_(test|live)_/.test(config.paystack.secretKey)) {
   throw new Error("PAYSTACK_SECRET_KEY should start with sk_test_ or sk_live_ (the secret key, not the public key)");
+}
+
+if (!(config.paystack.memberFeePercent >= 0 && config.paystack.memberFeePercent <= 20)) {
+  throw new Error("MEMBER_FEE_PERCENT should be a number from 0 to 20");
 }
 
 if (isProd && config.otp.provider === "console") {

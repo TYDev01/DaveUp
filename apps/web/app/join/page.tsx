@@ -4,7 +4,7 @@
 // who are not signed in yet are asked to sign in or create an account first.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { ChurchLookupDto, MeDto, OrganizationSearchDto } from "@daveup/shared";
+import { naira, type ChurchLookupDto, type MeDto, type OrganizationSearchDto } from "@daveup/shared";
 import { Button, Card, ErrorText, Field, H1, AuthScreen, Loading, Segmented, TopBar, inputClass } from "@/components/ui";
 import { rememberJoinCode } from "@/components/OrgSwitcher";
 import { api, useAction } from "@/lib/api";
@@ -75,6 +75,7 @@ export default function Join() {
     });
 
   if (chosen) {
+    const fee = chosen.org.accessFee;
     return (
       <AuthScreen>
         <TopBar back={true} title="Confirm your organization" />
@@ -87,10 +88,22 @@ export default function Join() {
           </button>
         </Card>
         <form onSubmit={(e) => (e.preventDefault(), void join())}>
+          {fee && (
+            <Card className="mb-4">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[15px] font-semibold text-ink">Fee to join, paid once</p>
+                <p className="text-[20px] font-extrabold text-ink">{naira(fee.amountKobo)}</p>
+              </div>
+              <p className="mt-2 text-[14px] text-ink-muted">Paid to {chosen.org.name}. You pay on the next page, and an administrator reviews your request after that.</p>
+              <p className="mt-3 whitespace-pre-line text-[14px] text-ink-muted">
+                <span className="font-semibold text-ink">Refunds, handled by {chosen.org.name}:</span> {fee.refundTerms}
+              </p>
+            </Card>
+          )}
           <p className="mb-4 text-[14px] text-ink-muted">An administrator of {chosen.org.name} will approve your request. They will see your name and contact details.</p>
           <ErrorText>{error}</ErrorText>
           <Button type="submit" disabled={busy}>
-            {busy ? "Sending…" : "Ask to join"}
+            {busy ? "Sending…" : fee ? "Continue to payment" : "Ask to join"}
           </Button>
         </form>
       </AuthScreen>
@@ -142,6 +155,7 @@ export default function Join() {
                     </span>
                     <span className="block text-[14px] text-ink-muted">
                       {o.city} · {o.members} {o.members === 1 ? "member" : "members"}
+                      {o.accessFee && !o.mine ? ` · ${naira(o.accessFee.amountKobo)} to join` : ""}
                     </span>
                   </span>
                   <span className="text-[14px] font-semibold text-brand">{o.mine ? "Joined" : "Join"}</span>
