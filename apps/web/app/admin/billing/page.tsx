@@ -1,10 +1,10 @@
 "use client";
 // Plan and billing (design 70), with "If a payment fails" (design 71).
 import { useState } from "react";
-import { GRACE_DAYS, MEMBER_PACK_MONTH_KOBO, MEMBER_PACK_SIZE, MEMBERS_PER_LEADER, PLAN_NAME, naira, type BillingDto, type NetworkDto } from "@daveup/shared";
+import { GRACE_DAYS, MEMBER_PACK_MONTH_KOBO, MEMBER_PACK_SIZE, MEMBERS_PER_LEADER, PLAN_NAME, STORAGE_PACK_GB, STORAGE_PACK_MONTH_KOBO, naira, type BillingDto, type NetworkDto } from "@daveup/shared";
 import { ConsoleScreen } from "@/components/ConsoleShell";
 import { Button, Card, ErrorText, Eyebrow, Field, H1, LinkButton, Loading, Pill, inputClass } from "@/components/ui";
-import { fmtDate, planTitle, standing, UsageBar } from "@/components/console/billing";
+import { fmtDate, planTitle, standing, StorageBar, UsageBar } from "@/components/console/billing";
 import { NetworkBranchCard } from "@/components/console/network";
 import { api, useAction, useApi } from "@/lib/api";
 import { useGuard } from "@/lib/session";
@@ -90,11 +90,11 @@ export default function Billing() {
       <Card className="mb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[22px] font-extrabold text-ink">{planTitle(b.plan, b.seats, b.memberPacks)}</p>
+            <p className="text-[22px] font-extrabold text-ink">{planTitle(b.plan, b.seats, b.memberPacks, b.storagePacks)}</p>
             <p className="mt-1 text-[15px] text-ink-muted">{s.line}</p>
             {b.nextChange && (
               <p className="mt-2 text-[14px] text-ink">
-                Changes to <strong>{planTitle(b.nextChange.plan, b.nextChange.seats, b.nextChange.memberPacks)}</strong>, paid {b.nextChange.interval === "year" ? "yearly" : "monthly"}, on {fmtDate(b.periodEnd)}.{" "}
+                Changes to <strong>{planTitle(b.nextChange.plan, b.nextChange.seats, b.nextChange.memberPacks, b.nextChange.storagePacks)}</strong>, paid {b.nextChange.interval === "year" ? "yearly" : "monthly"}, on {fmtDate(b.periodEnd)}.{" "}
                 <button className="font-semibold text-brand underline" disabled={busy} onClick={() => void post("/billing/resume")}>
                   Keep the current plan
                 </button>
@@ -125,7 +125,9 @@ export default function Billing() {
         {confirmCancel && (
           <div className="mt-4 rounded-2xl border border-surface-line bg-surface p-4">
             <p className="text-[15px] text-ink">
-              {PLAN_NAME[b.plan]} stays until {fmtDate(b.periodEnd)}, then your organization moves to Basic. Nothing is deleted, and everyone already in keeps their access.
+              {b.plan === "basic"
+                ? `Your extra storage stays until ${fmtDate(b.periodEnd)}. After that no new files can be shared while you are over the 1 GB Basic includes. Nothing is deleted.`
+                : `${PLAN_NAME[b.plan]} stays until ${fmtDate(b.periodEnd)}, then your organization moves to Basic. Nothing is deleted, and everyone already in keeps their access.`}
             </p>
             <div className="mt-3 flex flex-wrap gap-3">
               <Button variant="danger" disabled={busy} onClick={() => void post("/billing/cancel")}>
@@ -145,9 +147,13 @@ export default function Billing() {
           <UsageBar label="Leaders (approved disciplers)" used={b.usage.disciplers} limit={b.limits.disciplers} />
           <UsageBar label="Members in discipleship" used={b.usage.disciples} limit={b.limits.disciples} />
           <UsageBar label="Cells and departments" used={b.usage.cells} limit={b.limits.cells} />
+          <StorageBar use={b.storage} />
+        </div>
+        <div className="mb-3 mt-1">
+          <LinkButton href="/admin/storage" variant="secondary">Manage storage</LinkButton>
         </div>
         <p className="mt-2 text-[14px] text-ink-muted">
-          At a limit, no more can be added until you add leaders or member packs. Nobody already in DaveUp is affected. Each leader includes {MEMBERS_PER_LEADER} members; extra members are {naira(MEMBER_PACK_MONTH_KOBO)} a month for {MEMBER_PACK_SIZE}.
+          At a limit, no more can be added until you add leaders or member packs. Nobody already in DaveUp is affected, and no file is deleted. Each leader includes {MEMBERS_PER_LEADER} members; extra members are {naira(MEMBER_PACK_MONTH_KOBO)} a month for {MEMBER_PACK_SIZE}. Extra storage is {naira(STORAGE_PACK_MONTH_KOBO)} a month for {STORAGE_PACK_GB} GB.
         </p>
       </Card>
 
@@ -261,7 +267,7 @@ export default function Billing() {
             <strong>Days 1 to {GRACE_DAYS}.</strong> Grace period. Everything keeps working.
           </li>
           <li>
-            <strong>Day {GRACE_DAYS + 1} on.</strong> Your organization returns to Basic. No new disciples, disciplers or cells beyond the Basic limits. People already in keep their access, and assessments, care and approvals keep working.
+            <strong>Day {GRACE_DAYS + 1} on.</strong> Your organization returns to Basic. No new disciples, disciplers or files beyond the Basic limits. People already in keep their access, and assessments, care and approvals keep working.
           </li>
           <li>
             <strong>Always.</strong> Nothing is deleted, and nobody is locked out of their own journal.
@@ -279,7 +285,7 @@ export default function Billing() {
               <div key={p.id} className="flex items-start justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <p className="text-[15px] font-semibold text-ink">
-                    {planTitle(p.plan, p.seats, p.memberPacks)}, {p.interval === "year" ? "yearly" : "monthly"}
+                    {planTitle(p.plan, p.seats, p.memberPacks, p.storagePacks)}, {p.interval === "year" ? "yearly" : "monthly"}
                     {p.kind === "renewal" ? " renewal" : ""}
                   </p>
                   <p className="mt-0.5 text-[13px] text-ink-muted">

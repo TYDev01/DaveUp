@@ -61,7 +61,7 @@ import { audit } from "../lib/audit";
 import { requireAdmin, requireStaff, staffIdsWith } from "../lib/context";
 import { ensureNetwork } from "./network";
 import { AppError, badRequest, conflict, notFound, parse, tooMany } from "../lib/errors";
-import { churchUsage } from "../lib/limits";
+import { churchUsage, storageUse } from "../lib/limits";
 import { notify } from "../lib/notify";
 import { getPaystack, PaystackError, validWebhookSignature, type PaystackTxn } from "../lib/paystack";
 import { z } from "zod";
@@ -85,8 +85,8 @@ async function billingRow(db: Db, churchId: string, lock = false): Promise<Billi
 }
 
 /** What the organization is entitled to under this billing row. */
-function entitlement(b: Pick<Billing, "status" | "plan" | "seats" | "member_packs">): { plan: ChurchPlan; seats: number; memberPacks: number } {
-  return b.status === "free" ? { plan: "basic", seats: 1, memberPacks: 0 } : { plan: b.plan, seats: b.seats, memberPacks: b.member_packs };
+function entitlement(b: Pick<Billing, "status" | "plan" | "seats" | "member_packs" | "storage_packs">): { plan: ChurchPlan; seats: number; memberPacks: number; storagePacks: number } {
+  return b.status === "free" ? { plan: "basic", seats: 1, memberPacks: 0, storagePacks: 0 } : { plan: b.plan, seats: b.seats, memberPacks: b.member_packs, storagePacks: b.storage_packs };
 }
 
 /** The network an organization is in, while its owner is on the Network plan. */
@@ -101,15 +101,16 @@ export async function activeNetwork(db: Db, churchId: string): Promise<{ network
 /**
  * Keep church.plan, seats and member_packs (read by the limit checks) in step
  * with billing. An organization in a Network uses the seats the network's
- * owner assigned to it (no limit while the pool has none). Syncing an owner
+ * owner assigned to it (no limit while the pool has none), and any extra
+ * storage of its own. Syncing an owner
  * syncs its whole network.
  */
 export async function syncChurch(db: Db, churchId: string): Promise<void> {
-  const b = await db.selectFrom("church_billing").select(["status", "plan", "seats", "member_packs"]).where("church_id", "=", churchId).executeTakeFirst();
-  let e = b ? entitlement(b) : { plan: "basic" as ChurchPlan, seats: 1, memberPacks: 0 };
+  const b = await db.selectFrom("church_billing").select(["status", "plan", "seats", "member_packs", "storage_packs"]).where("church_id", "=", churchId).executeTakeFirst();
+  let e = b ? entitlement(b) : { plan: "basic" as ChurchPlan, seats: 1, memberPacks: 0, storagePacks: 0 };
   const net = await activeNetwork(db, churchId);
-  if (net) e = { plan: "network", seats: net.pool === 0 ? 0 : net.seats, memberPacks: 0 };
-  await db.updateTable("church").set({ plan: e.plan, seats: e.seats, member_packs: e.memberPacks }).where("id", "=", churchId).execute();
+  if (net) e = { plan: "network", seats: net.pool === 0 ? 0 : net.seats, memberPacks: 0, storagePacks: e.storagePacks };
+  await db.updateTable("church").set({ plan: e.plan, seats: e.seats, member_packs: e.memberPacks, storage_packs: e.storagePacks }).where("id", "=", churchId).execute();
   const branches = await db.selectFrom("network_member").select("church_id").where("network_id", "=", churchId).where("church_id", "<>", churchId).execute();
   for (const br of branches) await syncChurch(db, br.church_id);
 }
@@ -120,6 +121,7 @@ const FREE = {
   extra_blocks: 0,
   seats: 1,
   member_packs: 0,
+  storage_packs: 0,
   interval: null,
   period_start: null,
   period_end: null,
@@ -132,6 +134,7 @@ const FREE = {
   next_blocks: null,
   next_seats: null,
   next_packs: null,
+  next_storage: null,
   next_interval: null,
   last_attempt_at: null,
 };
@@ -154,6 +157,9 @@ async function payerEmail(db: Db, b: Billing, fallbackPersonId?: string): Promis
   return null;
 }
 
+/** The plan in a sentence. Basic itself is free, so what was paid for is the storage. */
+const planWords = (plan: ChurchPlan) => (plan === "basic" ? "extra storage" : PLAN_NAME[plan]);
+
 const newReference = () => `dvp_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
 
 function paymentDto(p: Selectable<DB["billing_payment"]>): BillingPaymentDto {
@@ -165,6 +171,7 @@ function paymentDto(p: Selectable<DB["billing_payment"]>): BillingPaymentDto {
     interval: p.interval,
     seats: p.seats,
     memberPacks: p.member_packs,
+    storagePacks: p.storage_packs,
     amountKobo: p.amount_kobo,
     status: p.status,
     channel: p.channel,
@@ -195,6 +202,7 @@ type CouponRow = Selectable<DB["coupon"]>;
 async function couponFor(db: Db, code: string | null | undefined, churchId: string, now: Date, plan?: ChurchPlan): Promise<{ coupon: CouponRow | null; error: string | null }> {
   const c = (code ?? "").trim().toUpperCase();
   if (!c) return { coupon: null, error: null };
+  if (plan === "basic") return { coupon: null, error: "Codes are for the Pro, Campus and Network plans, not for extra storage on Basic." };
   const row = await db.selectFrom("coupon").selectAll().where("code", "=", c).executeTakeFirst();
   if (!row || !row.active) return { coupon: null, error: "That code is not valid." };
   if (row.expires_at && row.expires_at <= now) return { coupon: null, error: "That code has expired." };
@@ -241,8 +249,8 @@ export function quoteFor(b: Billing, sel: BillingSelection, now: Date, coupon: C
   };
 
   if (inPaidPeriod(b, now)) {
-    const from = { plan: b.plan, seats: b.seats, memberPacks: b.member_packs, interval: b.interval };
-    const same = from.plan === sel.plan && from.seats === sel.seats && from.memberPacks === sel.memberPacks && from.interval === sel.interval;
+    const from = { plan: b.plan, seats: b.seats, memberPacks: b.member_packs, storagePacks: b.storage_packs, interval: b.interval };
+    const same = from.plan === sel.plan && from.seats === sel.seats && from.memberPacks === sel.memberPacks && from.storagePacks === sel.storagePacks && from.interval === sel.interval;
     if (same) return none;
     if (changeStartsNow(from, sel)) {
       const credit = unusedCredit(b.period_price_kobo, b.period_start!, b.period_end!, now);
@@ -300,6 +308,7 @@ async function applyPaid(tx: Db, p: Selectable<DB["billing_payment"]>, paidAt: D
       plan: p.plan,
       seats: p.seats,
       member_packs: p.member_packs,
+      storage_packs: p.storage_packs,
       interval: p.interval,
       period_start: start,
       period_end: end,
@@ -319,18 +328,20 @@ async function applyPaid(tx: Db, p: Selectable<DB["billing_payment"]>, paidAt: D
     .where("id", "=", p.id)
     .execute();
   await syncChurch(tx, p.church_id);
+  // Room may have grown: warn again when that fills up.
+  await tx.updateTable("church").set({ storage_warned_at: null }).where("id", "=", p.church_id).execute();
   await audit(tx, {
     churchId: p.church_id,
     actorId: p.created_by,
     action: "billing.paid",
     targetType: "payment",
     targetId: p.id,
-    data: { plan: p.plan, interval: p.interval, seats: p.seats, memberPacks: p.member_packs, amountKobo: p.amount_kobo, discountKobo: p.discount_kobo, kind: p.kind, channel: txn?.channel ?? "coupon" },
+    data: { plan: p.plan, interval: p.interval, seats: p.seats, memberPacks: p.member_packs, storagePacks: p.storage_packs, amountKobo: p.amount_kobo, discountKobo: p.discount_kobo, kind: p.kind, channel: txn?.channel ?? "coupon" },
   });
   const church = await tx.selectFrom("church").select("name").where("id", "=", p.church_id).executeTakeFirstOrThrow();
   await notify(tx, p.church_id, await adminIds(tx, p.church_id), "billing.paid", {
     churchName: church.name,
-    planName: subscriptionLabel(p.plan, p.seats, p.member_packs),
+    planName: subscriptionLabel(p.plan, p.seats, p.member_packs, p.storage_packs),
     amount: naira(p.amount_kobo),
     interval: p.interval,
     periodEnd: end.toISOString(),
@@ -432,6 +443,7 @@ async function claimCharge(now: Date): Promise<{ b: Billing; reference: string; 
       plan: (b.next_plan ?? b.plan) as ChurchPlan,
       seats: b.next_plan ? (b.next_seats ?? b.seats) : b.seats,
       memberPacks: b.next_plan ? (b.next_packs ?? 0) : b.member_packs,
+      storagePacks: b.next_plan ? (b.next_storage ?? 0) : b.storage_packs,
       interval: (b.next_interval ?? b.interval ?? "month") as BillingInterval,
     };
     const renewingOnTime = b.status === "active";
@@ -450,7 +462,7 @@ async function claimCharge(now: Date): Promise<{ b: Billing; reference: string; 
     }
     // A coupon still running takes its discount off this renewal too. With
     // none running, a code saved in Plan and billing is used now, if it applies.
-    let coupon = b.coupon_id && b.coupon_payments_left > 0 ? await tx.selectFrom("coupon").selectAll().where("id", "=", b.coupon_id).executeTakeFirst() : undefined;
+    let coupon = b.coupon_id && b.coupon_payments_left > 0 && target.plan !== "basic" ? await tx.selectFrom("coupon").selectAll().where("id", "=", b.coupon_id).executeTakeFirst() : undefined;
     if (!coupon && b.saved_coupon_code) coupon = (await couponFor(tx, b.saved_coupon_code, b.church_id, now, target.plan)).coupon ?? undefined;
     const discount = coupon ? couponDiscount(coupon, price) : 0;
     const amount = price - discount;
@@ -463,6 +475,7 @@ async function claimCharge(now: Date): Promise<{ b: Billing; reference: string; 
       interval: target.interval,
       seats: target.seats,
       member_packs: target.memberPacks,
+      storage_packs: target.storagePacks,
       amount_kobo: amount,
       period_price_kobo: price,
       coupon_id: coupon?.id ?? null,
@@ -492,7 +505,7 @@ async function toGrace(tx: Db, b: Billing, now: Date, kind: "billing.renew_due" 
   await tx.updateTable("church_billing").set({ status: "grace", grace_until: graceUntil, updated_at: now }).where("church_id", "=", b.church_id).where("status", "=", "active").execute();
   await audit(tx, { churchId: b.church_id, actorId: null, action: "billing.grace", targetType: "church", targetId: b.church_id, data: { graceUntil: graceUntil.toISOString(), reason: kind } });
   const church = await tx.selectFrom("church").select("name").where("id", "=", b.church_id).executeTakeFirstOrThrow();
-  await notify(tx, b.church_id, await adminIds(tx, b.church_id), kind, { churchName: church.name, planName: PLAN_NAME[b.plan], graceUntil: graceUntil.toISOString() });
+  await notify(tx, b.church_id, await adminIds(tx, b.church_id), kind, { churchName: church.name, planName: planWords(b.plan), graceUntil: graceUntil.toISOString() });
 }
 
 async function renewDue(now: Date): Promise<void> {
@@ -544,7 +557,7 @@ async function expire(now: Date): Promise<void> {
       await syncChurch(tx, b.church_id);
       await audit(tx, { churchId: b.church_id, actorId: null, action: "billing.ended", targetType: "church", targetId: b.church_id, data: { from: b.status, plan: b.plan } });
       const church = await tx.selectFrom("church").select("name").where("id", "=", b.church_id).executeTakeFirstOrThrow();
-      await notify(tx, b.church_id, await adminIds(tx, b.church_id), "billing.ended", { churchName: church.name, planName: PLAN_NAME[b.plan], reason: b.status as "grace" | "canceling" | "granted" });
+      await notify(tx, b.church_id, await adminIds(tx, b.church_id), "billing.ended", { churchName: church.name, planName: planWords(b.plan), reason: b.status as "grace" | "canceling" | "granted" });
     });
   }
 }
@@ -571,7 +584,7 @@ async function remind(now: Date): Promise<void> {
         .executeTakeFirst();
       if (Number(n.numUpdatedRows) === 0) return;
       const church = await tx.selectFrom("church").select("name").where("id", "=", b.church_id).executeTakeFirstOrThrow();
-      await notify(tx, b.church_id, await adminIds(tx, b.church_id), "billing.renew_soon", { churchName: church.name, planName: PLAN_NAME[b.plan], periodEnd: b.period_end!.toISOString() });
+      await notify(tx, b.church_id, await adminIds(tx, b.church_id), "billing.renew_soon", { churchName: church.name, planName: planWords(b.plan), periodEnd: b.period_end!.toISOString() });
     });
   }
 }
@@ -602,7 +615,7 @@ const paymentsOff = () => conflict("PAYMENTS_OFF", "Online payment is not set up
 async function billingDto(churchId: string): Promise<BillingDto> {
   const now = new Date();
   const b = await billingRow(ownerDb, churchId);
-  const church = await ownerDb.selectFrom("church").select(["plan", "seats", "member_packs", "heard_about"]).where("id", "=", churchId).executeTakeFirstOrThrow();
+  const church = await ownerDb.selectFrom("church").select(["plan", "seats", "member_packs", "storage_packs", "heard_about"]).where("id", "=", churchId).executeTakeFirstOrThrow();
   const payments = await ownerDb.selectFrom("billing_payment").selectAll().where("church_id", "=", churchId).orderBy("created_at", "desc").limit(24).execute();
   const paying = b.status === "active" || b.status === "canceling" || b.status === "grace";
   const saved = b.saved_coupon_code ? await ownerDb.selectFrom("coupon").selectAll().where("code", "=", b.saved_coupon_code).executeTakeFirst() : undefined;
@@ -611,6 +624,7 @@ async function billingDto(churchId: string): Promise<BillingDto> {
     plan: church.plan,
     seats: church.seats,
     memberPacks: church.member_packs,
+    storagePacks: church.storage_packs,
     interval: b.interval,
     status: b.status,
     periodStart: b.period_start?.toISOString() ?? null,
@@ -623,12 +637,13 @@ async function billingDto(churchId: string): Promise<BillingDto> {
       ? { code: b.saved_coupon_code, label: saved && saved.active ? `${couponLabel(saved)} · ${couponPlansLabel(saved.plans)}` : "This code can no longer be used" }
       : null,
     periodPriceKobo: paying ? b.period_price_kobo : 0,
-    nextChange: b.next_plan && b.next_interval ? { plan: b.next_plan, seats: b.next_seats ?? 1, memberPacks: b.next_packs ?? 0, interval: b.next_interval } : null,
+    nextChange: b.next_plan && b.next_interval ? { plan: b.next_plan, seats: b.next_seats ?? 1, memberPacks: b.next_packs ?? 0, storagePacks: b.next_storage ?? 0, interval: b.next_interval } : null,
     billingEmail: b.billing_email,
     card: b.auth_code ? b.auth_label || "Saved card" : null,
     heardAbout: (church.heard_about as HeardAbout | null) ?? null,
     usage: await churchUsage(ownerDb, churchId),
     limits: limitsFor(church.plan, church.seats, church.member_packs),
+    storage: await storageUse(ownerDb, churchId),
     payments: payments.map(paymentDto),
   };
 }
@@ -682,13 +697,13 @@ export async function billingRoutes(app: FastifyInstance) {
       const q = quoteFor(b, sel, now, coupon, null);
       if (q.mode === "none") return { mode: "none" as const };
       if (q.mode === "schedule") {
-        const toFree = sel.plan === "basic";
+        const toFree = q.periodPriceKobo === 0;
         await tx
           .updateTable("church_billing")
           .set(
             toFree
-              ? { status: "canceling", next_plan: null, next_seats: null, next_packs: null, next_interval: null, updated_at: now }
-              : { status: "active", next_plan: sel.plan, next_seats: sel.seats, next_packs: sel.memberPacks, next_interval: sel.interval, updated_at: now },
+              ? { status: "canceling", next_plan: null, next_seats: null, next_packs: null, next_storage: null, next_interval: null, updated_at: now }
+              : { status: "active", next_plan: sel.plan, next_seats: sel.seats, next_packs: sel.memberPacks, next_storage: sel.storagePacks, next_interval: sel.interval, updated_at: now },
           )
           .where("church_id", "=", churchId)
           .execute();
@@ -704,6 +719,7 @@ export async function billingRoutes(app: FastifyInstance) {
         interval: sel.interval,
         seats: sel.seats,
         member_packs: sel.memberPacks,
+        storage_packs: sel.storagePacks,
         amount_kobo: q.amountKobo,
         period_price_kobo: q.periodPriceKobo,
         coupon_id: coupon?.id ?? null,
@@ -768,7 +784,9 @@ export async function billingRoutes(app: FastifyInstance) {
     const church = await ownerDb.selectFrom("church").select("plan").where("id", "=", churchId).executeTakeFirstOrThrow();
     const message =
       status === "success"
-        ? "Payment received. Your plan is active and a receipt is on its way."
+        ? p.plan === "basic"
+            ? "Payment received. Your extra storage is ready and a receipt is on its way."
+            : "Payment received. Your plan is active and a receipt is on its way."
         : status === "pending"
           ? "Paystack has not confirmed the payment yet. Bank transfers can take a few minutes. We will update your plan as soon as it is confirmed."
           : status === "abandoned"
@@ -784,7 +802,7 @@ export async function billingRoutes(app: FastifyInstance) {
     await ownerDb.transaction().execute(async (tx) => {
       const b = await billingRow(tx, churchId, true);
       if (b.status !== "active") throw conflict("NOT_RENEWING", "There is no renewing plan to cancel");
-      await tx.updateTable("church_billing").set({ status: "canceling", next_plan: null, next_seats: null, next_packs: null, next_interval: null, updated_at: new Date() }).where("church_id", "=", churchId).execute();
+      await tx.updateTable("church_billing").set({ status: "canceling", next_plan: null, next_seats: null, next_packs: null, next_storage: null, next_interval: null, updated_at: new Date() }).where("church_id", "=", churchId).execute();
       await audit(tx, { churchId, actorId: ctx.personId, action: "billing.cancelled", targetType: "church", targetId: churchId, data: { until: b.period_end?.toISOString() } });
     });
     return billingDto(churchId);
@@ -798,7 +816,7 @@ export async function billingRoutes(app: FastifyInstance) {
       const b = await billingRow(tx, churchId, true);
       if (b.status !== "canceling" && !(b.status === "active" && b.next_plan)) throw conflict("NOTHING_TO_UNDO", "Nothing is scheduled to change");
       if (b.period_end && b.period_end <= new Date()) throw conflict("PERIOD_OVER", "This period has ended. Choose a plan instead.");
-      await tx.updateTable("church_billing").set({ status: "active", next_plan: null, next_seats: null, next_packs: null, next_interval: null, updated_at: new Date() }).where("church_id", "=", churchId).execute();
+      await tx.updateTable("church_billing").set({ status: "active", next_plan: null, next_seats: null, next_packs: null, next_storage: null, next_interval: null, updated_at: new Date() }).where("church_id", "=", churchId).execute();
       await audit(tx, { churchId, actorId: ctx.personId, action: "billing.resumed", targetType: "church", targetId: churchId });
     });
     return billingDto(churchId);
@@ -955,7 +973,7 @@ export async function billingRoutes(app: FastifyInstance) {
         .set(
           free
             ? { ...FREE, updated_at: new Date() }
-            : { ...FREE, status: "granted", plan: body.plan, seats: body.seats, member_packs: body.memberPacks, granted_until: until, granted_note: body.note || null, granted_billed: body.billing === "billed", updated_at: new Date() },
+            : { ...FREE, status: "granted", plan: body.plan, seats: body.seats, member_packs: body.memberPacks, storage_packs: body.storagePacks, granted_until: until, granted_note: body.note || null, granted_billed: body.billing === "billed", updated_at: new Date() },
         )
         .where("church_id", "=", id)
         .execute();
@@ -967,7 +985,7 @@ export async function billingRoutes(app: FastifyInstance) {
         action: "staff.church_plan",
         targetType: "church",
         targetId: id,
-        data: { from: c.plan, to: body.plan, seats: body.seats, memberPacks: body.memberPacks, billing: body.plan === "basic" ? null : body.billing, until: until?.toISOString() ?? null, note: body.note || null, replacedOnline: b.status === "active" || b.status === "canceling" || b.status === "grace" },
+        data: { from: c.plan, to: body.plan, seats: body.seats, memberPacks: body.memberPacks, storagePacks: body.storagePacks, billing: body.plan === "basic" ? null : body.billing, until: until?.toISOString() ?? null, note: body.note || null, replacedOnline: b.status === "active" || b.status === "canceling" || b.status === "grace" },
       });
     });
     return billingDto(id);

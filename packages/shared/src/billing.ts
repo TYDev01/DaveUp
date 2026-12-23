@@ -70,10 +70,15 @@ export const NETWORK_TIERS = [
 /** An extra pack of 12 members, per month (yearly: 10 months). */
 export const MEMBER_PACK_MONTH_KOBO = 1_800_00;
 
+/** Extra storage, sold on every plan: 30 GB, per month (yearly: 10 months). */
+export const STORAGE_PACK_GB = 30;
+export const STORAGE_PACK_MONTH_KOBO = 3_000_00;
+export const MAX_STORAGE_PACKS = 500;
+export const GB = 1024 ** 3;
+
 /** Add-ons that are not sold yet (shown on the pricing page as coming soon). */
 export const COMING_ADDONS = {
   aiPack: { size: 100, kobo: 7_500_00 },
-  storagePack: { gb: 30, monthKobo: 3_000_00 },
 } as const;
 
 export interface PlanLimits {
@@ -92,13 +97,33 @@ export function limitsFor(plan: ChurchPlan, seats: number, memberPacks: number):
   return { disciplers: seats, disciples: seats * MEMBERS_PER_LEADER + memberPacks * MEMBER_PACK_SIZE, cells: null };
 }
 
-/** Price of one billing period, in kobo. Basic is free. */
-export function periodPrice(o: { plan: ChurchPlan; interval: BillingInterval; seats: number; memberPacks: number }): number {
-  if (o.plan === "basic") return 0;
+/** Storage a plan includes, in GB, before extra packs. */
+export function includedStorageGb(plan: ChurchPlan, seats: number): number {
+  return plan === "basic" ? PLAN_INFO.basic.storageGb : PLAN_INFO[plan].storageGb * Math.max(1, seats);
+}
+
+/** Room for files, in bytes. null = no limit (a Network without a seat limit). */
+export function storageLimit(plan: ChurchPlan, seats: number, storagePacks: number): number | null {
+  if (plan === "network" && seats === 0) return null;
+  return (includedStorageGb(plan, seats) + storagePacks * STORAGE_PACK_GB) * GB;
+}
+
+/** "1 GB", "24.5 GB", "310 MB" */
+export function storageSize(bytes: number): string {
+  // Just under a GB reads "1 GB", not "1024 MB".
+  if (bytes >= GB - 1024 ** 2 / 2) return `${(Math.round((bytes / GB) * 10) / 10).toLocaleString("en-NG")} GB`;
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
+  return bytes > 0 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : "0 MB";
+}
+
+/** Price of one billing period, in kobo. Basic is free, apart from any extra storage. */
+export function periodPrice(o: { plan: ChurchPlan; interval: BillingInterval; seats: number; memberPacks: number; storagePacks: number }): number {
+  const months = o.interval === "year" ? MONTHS_CHARGED_PER_YEAR : 1;
+  const storage = o.storagePacks * STORAGE_PACK_MONTH_KOBO * months;
+  if (o.plan === "basic") return storage;
   const info = PLAN_INFO[o.plan];
   const leaders = o.seats * (o.interval === "year" ? info.leaderYearKobo : info.leaderMonthKobo);
-  const packs = o.memberPacks * MEMBER_PACK_MONTH_KOBO * (o.interval === "year" ? MONTHS_CHARGED_PER_YEAR : 1);
-  return leaders + packs;
+  return leaders + o.memberPacks * MEMBER_PACK_MONTH_KOBO * months + storage;
 }
 
 export function isSelfServe(plan: ChurchPlan): plan is SelfServePlan {
@@ -109,6 +134,7 @@ export interface Subscription {
   plan: ChurchPlan;
   seats: number;
   memberPacks: number;
+  storagePacks: number;
   interval: BillingInterval | null;
 }
 
@@ -121,8 +147,8 @@ export interface Subscription {
 export function changeStartsNow(from: Subscription, to: Subscription & { interval: BillingInterval }): boolean {
   if (from.interval === "year" && to.interval === "month") return false;
   if (PLAN_RANK[to.plan] !== PLAN_RANK[from.plan]) return PLAN_RANK[to.plan] > PLAN_RANK[from.plan];
-  if (to.seats < from.seats || to.memberPacks < from.memberPacks) return false;
-  if (to.seats > from.seats || to.memberPacks > from.memberPacks) return true;
+  if (to.seats < from.seats || to.memberPacks < from.memberPacks || to.storagePacks < from.storagePacks) return false;
+  if (to.seats > from.seats || to.memberPacks > from.memberPacks || to.storagePacks > from.storagePacks) return true;
   return from.interval === "month" && to.interval === "year";
 }
 
@@ -145,13 +171,16 @@ export function naira(kobo: number): string {
   return `₦${Math.round(kobo / 100).toLocaleString("en-NG")}`;
 }
 
-/** "Pro, 10 leaders and 2 member packs" */
-export function subscriptionLabel(plan: ChurchPlan, seats: number, memberPacks: number): string {
-  if (plan === "basic") return "Basic";
-  if (plan === "network" && seats === 0) return "Network";
-  const parts = [`${seats} leader${seats === 1 ? "" : "s"}`];
-  if (memberPacks > 0) parts.push(`${memberPacks} member pack${memberPacks === 1 ? "" : "s"}`);
-  return `${PLAN_NAME[plan]}, ${parts.join(" and ")}`;
+/** "Pro, 10 leaders and 30 GB extra storage" */
+export function subscriptionLabel(plan: ChurchPlan, seats: number, memberPacks: number, storagePacks = 0): string {
+  const parts: string[] = [];
+  if (plan !== "basic" && !(plan === "network" && seats === 0)) {
+    parts.push(`${seats} leader${seats === 1 ? "" : "s"}`);
+    if (memberPacks > 0) parts.push(`${memberPacks} member pack${memberPacks === 1 ? "" : "s"}`);
+  }
+  if (storagePacks > 0) parts.push(`${storagePacks * STORAGE_PACK_GB} GB extra storage`);
+  if (!parts.length) return PLAN_NAME[plan];
+  return `${PLAN_NAME[plan]}, ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`;
 }
 
 // ---------- API shapes ----------
@@ -162,6 +191,7 @@ export const BillingSelectionSchema = z
     interval: z.enum(BILLING_INTERVALS),
     seats: z.number().int().min(1).max(MAX_SEATS),
     memberPacks: z.number().int().min(0).max(MAX_MEMBER_PACKS).default(0),
+    storagePacks: z.number().int().min(0).max(MAX_STORAGE_PACKS).default(0),
     /** A coupon code to apply (staff-made). */
     couponCode: z.string().trim().toUpperCase().max(32).optional().or(z.literal("")),
   })
@@ -192,6 +222,8 @@ export const StaffPlanSchema = z.object({
   /** Leader seats. 0 on Network means no limit. */
   seats: z.number().int().min(0).max(100_000).default(1),
   memberPacks: z.number().int().min(0).max(100_000).default(0),
+  /** Extra storage, 30 GB each. */
+  storagePacks: z.number().int().min(0).max(100_000).default(0),
   /** ISO date. When it passes the organization returns to Basic. Omit for no end. */
   until: z.string().date().optional().or(z.literal("")),
   note: z.string().trim().max(300).optional().or(z.literal("")),
@@ -217,6 +249,7 @@ export interface BillingPaymentDto {
   interval: BillingInterval;
   seats: number;
   memberPacks: number;
+  storagePacks: number;
   amountKobo: number;
   status: "pending" | "success" | "failed" | "abandoned";
   channel: string | null;
@@ -227,12 +260,45 @@ export interface BillingPaymentDto {
   failure: string | null;
 }
 
+export interface StorageUse {
+  usedBytes: number;
+  /** null = no limit. */
+  limitBytes: number | null;
+}
+
+/** Where an organization's storage goes (administrators). */
+export interface StorageDto extends StorageUse {
+  /** Extra packs on the plan. */
+  packs: number;
+  /** Each space with files, with its channels, largest first. */
+  spaces: { id: string; name: string; bytes: number; files: number }[];
+  /** All one-to-one and group chats together: administrators cannot open those. */
+  chats: { bytes: number; files: number };
+  library: { bytes: number; files: number };
+  /** The largest files in spaces this administrator is in. */
+  largest: StorageFileDto[];
+}
+export interface StorageFileDto {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  uploaderName: string;
+  createdAt: string;
+  conversationId: string;
+  place: string;
+  url: string;
+  /** The message to delete to free the space; null when it is shared in several places. */
+  messageId: string | null;
+}
+
 export interface BillingDto {
   /** False until Paystack keys are set on the server. */
   onlinePayments: boolean;
   plan: ChurchPlan;
   seats: number;
   memberPacks: number;
+  storagePacks: number;
   interval: BillingInterval | null;
   status: BillingStatus;
   periodStart: string | null;
@@ -246,7 +312,7 @@ export interface BillingDto {
   savedCoupon: { code: string; label: string } | null;
   /** What the organization pays per period now, in kobo (0 when free or granted). */
   periodPriceKobo: number;
-  nextChange: { plan: ChurchPlan; seats: number; memberPacks: number; interval: BillingInterval } | null;
+  nextChange: { plan: ChurchPlan; seats: number; memberPacks: number; storagePacks: number; interval: BillingInterval } | null;
   billingEmail: string | null;
   /** e.g. "Visa ending 4081"; renewals are charged to it automatically. */
   card: string | null;
@@ -254,6 +320,7 @@ export interface BillingDto {
   heardAbout: HeardAbout | null;
   usage: { disciplers: number; disciples: number; cells: number };
   limits: PlanLimits;
+  storage: StorageUse;
   payments: BillingPaymentDto[];
 }
 

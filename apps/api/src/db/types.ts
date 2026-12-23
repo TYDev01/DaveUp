@@ -79,6 +79,8 @@ export interface ChurchTable {
   extra_blocks: Generated<number>;
   seats: Generated<number>;
   member_packs: Generated<number>;
+  storage_packs: Generated<number>;
+  storage_warned_at: NullableTimestamp;
   listed: Generated<boolean>;
   personal_verse: Generated<boolean>;
   contact_email: string | null;
@@ -539,6 +541,7 @@ export interface ChurchBillingTable {
   extra_blocks: Generated<number>;
   seats: Generated<number>;
   member_packs: Generated<number>;
+  storage_packs: Generated<number>;
   interval: Interval | null;
   status: Generated<"free" | "active" | "canceling" | "grace" | "granted">;
   period_start: NullableTimestamp;
@@ -552,6 +555,7 @@ export interface ChurchBillingTable {
   next_blocks: number | null;
   next_seats: number | null;
   next_packs: number | null;
+  next_storage: number | null;
   coupon_id: string | null;
   coupon_payments_left: Generated<number>;
   /** A code the organization saved for its next payment (migration 0032). */
@@ -579,6 +583,7 @@ export interface BillingPaymentTable {
   extra_blocks: Generated<number>;
   seats: Generated<number>;
   member_packs: Generated<number>;
+  storage_packs: Generated<number>;
   coupon_id: string | null;
   discount_kobo: Generated<number>;
   amount_kobo: number;

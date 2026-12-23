@@ -73,6 +73,7 @@ type Data = {
   "admin.report": { reason: string };
   "cell.added": { cellName: string; conversationId: string; addedBy: string; what?: string };
   "church.verified": { churchName: string };
+  "church.storage": { churchName: string; used: string; limit: string };
   "church.suspended": { churchName: string };
   "church.reinstated": { churchName: string };
   "billing.paid": { churchName: string; planName: string; amount: string; interval: "month" | "year"; periodEnd: string; reference: string; renewal: boolean };
@@ -297,6 +298,13 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         lines: [hi, `${d.addedBy} added you to the ${d.what ?? "cell"} ${d.cellName} on DaveUp. You can now chat, share files and join its calls.`],
         cta: { label: "Open it", path: `/messages/${d.conversationId}` },
       };
+    case "church.storage":
+      return {
+        subject: `${d.churchName} is almost out of storage`,
+        title: "Storage is almost full",
+        lines: [hi, `${d.churchName} has used ${d.used} of its ${d.limit} of storage. When it is full, no new files can be shared. Messages still work, and nothing is deleted.`, "You can add storage in packs of 30 GB, or remove large files."],
+        cta: { label: "See storage", path: "/admin/storage" },
+      };
     case "church.verified":
       return {
         subject: `${d.churchName} is verified on DaveUp`,
@@ -369,7 +377,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
             : d.reason === "granted"
               ? `${d.churchName}'s ${d.planName} arrangement with DaveUp has ended.`
               : `${d.churchName}'s ${d.planName} plan was not renewed within the 14 days of grace.`,
-          "Your organization is now on Basic. Nothing is deleted and everyone already in keeps their access. New disciplers, disciples and cells need room within the Basic limits.",
+          "Your organization is now on Basic. Nothing is deleted and everyone already in keeps their access. New disciplers, disciples and files need room within the Basic limits.",
         ],
         cta: { label: "Choose a plan", path: "/admin/billing/change" },
       };

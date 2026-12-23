@@ -32,6 +32,7 @@ import { analyticsRoutes } from "./modules/analytics";
 import { billingRoutes } from "./modules/billing";
 import { networkRoutes } from "./modules/network";
 import { reportRoutes } from "./modules/reports";
+import { storageUseRoutes } from "./modules/storage-use";
 import { calendarRoutes } from "./modules/calendar";
 import { insightRoutes } from "./modules/insight";
 import { journalRoutes } from "./modules/journal";
@@ -123,6 +124,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   await app.register(billingRoutes);
   await app.register(networkRoutes);
   await app.register(reportRoutes);
+  await app.register(storageUseRoutes);
   await app.register(calendarRoutes);
   await app.register(insightRoutes);
   await app.register(journalRoutes);

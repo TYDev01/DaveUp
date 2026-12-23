@@ -22,6 +22,7 @@ import {
 } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
 import { currentMembership, requireAuth, staffAccess } from "../lib/context";
+import { assertStorage, UPLOAD_HOLD_MS, warnStorage } from "../lib/limits";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { LocalStorage, contentDisposition, getStorage, isInlineSafe, isS3 } from "../lib/storage";
 import { audit } from "../lib/audit";
@@ -133,7 +134,11 @@ export async function learningRoutes(app: FastifyInstance) {
     const id = crypto.randomUUID();
     const key = join("library", churchId ?? "daveup", id);
     const mime = cleanMime(body.mime);
-    await ownerDb.insertInto("library_file").values({ id, church_id: churchId, uploader_id: v.personId, name: cleanName(body.name), mime, size_bytes: body.size, storage_key: key }).execute();
+    await ownerDb.transaction().execute(async (tx) => {
+      // DaveUp's own Library has no limit.
+      if (churchId) await assertStorage(tx, churchId, body.size, tx);
+      await tx.insertInto("library_file").values({ id, church_id: churchId, uploader_id: v.personId, name: cleanName(body.name), mime, size_bytes: body.size, storage_key: key }).execute();
+    });
     const target = storage.uploadTarget(id, key, mime);
     reply.code(201);
     // Local storage receives the bytes through this API (see below), not the chat upload address.
@@ -175,7 +180,12 @@ export async function learningRoutes(app: FastifyInstance) {
         await storage.remove(f.storage_key).catch(() => {});
         throw badRequest("SIZE_MISMATCH", "The uploaded file does not match. Please try again.");
       }
-      await ownerDb.updateTable("library_file").set({ status: "ready" }).where("id", "=", id).execute();
+      await ownerDb.transaction().execute(async (tx) => {
+        // Its room was held for an hour; after that it has to fit again.
+        if (f.church_id && Date.now() - f.created_at.getTime() > UPLOAD_HOLD_MS) await assertStorage(tx, f.church_id, Number(f.size_bytes), tx);
+        await tx.updateTable("library_file").set({ status: "ready" }).where("id", "=", id).execute();
+      });
+      if (f.church_id) await warnStorage(f.church_id).catch((err) => req.log.warn({ err }, "could not check how full storage is"));
     }
     return fileDto(f)!;
   });

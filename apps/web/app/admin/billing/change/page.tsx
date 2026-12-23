@@ -9,9 +9,15 @@ import {
   HEARD_ABOUT_LABEL,
   MAX_SEATS,
   MEMBERS_PER_LEADER,
+  MONTHS_CHARGED_PER_YEAR,
   PLAN_INFO,
+  MAX_STORAGE_PACKS,
   START_MAX_LEADERS,
+  STORAGE_PACK_GB,
+  STORAGE_PACK_MONTH_KOBO,
+  includedStorageGb,
   naira,
+  storageSize,
   subscriptionLabel,
   type BillingCheckoutDto,
   type BillingDto,
@@ -84,6 +90,7 @@ export default function ChangePlan() {
   const [plan, setPlan] = useState<SelfServePlan>("pro");
   const [interval, setPeriod] = useState<BillingInterval>("month");
   const [seats, setSeats] = useState(1);
+  const [storage, setStorage] = useState(0);
   const [quote, setQuote] = useState<BillingQuoteDto | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -99,7 +106,11 @@ export default function ChangePlan() {
   useEffect(() => {
     if (!b || started) return;
     setStarted(true);
-    const wanted = new URLSearchParams(window.location.search).get("plan");
+    const q = new URLSearchParams(window.location.search);
+    const forStorage = q.get("for") === "storage";
+    const wanted = q.get("plan");
+    // Coming to add storage: one more pack than now.
+    setStorage(b.storagePacks + (forStorage ? 1 : 0));
     if (b.status !== "free" && (b.plan === "standard" || b.plan === "pro")) {
       // Older subscriptions can have any number of leaders: show the nearest group of 5.
       setPlan("pro");
@@ -107,6 +118,8 @@ export default function ChangePlan() {
       if (b.interval) setPeriod(b.interval);
     } else {
       if (wanted === "basic" || wanted === "pro") setPlan(wanted);
+      else if (b.plan === "basic" && (forStorage || b.status !== "free")) setPlan("basic");
+      if (b.interval) setPeriod(b.interval);
       setSeats(PLAN_INFO.pro.minLeaders);
     }
   }, [b, started]);
@@ -123,13 +136,13 @@ export default function ChangePlan() {
   useEffect(() => {
     if (!b) return;
     let live = true;
-    api<BillingQuoteDto>("/billing/quote", { method: "POST", body: { plan, interval, seats: plan === "basic" ? 1 : seats, memberPacks: 0, couponCode: applied || undefined } })
+    api<BillingQuoteDto>("/billing/quote", { method: "POST", body: { plan, interval, seats: plan === "basic" ? 1 : seats, memberPacks: 0, storagePacks: storage, couponCode: (plan !== "basic" && applied) || undefined } })
       .then((q) => live && (setQuote(q), setQuoteError(null)))
       .catch((e) => live && (setQuote(null), setQuoteError(e instanceof ApiError ? e.message : "Could not work out the price")));
     return () => {
       live = false;
     };
-  }, [b, plan, interval, seats, applied]);
+  }, [b, plan, interval, seats, storage, applied]);
 
   if (!ready || billing.loading) return <Loading />;
   if (!b) {
@@ -149,7 +162,7 @@ export default function ChangePlan() {
     run(async () => {
       if (needEmail) await api("/billing/contact", { method: "PUT", body: { email } });
       if (heard) await api("/billing/heard-about", { method: "PUT", body: { source: heard, detail: heardDetail.trim() || undefined } });
-      const r = await api<BillingCheckoutDto>("/billing/checkout", { method: "POST", body: { plan, interval, seats: plan === "basic" ? 1 : seats, memberPacks: 0, couponCode: applied || undefined } });
+      const r = await api<BillingCheckoutDto>("/billing/checkout", { method: "POST", body: { plan, interval, seats: plan === "basic" ? 1 : seats, memberPacks: 0, storagePacks: storage, couponCode: (plan !== "basic" && applied) || undefined } });
       if (r.mode === "pay" && r.authorizationUrl) window.location.assign(r.authorizationUrl);
       else router.push(new URLSearchParams(window.location.search).get("setup") ? "/admin/setup" : "/admin/billing");
     });
@@ -157,7 +170,7 @@ export default function ChangePlan() {
   const cta =
     quote?.mode === "pay"
       ? quote.amountKobo === 0
-        ? "Start my plan"
+        ? (plan === "basic" ? "Add storage" : "Start my plan")
         : `Pay ${naira(quote.amountKobo)}`
       : quote?.mode === "schedule"
         ? `Change on ${fmtDate(quote.effectiveAt)}`
@@ -181,10 +194,10 @@ export default function ChangePlan() {
           />
           <div className="space-y-3">
             <PlanCard title="Basic" price="Free forever" note="No card needed" selected={plan === "basic"} onChoose={() => choose("basic")}>
-              1 leader and up to 3 members. Unlimited departments and cells, journal and assessments. 1 GB storage.
+              1 leader and up to 3 members. Unlimited departments and cells, journal and assessments. {PLAN_INFO.basic.storageGb} GB storage.
             </PlanCard>
             <PlanCard title="Pro" price={`${per("pro")} / leader / ${interval}`} note={`From ${PLAN_INFO.pro.minLeaders} leaders, in groups of ${PLAN_INFO.pro.seatStep}`} selected={plan === "pro"} onChoose={() => choose("pro")}>
-              For growing organizations, fellowships and coaching groups. {MEMBERS_PER_LEADER} members per leader, leader insight, group training, organization reports and paid access for your programs.
+              For growing organizations, fellowships and coaching groups. {MEMBERS_PER_LEADER} members and {PLAN_INFO.pro.storageGb} GB storage per leader, leader insight, group training, organization reports and paid access for your programs.
             </PlanCard>
             <a href="/admin/billing/talk?plan=campus" className="block rounded-card glass-card p-5 hover:border-brand-line">
               <div className="flex items-baseline justify-between gap-2">
@@ -222,6 +235,18 @@ export default function ChangePlan() {
             </Card>
           )}
 
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[17px] font-bold text-ink">Extra storage</p>
+                <p className="mt-0.5 text-[14px] text-ink-muted">
+                  Packs of {STORAGE_PACK_GB} GB, {naira(STORAGE_PACK_MONTH_KOBO * (yearly ? MONTHS_CHARGED_PER_YEAR : 1))} a {interval} each. You use {storageSize(b.storage.usedBytes)}; this choice gives you {(includedStorageGb(plan, seats) + storage * STORAGE_PACK_GB).toLocaleString()} GB.
+                </p>
+              </div>
+              <Stepper label="storage packs" value={storage} min={0} max={MAX_STORAGE_PACKS} step={1} onChange={setStorage} />
+            </div>
+          </Card>
+
           {plan !== "basic" && (
             <Card>
               <p className="mb-2 text-[17px] font-bold text-ink">Coupon code</p>
@@ -249,7 +274,7 @@ export default function ChangePlan() {
 
           <Card tone="soft">
             <p className="text-[17px] font-bold text-ink">
-              {subscriptionLabel(plan, plan === "basic" ? 1 : seats, 0)}, {yearly ? "yearly" : "monthly"}
+              {subscriptionLabel(plan, plan === "basic" ? 1 : seats, 0, storage)}, {yearly ? "yearly" : "monthly"}
             </p>
             {quoteError ? (
               <p className="mt-1 text-[15px] text-danger">{quoteError}</p>
@@ -258,7 +283,7 @@ export default function ChangePlan() {
             ) : quote.mode === "pay" ? (
               <div className="mt-2 space-y-1 text-[15px] text-ink">
                 <p className="flex justify-between">
-                  <span className="text-ink-muted">Plan</span>
+                  <span className="text-ink-muted">{plan === "basic" ? "Extra storage" : storage > 0 ? "Plan and storage" : "Plan"}</span>
                   <span>{naira(quote.periodPriceKobo)}</span>
                 </p>
                 {quote.creditKobo > 0 && (
@@ -284,7 +309,7 @@ export default function ChangePlan() {
             ) : quote.mode === "schedule" ? (
               <p className="mt-1 text-[15px] text-ink">Starts on {fmtDate(quote.effectiveAt)}, when your paid period ends. Nothing to pay now, and you keep what you have until then.</p>
             ) : (
-              <p className="mt-1 text-[15px] text-ink-muted">{b.status === "free" ? "Basic is free. Nothing to do." : "This is your current plan."}</p>
+              <p className="mt-1 text-[15px] text-ink-muted">{b.status === "free" ? "Basic is free. Nothing to do." : "This is what you have now."}</p>
             )}
           </Card>
 
