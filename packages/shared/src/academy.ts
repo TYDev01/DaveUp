@@ -1,6 +1,7 @@
 // The Academy: enrolment, the five lesson types, in-person classes with
 // check-in, certificates anyone can verify, instructors and message guides.
 import { z } from "zod";
+import { SaleSchema } from "./access";
 import type { LibraryFileDto, LibraryScope } from "./learning";
 
 const Uuid = z.string().uuid();
@@ -38,6 +39,8 @@ export const CourseSettingsSchema = z
     rules: CourseRulesSchema,
     certificate: z.boolean(),
     designId: Uuid.nullable(),
+    /** Null: free. */
+    sale: SaleSchema.nullable(),
   })
   .partial();
 
@@ -85,6 +88,8 @@ export const LessonExtrasSchema = z.object({
   quiz: QuizSchema.optional(),
   live: LiveSchema.optional(),
   assignment: AssignmentSchema.optional(),
+  /** Paid courses: anyone can open this video or reading before buying. */
+  preview: z.boolean().optional(),
 });
 export type LessonExtras = z.infer<typeof LessonExtrasSchema>;
 
@@ -122,6 +127,8 @@ export interface QuizResultDto {
 }
 
 export interface LessonDetailDto {
+  /** Open before buying the course. */
+  preview: boolean;
   kind: LessonKind;
   module: string;
   minutes: number | null;
@@ -305,7 +312,7 @@ export interface MessageGuideDto extends z.infer<typeof MessageGuideSchema> {
 
 /** A library item's type, for filters and icons. */
 export type LibraryItemType = "Video" | "Audio" | "Document" | "Image" | "Link";
-export function libraryItemType(r: { kind: "file" | "link" | "video"; file: LibraryFileDto | null }): LibraryItemType {
+export function libraryItemType(r: { kind: "file" | "link" | "video"; file: Pick<LibraryFileDto, "mime"> | null }): LibraryItemType {
   if (r.kind === "video") return "Video";
   if (r.kind === "link") return "Link";
   const m = r.file?.mime ?? "";

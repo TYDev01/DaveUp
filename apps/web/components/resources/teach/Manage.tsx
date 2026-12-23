@@ -31,6 +31,7 @@ export function TeachHome() {
         <>
           <h2>Admin only</h2>
           <Row icon="people" title="Instructors and approvals" sub="Who can teach, courses waiting" tag={d.waiting.length || null} tone="wn" href={`${T}/instructors`} />
+          <Row icon="folder" title="Sales and payouts" sub="Paid courses and Library items" href="/admin/access/payments" />
         </>
       )}
     </Sub>
@@ -59,7 +60,7 @@ export function ManageCourse({ id }: { id: string }) {
             <Row icon="assignment" title="Submissions" sub={m.submissions.length ? `${m.submissions.length} waiting` : "None waiting"} tag={m.submissions.length || null} tone="wn" href={first ? `${T}/${id}/submissions/${first.lessonId}/${first.personId}` : undefined} />
             <Row icon="calendar" title="Sessions and attendance" sub="QR check-in and registers" href={`${T}/${id}/sessions`} />
             <Row icon="check" title="Confirm completions" sub={ready ? `${plural(ready, "learner")} ready` : "Nobody is waiting"} href={`${T}/${id}/complete`} />
-            <Row icon="teach" title="Edit course" sub="Basics, lessons, rules and certificate" href={`${T}/${id}/review`} />
+            <Row icon="teach" title="Edit course" sub="Basics, lessons, rules, price and certificate" href={`${T}/${id}/review`} />
             <TextLink href={`${T}/${id}/close`}>Close or archive course</TextLink>
           </Sub>
         );

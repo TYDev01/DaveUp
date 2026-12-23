@@ -641,6 +641,13 @@ export interface AccessPaymentTable {
   refunded_by: string | null;
   refund_note: string | null;
   created_at: Timestamp;
+  kind: Generated<"join" | "course" | "resource">;
+  course_id: string | null;
+  resource_id: string | null;
+  intake_id: string | null;
+  item_title: string | null;
+  access_months: number | null;
+  access_until: NullableTimestamp;
 }
 
 export interface JournalEntryTable {
@@ -715,6 +722,10 @@ export interface ResourceTable {
   created_by: string;
   created_at: Timestamp;
   updated_at: Timestamp;
+  price_kobo: number | null;
+  access_months: number | null;
+  refund_terms: string | null;
+  off_sale: Generated<boolean>;
 }
 
 export interface CourseTable {
@@ -736,6 +747,9 @@ export interface CourseTable {
   rules: Json;
   certificate: Generated<boolean>;
   design_id: string | null;
+  price_kobo: number | null;
+  access_months: number | null;
+  refund_terms: string | null;
 }
 
 export interface LessonTable {
@@ -753,6 +767,7 @@ export interface LessonTable {
   minutes: number | null;
   transcript: Generated<string>;
   content: Json;
+  free_preview: Generated<boolean>;
 }
 
 export interface ChurchInstructorTable {
@@ -791,6 +806,8 @@ export interface CourseEnrolmentTable {
   created_at: Timestamp;
   updated_at: Timestamp;
   completed_at: Date | null;
+  /** The purchase behind their place; null when they enrolled free. */
+  payment_id: string | null;
 }
 
 export interface ClassSessionTable {

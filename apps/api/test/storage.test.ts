@@ -351,6 +351,7 @@ describe("extra storage packs", () => {
   it("can be set by staff, and stays with an organization in a network", async () => {
     const staff = await signIn("Plan Staff");
     await ownerDb.updateTable("person").set({ staff_role_id: staffRole() } as any).where("id", "=", staff.personId).execute();
+    await ownerDb.updateTable("church").set({ status: "verified" }).where("id", "=", other.churchId).execute();
     const set = await call(staff.token, "POST", `/staff/churches/${other.churchId}/plan`, { plan: "campus", seats: 10, storagePacks: 1 });
     expect(set.body).toMatchObject({ plan: "campus", storagePacks: 1, storage: { limitBytes: 50 * GB } });
     const net = await call(staff.token, "POST", `/staff/churches/${other.churchId}/plan`, { plan: "network", seats: 100, storagePacks: 2 });

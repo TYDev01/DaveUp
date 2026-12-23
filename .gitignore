@@ -17,5 +17,8 @@ apps/web/public/images/home/full-shot-young-people-hostel.jpg
 apps/web/public/images/home/people-sharing-feelings-emotions-group-therapy-session.jpg
 apps/web/public/images/home/pexels-*.jpg
 
+# Background blur files, copied from node_modules by apps/web/next.config.mjs
+apps/web/public/vision/*/
+
 # Shared files saved locally in development
 apps/api/.uploads/

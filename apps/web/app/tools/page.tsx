@@ -84,7 +84,7 @@ export default function Tools() {
                     <T i="users" t="Members" s="Search, roles, remove" href="/admin/members" />
                     <T i="users" t="Cells" s="Groups, leaders and members" href="/admin/cells" />
                     <T i="file" t="Plan and billing" s="Leaders, members and payments" href="/admin/billing" />
-                    <T i="file" t="Paid access to join" s="Charge new members, payout account and payments" href="/admin/access" />
+                    <T i="file" t="Paid access" s="Payout account, fee to join and payments" href="/admin/access" />
                     <T i="tool" t="Organization settings" s="Invite link, search listing, profile" href="/admin/settings" />
                   </Set>
                 </>

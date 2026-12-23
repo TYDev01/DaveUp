@@ -1,9 +1,26 @@
+import { cpSync, existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Background blur runs MediaPipe in the browser. Its files (about 9 MB) are
+// copied from node_modules and served by this site, so nobody's browser asks a
+// third party for them when they join a call. The folder is named by version,
+// so browsers can keep it for good. Older browsers without SIMD can't blur.
+const mediapipe = dirname(createRequire(createRequire(import.meta.url).resolve("@livekit/track-processors")).resolve("@mediapipe/tasks-vision"));
+const visionFiles = `/vision/${JSON.parse(readFileSync(join(mediapipe, "package.json"), "utf8")).version}`;
+const visionDir = join(dirname(fileURLToPath(import.meta.url)), "public", visionFiles);
+for (const f of ["vision_wasm_internal.js", "vision_wasm_internal.wasm"]) {
+  if (!existsSync(join(visionDir, f))) cpSync(join(mediapipe, "wasm", f), join(visionDir, f));
+}
+
 /** @type {import('next').NextConfig} */
 const apiOrigin = process.env.API_ORIGIN ?? "http://localhost:4000";
 
 export default {
   reactStrictMode: true,
   transpilePackages: ["@daveup/shared"],
+  env: { VISION_FILES: visionFiles },
   // Training and the Library moved into Resources; older links and emails still work.
   async redirects() {
     return [
@@ -15,6 +32,7 @@ export default {
   // The service worker is checked for updates on every visit, never served from a cache.
   async headers() {
     return [
+      { source: `${visionFiles}/:file`, headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       {
         source: "/sw.js",
         headers: [

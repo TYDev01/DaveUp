@@ -1,7 +1,7 @@
 "use client";
 // The teaching screens: /resources/teach/*
 import { useSearchParams } from "next/navigation";
-import { Approve, Basics, CourseCertificate, IntakeForm, LessonEdit, Lessons, Preview, Reorder, Review, Rules } from "./Course";
+import { Approve, Basics, CourseCertificate, CoursePrice, IntakeForm, LessonEdit, Lessons, Preview, Reorder, Review, Rules } from "./Course";
 import { CloseCourse, Complete, HostCode, Instructors, Learners, ManageCourse, Register, Sessions, Submission, TeachHome } from "./Manage";
 import { DesignEdit, Designs, GuideAdmin, Issued, LibraryAdmin, LibraryEdit } from "./Publish";
 
@@ -22,6 +22,7 @@ export default function Teach({ path }: { path: string[] }) {
     case "reorder": return <Reorder id={a} />;
     case "intake": return <IntakeForm id={a} />;
     case "rules": return <Rules id={a} />;
+    case "price": return <CoursePrice id={a} />;
     case "certificate": return <CourseCertificate id={a} />;
     case "review": return <Review id={a} />;
     case "preview": return <Preview id={a} />;

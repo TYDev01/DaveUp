@@ -2,13 +2,13 @@
 // Library publishing, message guides, and certificate designs and records.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CERT_HEADINGS, CERT_LAYOUTS, CertConfigSchema, RESOURCE_CATEGORIES, libraryItemType, type CertConfig, type CertDesignDto, type CertificateDto, type LibraryFileDto, type LibraryScope, type MessageGuideDto, type ResourceDto, type ResourceKind, type ResourceListDto, type TeachHomeDto } from "@daveup/shared";
+import { naira, CERT_HEADINGS, CERT_LAYOUTS, CertConfigSchema, RESOURCE_CATEGORIES, type CertConfig, type CertDesignDto, type CertificateDto, type LibraryFileDto, type LibraryScope, type MessageGuideDto, type ResourceDto, type ResourceKind, type ResourceListDto, type TeachHomeDto } from "@daveup/shared";
 import { api, useApi } from "@/lib/api";
 import { certificatePdf } from "@/lib/certificatePdf";
 import { ACCENTS, Sheet, checkUrl } from "../Certificate";
 import { GuideBody, TYPE_ICON, sourceOf } from "../Library";
 import { Area, Box, Btn, Check, Go, Input, Pending, Row, Select, Sub, TextBtn, dayOf, plural, useMsg } from "../kit";
-import { FileBtn, Save, T } from "./common";
+import { FileBtn, Save, SaleFields, T, useSale } from "./common";
 
 const GUIDE_TAG = { pending: ["In review", "wn"], returned: ["Returned", "er"], published: ["Live", "ok"] } as const;
 
@@ -30,7 +30,7 @@ export function LibraryAdmin() {
       {!canAdd && <div className="rs-sm">Administrators add videos, files and links. You can write message guides.</div>}
       <h2>Published and drafts</h2>
       {own.map((g) => <Row key={g.id} icon="book" title={g.title} sub={`Message guide · ${dayOf(g.preachedOn)}`} tag={GUIDE_TAG[g.status][0]} tone={GUIDE_TAG[g.status][1]} href={`${T}/guides/${g.id}`} />)}
-      {mine.map((r) => <Row key={r.id} icon={TYPE_ICON[libraryItemType(r)]} title={r.title} sub={`${libraryItemType(r)} · ${r.scope === "daveup" ? "Every organization" : "All members"}`} tag="Live" href={`${T}/library/${r.id}`} />)}
+      {mine.map((r) => <Row key={r.id} icon={TYPE_ICON[r.type]} title={r.title} sub={`${r.type} · ${r.scope === "daveup" ? "Every organization" : "All members"}${r.sale ? ` · ${naira(r.sale.amountKobo)}` : ""}`} tag={r.offSale ? "Off sale" : "Live"} tone={r.offSale ? "wn" : "ok"} href={`${T}/library/${r.id}`} />)}
       {own.length + mine.length === 0 && <Box>Nothing published yet.</Box>}
     </Sub>
   );
@@ -50,7 +50,7 @@ const ACCEPT: Partial<Record<ItemType, string>> = { Video: "video/*", Audio: "au
 function ItemForm({ list, r }: { list: ResourceListDto; r: ResourceDto | null }) {
   const router = useRouter();
   const m = useMsg();
-  const [type, setType] = useState<ItemType>(r ? libraryItemType(r) : "Video");
+  const [type, setType] = useState<ItemType>(r ? r.type : "Video");
   const [scope, setScope] = useState<LibraryScope>(r?.scope ?? (list.rights.org ? "org" : "daveup"));
   const [title, setTitle] = useState(r?.title ?? "");
   const [about, setAbout] = useState(r?.description ?? "");
@@ -60,13 +60,14 @@ function ItemForm({ list, r }: { list: ResourceListDto; r: ResourceDto | null })
   const [byLink, setByLink] = useState(r ? !!r.url : false);
   const [rights, setRights] = useState(!!r);
   const [sure, setSure] = useState(false);
+  const price = useSale(r?.sale ?? null);
   const linkable = type === "Video";
   const asLink = type === "Link" || (linkable && byLink);
-  const ready = !!title.trim() && rights && (asLink ? /^https?:\/\/\S+\.\S+/.test(url) : !!file);
+  const ready = !!title.trim() && rights && (scope !== "org" || price.ready) && (asLink ? /^https?:\/\/\S+\.\S+/.test(url) : !!file);
   const save = () =>
     m.run(async () => {
       const kind: ResourceKind = type === "Link" ? "link" : asLink ? "video" : "file";
-      const body = { title, description: about || null, category: cat, kind, url: asLink ? url.trim() : null, fileId: asLink ? null : file!.id, scope };
+      const body = { title, description: about || null, category: cat, kind, url: asLink ? url.trim() : null, fileId: asLink ? null : file!.id, scope, ...(scope === "org" && price.changed ? { sale: price.value } : {}) };
       await api(r ? `/resources/${r.id}` : "/resources", { method: r ? "PUT" : "POST", body });
       router.push(`${T}/library`);
     });
@@ -81,9 +82,16 @@ function ItemForm({ list, r }: { list: ResourceListDto; r: ResourceDto | null })
       <Select label="Category" value={cat} options={[...new Set([...RESOURCE_CATEGORIES, cat])]} onChange={(e) => setCat(e.target.value)} />
       {linkable && <Select label="Video source" value={byLink ? "link" : "file"} options={[["file", "Upload a file"], ["link", "Web link"]]} onChange={(e) => setByLink(e.target.value === "link")} />}
       {asLink ? <Input label="Web address" type="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} /> : <FileBtn scope={scope} file={file} set={setFile} accept={ACCEPT[type]}>Add file (up to 50 MB)</FileBtn>}
-      <Check on={rights} set={setRights}>We have the right to share this</Check>
+      {scope === "org" && <SaleFields s={price} label="Access" />}
+      {scope === "org" && price.paid && type === "Link" && <div className="rs-sm">Buyers get the web address. Anyone they give it to can open the website too, so check that it has its own sign-in.</div>}
+      <Check on={rights} set={setRights}>We have the right to share this{price.paid ? ", and to sell it" : ""}</Check>
       {m.view}
-      <Save ready={ready} busy={m.busy} need={`Needs a title, a ${asLink ? "web address" : "file"} and your rights confirmation.`} onClick={() => void save()}>{r ? "Save changes" : "Publish"}</Save>
+      <Save ready={ready} busy={m.busy} need={`Needs a title, a ${asLink ? "web address" : "file"} and your rights confirmation.${scope === "org" && !price.ready ? ` ${price.need}` : ""}`} onClick={() => void save()}>{r ? "Save changes" : "Publish"}</Save>
+      {r?.sale && (
+        <TextBtn disabled={m.busy} onClick={() => void m.run(async () => (await api(`/resources/${r.id}/off-sale`, { method: "PUT", body: { off: !r.offSale } }), router.push(`${T}/library`)))}>
+          {r.offSale ? "Put back on sale" : "Take off sale (buyers keep it, nobody else sees it)"}
+        </TextBtn>
+      )}
       {r &&
         (sure ? (
           <Box>

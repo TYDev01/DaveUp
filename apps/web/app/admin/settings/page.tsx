@@ -115,7 +115,7 @@ export default function Settings() {
             <Row title="Organization code" sub={<span className="font-mono font-bold tracking-[0.2em] text-ink">{c.joinCode}</span>} />
             <Row title="Verification" sub={c.status === "verified" ? "Verified by DaveUp" : c.status === "suspended" ? "Suspended" : "Waiting for DaveUp verification"} />
             <Row href="/admin/billing" title="Plan and billing" sub={<span className="capitalize">{c.plan}</span>} />
-            <Row href="/admin/access" title="Paid access to join" sub="Charge new members, and see their payments" />
+            <Row href="/admin/access" title="Paid access" sub="Payout account, fee to join and payments" />
           </div>
           <ListingToggle />
         </Card>

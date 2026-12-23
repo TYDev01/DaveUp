@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { sql } from "kysely";
 import { z } from "zod";
 import { FILE_MAX_BYTES, JOURNAL_STORAGE_BYTES, JournalUploadSchema, MaterialNoteSchema, MaterialSchema, type JournalFileDto, type JournalStorageDto, type LibraryUploadTicketDto, type MaterialDetailDto, type MaterialDto, type MaterialKind, type MaterialNoteDto } from "@daveup/shared";
+import { fileLocked, livePayment } from "../lib/paid-items";
 import { ownerDb } from "../db/pool";
 import { currentMembership, requireAuth } from "../lib/context";
 import { AppError, badRequest, conflict, notFound, parse } from "../lib/errors";
@@ -194,6 +195,7 @@ export async function journalFileRoutes(app: FastifyInstance) {
       .where((e) => e.or([e("f.church_id", "is", null), e.exists(e.selectFrom("membership as m").select("m.id").whereRef("m.church_id", "=", "f.church_id").where("m.person_id", "=", personId).where("m.status", "=", "approved"))]))
       .executeTakeFirst();
     if (!f) throw badRequest("NO_FILE", "That file is no longer in the library");
+    if (await fileLocked(personId, fileId)) throw badRequest("PAID_ITEM", "Buy this item before adding it to your notes");
   }
 
   app.delete("/materials/:id", async (req): Promise<MaterialDto[]> => {
@@ -252,6 +254,8 @@ export async function journalFileRoutes(app: FastifyInstance) {
       .innerJoin("library_file as f", "f.id", "r.file_id")
       .select(["f.id", "r.title", "f.name", "f.mime", "f.size_bytes"])
       .where("f.status", "=", "ready")
+      // Paid items only once bought.
+      .where((e) => e.or([e("r.price_kobo", "is", null), e.exists(e.selectFrom("access_payment as p").select("p.id").whereRef("p.resource_id", "=", "r.id").where("p.person_id", "=", auth.personId).where(livePayment("p"), "=", true))]))
       .where((e) => (churchId ? e.or([e("r.church_id", "is", null), e("r.church_id", "=", churchId)]) : e("r.church_id", "is", null)))
       .orderBy("r.created_at", "desc")
       .limit(300)

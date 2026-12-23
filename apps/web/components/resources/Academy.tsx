@@ -4,18 +4,21 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { COURSE_FORMAT_LABEL, LESSON_KIND_LABEL, type CourseDto, type CourseListDto, type CourseSummaryDto, type IntakeDto, type LessonDto, type QuizResultDto } from "@daveup/shared";
+import { COURSE_FORMAT_LABEL, LESSON_KIND_LABEL, naira, type CourseDto, type CourseListDto, type CourseSummaryDto, type IntakeDto, type LessonDto, type QuizResultDto } from "@daveup/shared";
 import { VideoEmbed, sizeLabel } from "@/components/library/kit";
 import { api, useApi } from "@/lib/api";
 import { saveBlob } from "@/lib/certificatePdf";
 import { saveReminders, loadReminders } from "@/lib/reminders";
 import { useSession } from "@/lib/session";
 import { MyCertificates } from "./Certificate";
+import { Buy, SaleLines, saleTag } from "./Buy";
 import { CheckInView } from "./checkin";
 import { Area, Bar, Box, Btn, Go, KIND_ICON, Pending, Root, Row, Sub, TextBtn, TextLink, dayOf, journalHref, longWhen, plural, shortDay, useMsg, when } from "./kit";
 
 const A = "/resources/academy";
 const isIn = (c: CourseSummaryDto) => c.enrolment?.status === "enrolled" || c.enrolment?.status === "completed";
+/** A place that was bought, and has ended or been refunded. */
+const isOver = (c: CourseSummaryDto) => c.sale?.access === "ended" && !c.canEdit;
 
 function SubTabs({ on }: { on: "mine" | "explore" | "certificates" }) {
   const t = [["mine", "My learning", A], ["explore", "Explore", `${A}/explore`], ["certificates", "Certificates", `${A}/certificates`]] as const;
@@ -41,7 +44,8 @@ export function MyLearning() {
   const list = useApi<CourseListDto>("/training");
   const d = list.data;
   if (!d) return <Root tab="academy">{list.error?.status === 403 ? null : <SubTabs on="mine" />}<Pending error={list.error} retry={list.reload} /></Root>;
-  const mine = d.courses.filter((c) => c.enrolment?.status === "enrolled");
+  const mine = d.courses.filter((c) => c.enrolment?.status === "enrolled" && !isOver(c));
+  const over = d.courses.filter((c) => c.enrolment?.status === "enrolled" && isOver(c));
   const online = mine.filter((c) => c.format !== "in_person");
   const classes = mine.filter((c) => c.format === "in_person");
   const waiting = d.courses.filter((c) => c.enrolment?.status === "requested" || c.enrolment?.status === "waiting");
@@ -70,6 +74,12 @@ export function MyLearning() {
           {waiting.map((c) => <Row key={c.id} icon="cap" title={c.title} sub={c.enrolment!.status === "requested" ? "Waiting for an instructor to approve you" : "On the waiting list"} href={`${A}/${c.id}`} />)}
         </>
       )}
+      {over.length > 0 && (
+        <>
+          <h2>Access ended</h2>
+          {over.map((c) => <Row key={c.id} icon="lock" title={c.title} sub="Your progress is kept" href={`${A}/${c.id}`} />)}
+        </>
+      )}
       {done.length > 0 && (
         <>
           <h2>Completed</h2>
@@ -78,7 +88,7 @@ export function MyLearning() {
           ))}
         </>
       )}
-      {mine.length + waiting.length + done.length === 0 && (
+      {mine.length + waiting.length + over.length + done.length === 0 && (
         <>
           <Box>
             <div className="rs-lead">Nothing started yet</div>
@@ -126,7 +136,7 @@ export function Explore() {
             icon="cap"
             title={c.title}
             sub={`${COURSE_FORMAT_LABEL[c.format]} · ${isIn(c) ? "Enrolled" : c.format === "in_person" ? plural(c.sessionCount, "session") : plural(c.lessonCount, "lesson")}`}
-            tag={c.state === "live" ? "Free" : c.state === "closed" ? "Closed" : "Draft"}
+            tag={c.state === "live" ? (saleTag(c.sale, false) ?? "Free") : c.state === "closed" ? "Closed" : "Draft"}
             tone={c.state === "live" ? "ok" : "wn"}
             href={`${A}/${c.id}`}
           />
@@ -171,12 +181,34 @@ export function CoursePage({ id }: { id: string }) {
       {(c, set) => {
         const st = c.enrolment?.status;
         if (st === "completed") return <Finished c={c} />;
+        if (isOver(c)) return <Ended c={c} />;
         if (st === "enrolled") return <CourseHome c={c} />;
         return <Details c={c} set={set} />;
       }}
     </WithCourse>
   );
 }
+
+/** Bought before, and now over. */
+function Ended({ c }: { c: CourseDto }) {
+  const placed = c.enrolment?.status === "enrolled" || c.enrolment?.status === "completed";
+  const [again, setAgain] = useState(false);
+  // Without a place, they choose a class again like anyone else.
+  if (again) return <Details c={c} />;
+  return (
+    <Sub back={A} eyebrow={COURSE_FORMAT_LABEL[c.format]} title={c.title}>
+      <EndedNote />
+      {c.sale!.onSale && (placed ? <><SaleLines sale={c.sale!} org={c.sellerName} /><Buy kind="course" id={c.id} sale={c.sale!} label="Buy again" /></> : <Btn onClick={() => setAgain(true)}>See the course</Btn>)}
+      <Go href="/purchases" kind="line">My purchases</Go>
+    </Sub>
+  );
+}
+const EndedNote = () => (
+  <Box>
+    <div className="rs-lead">Your access has ended</div>
+    <div className="rs-mut">Your access period ended, or the payment was refunded. Your own notes and any certificate you earned are kept.</div>
+  </Box>
+);
 
 /** What finishing takes, in words. */
 export function finishRule(c: Pick<CourseDto, "rules" | "lessons" | "intakes">): string {
@@ -212,7 +244,7 @@ export function Details({ c, set, preview }: { c: CourseDto; set?: (c: CourseDto
     });
   const rule = finishRule(c);
   return (
-    <Sub back={preview ?? `${A}/explore`} eyebrow={preview ? "Preview: what learners see" : `${COURSE_FORMAT_LABEL[c.format]} · Free`} title={c.title}>
+    <Sub back={preview ?? `${A}/explore`} eyebrow={preview ? "Preview: what learners see" : `${COURSE_FORMAT_LABEL[c.format]} · ${c.sale ? naira(c.sale.amountKobo) : "Free"}`} title={c.title}>
       <Box>
         <div className="rs-lead" style={{ fontSize: 16 }}>
           {[c.format !== "in_person" && plural(c.lessonCount, "lesson"), c.format !== "online" && c.sessionCount > 0 && plural(c.sessionCount, "session"), about(minutesOf(c.lessons))].filter(Boolean).join(" · ")}
@@ -242,7 +274,7 @@ export function Details({ c, set, preview }: { c: CourseDto; set?: (c: CourseDto
       {c.lessons.length > 0 && (
         <>
           <h2>Lessons</h2>
-          {c.lessons.map((l) => <Row key={l.id} icon={KIND_ICON[l.kind]} title={l.title} sub={lessonLine(l)} locked={!preview} />)}
+          {c.lessons.map((l) => <Row key={l.id} icon={KIND_ICON[l.kind]} title={l.title} sub={lessonLine(l)} tag={l.preview && c.sale ? "Free preview" : null} locked={!preview && !(l.preview && c.sale)} href={l.preview && c.sale && !preview ? `${A}/${c.id}/lesson/${l.id}` : undefined} />)}
         </>
       )}
       {st === "requested" ? (
@@ -267,10 +299,20 @@ export function Details({ c, set, preview }: { c: CourseDto; set?: (c: CourseDto
             </>
           )}
           {c.format === "in_person" && !classes && <Box><div>No intake is open yet. Check again soon.</div></Box>}
+          {c.sale && c.sale.access !== "active" ? (
+            <>
+              <SaleLines sale={c.sale} org={c.sellerName} />
+              <Buy kind="course" id={c.id} sale={c.sale} intakeId={classes ? intake : null} label="Buy course" blocked={blocked ? `Finish ${c.requires!.title} first` : classes ? (!chosen ? "Choose an intake" : chosen.placesLeft === 0 ? "This class is full" : null) : c.format === "in_person" ? "No intake is open" : null} />
+            </>
+          ) : (
+          <>
+          {c.sale && <Box><div>You have already paid for this course.</div></Box>}
           {m.view}
           <Btn disabled={m.busy || blocked || (classes ? !chosen : c.format === "in_person")} onClick={() => void enrol(classes ? intake : null)}>
-            {blocked ? `Finish ${c.requires!.title} first` : chosen && chosen.placesLeft === 0 ? "Join waiting list" : c.rules.approve ? "Ask to enrol" : classes ? "Enrol" : "Enrol free"}
+            {blocked ? `Finish ${c.requires!.title} first` : chosen && chosen.placesLeft === 0 ? "Join waiting list" : c.rules.approve ? "Ask to enrol" : classes || c.sale ? "Enrol" : "Enrol free"}
           </Btn>
+          </>
+          )}
         </>
       )}
       {(st === "requested" || st === "waiting") && <Leave c={c} label={st === "waiting" ? "Leave the waiting list" : "Withdraw my request"} />}
@@ -381,6 +423,7 @@ function CourseHome({ c }: { c: CourseDto }) {
           {next && <Go href={`${A}/${c.id}/lesson/${next.id}`}>{c.completedCount ? "Resume" : "Start"}: {next.title}</Go>}
         </>
       )}
+      {c.sale?.until && <div className="rs-sm">Access until {dayOf(c.sale.until)}</div>}
       <Classes c={c} />
       <LessonList c={c} />
       {rule && (
@@ -409,8 +452,17 @@ function Finished({ c }: { c: CourseDto }) {
       </Box>
       {c.enrolment?.certificateCode && <Go href={`/resources/certificates/${c.enrolment.certificateCode}`}>View certificate</Go>}
       <Go href={`${A}/explore`} kind="line">Explore more courses</Go>
-      <Classes c={c} />
-      <LessonList c={c} />
+      {isOver(c) ? (
+        <>
+          <EndedNote />
+          {c.sale!.onSale && <><SaleLines sale={c.sale!} org={c.sellerName} /><Buy kind="course" id={c.id} sale={c.sale!} label="Buy again" /></>}
+        </>
+      ) : (
+        <>
+          <Classes c={c} />
+          <LessonList c={c} />
+        </>
+      )}
       {c.canEdit && <TextLink href={`/resources/teach/${c.id}`}>Manage this course</TextLink>}
     </Sub>
   );
@@ -429,7 +481,7 @@ export function LeaveCourse({ id }: { id: string }) {
             <Sub back={A} eyebrow={c.title} title={`Left the ${word}`}>
               <Box>
                 <div className="rs-lead">You left this {word}.</div>
-                <div className="rs-mut">You can enrol again when places are open.</div>
+                <div className="rs-mut">{c.sale ? "What you paid for still counts: you can enrol again without paying until it ends." : "You can enrol again when places are open."}</div>
               </Box>
               <Go href={A}>Back to Academy</Go>
             </Sub>
@@ -459,7 +511,19 @@ export function LessonPage({ courseId, lessonId }: { courseId: string; lessonId:
         const i = c.lessons.findIndex((l) => l.id === lessonId);
         const l = c.lessons[i];
         const back = `${A}/${courseId}`;
-        if (!l || !isIn(c)) return <Sub back={back} title={l?.title ?? "Lesson"}><Box>{l ? "Enrol in this course to open its lessons." : "This lesson is no longer in the course."}</Box><Go href={back}>Back to the course</Go></Sub>;
+        if (l?.preview && c.sale && (!isIn(c) || isOver(c)))
+          return (
+            <Sub back={back} eyebrow="Free preview" title={l.title}>
+              <Player url={l.videoUrl} file={l.file} title={l.title} />
+              {l.body && <Box><div className="rs-text">{l.body}</div></Box>}
+              {l.file && !l.file.mime.startsWith("video/") && <FileRow file={l.file} />}
+              {l.transcript && <Box><div className="rs-eye">Transcript</div><div className="rs-text" style={{ fontSize: 13 }}>{l.transcript}</div></Box>}
+              <div className="rs-sm">Preview only. Buy the course to open the other lessons.</div>
+              <Go href={back}>Back to course details</Go>
+            </Sub>
+          );
+        if (l && isOver(c)) return <Sub back={back} title={l.title}><EndedNote /><Go href={back}>Back to the course</Go></Sub>;
+        if (!l || !isIn(c)) return <Sub back={back} title={l?.title ?? "Lesson"}><Box>{l ? c.sale ? "Buy this course to open its lessons." : "Enrol in this course to open its lessons." : "This lesson is no longer in the course."}</Box><Go href={back}>Back to the course</Go></Sub>;
         const prev = c.lessons[i - 1];
         const next = c.lessons[i + 1];
         const nextHref = next ? `${A}/${courseId}/lesson/${next.id}` : back;

@@ -1,6 +1,6 @@
 "use client";
-// Paid access to join: the organization's payout account, the fee, and
-// whether new members are asked to pay. Opened from Settings.
+// Paid access: the organization's payout account, and the fee to join.
+// Courses and Library items have their own prices, set where they are made. Opened from Settings.
 import { useState } from "react";
 import { ACCESS_FEE_MAX_NAIRA, ACCESS_FEE_MIN_NAIRA, naira, type BankDto, type PaidAccessDto } from "@daveup/shared";
 import { ConsoleScreen } from "@/components/ConsoleShell";
@@ -39,7 +39,7 @@ function PayoutForm({ onSaved, onCancel }: { onSaved: (d: PaidAccessDto) => void
         <div className="mb-4 rounded-2xl border border-surface-line bg-surface p-4">
           <p className="text-[14px] text-ink-muted">This account belongs to</p>
           <p className="mt-0.5 break-words text-[18px] font-extrabold text-ink">{found}</p>
-          <p className="mt-1 text-[14px] text-ink-muted">Everything members pay to join will go here. All your administrators will be told.</p>
+          <p className="mt-1 text-[14px] text-ink-muted">Everything members pay you will go here. All your administrators will be told.</p>
         </div>
       )}
       <ErrorText>{error ?? banks.error?.message}</ErrorText>
@@ -113,18 +113,18 @@ export default function PaidAccess() {
   return (
     <ConsoleScreen narrow>
       <TopBar back="/admin/settings" title="Paid access" />
-      <H1 sub="Charge new members a one-time fee before you admit them. The money goes straight to your organization's bank account.">Paid access to join</H1>
+      <H1 sub="Charge for joining, courses and Library items. The money goes straight to your organization's bank account.">Paid access</H1>
       <ErrorText>{res.error?.message}</ErrorText>
 
       {d && !d.allowed && (
         <Card className="mb-4">
-          <p className="mb-4 text-[15px] text-ink">{d.enabled ? "Your plan no longer includes paid access, so new members join free. Your settings are kept." : "Pro and Network organizations can charge people to join."}</p>
+          <p className="mb-4 text-[15px] text-ink">{d.enabled ? "Your plan no longer includes paid access, so new members join free. Your settings are kept." : "Pro and Network organizations can charge for joining, courses and Library items."}</p>
           <LinkButton href="/admin/billing" variant="secondary">See plans</LinkButton>
         </Card>
       )}
       {d?.allowed && !d.verified && (
         <Card className="mb-4 border-warn/40 bg-warn-soft">
-          <p className="text-[15px] text-ink">DaveUp needs to verify your organization before it can charge people to join.</p>
+          <p className="text-[15px] text-ink">DaveUp needs to verify your organization before it can charge.</p>
         </Card>
       )}
       {d?.allowed && !d.paymentsOn && (
@@ -158,13 +158,18 @@ export default function PaidAccess() {
             <Eyebrow>Fee to join</Eyebrow>
             <Pill tone={d.active ? "green" : "grey"}>{d.active ? "On" : "Off"}</Pill>
           </div>
+          <p className="mb-4 text-[14px] text-ink-muted">Optional. New members pay it once, before you admit them.</p>
           <FeeForm d={d} onSaved={res.setData} />
         </Card>
       )}
 
       {d && (d.allowed || d.payout) && (
         <Card className="mb-6">
-          <Row href="/admin/access/payments" title="Payments" sub="Who has paid, refunds and export" />
+          <div className="divide-y divide-surface-line">
+            <Row href="/admin/access/payments" title="Payments" sub="Who has paid, refunds and export" />
+            <Row href="/resources/teach" title="Paid courses" sub="Set a price in the course's price step" />
+            <Row href="/resources/teach/library" title="Paid Library items" sub="Set a price when you add or edit an item" />
+          </div>
         </Card>
       )}
     </ConsoleScreen>

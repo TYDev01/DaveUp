@@ -30,6 +30,7 @@ import {
   type MaterialKind,
 } from "@daveup/shared";
 import { config } from "../config";
+import { fileLocked, filePaid } from "../lib/paid-items";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
 import { checkCode, currentCode } from "../lib/checkin";
@@ -123,6 +124,7 @@ async function reusable(churchId: string, fileId: string | undefined): Promise<s
   if (!fileId) return null;
   const f = await ownerDb.selectFrom("library_file").select("id").where("id", "=", fileId).where("status", "=", "ready").where((e) => e.or([e("church_id", "is", null), e("church_id", "=", churchId)])).executeTakeFirst();
   if (!f) throw badRequest("NO_FILE", "That file is no longer in the library");
+  if (await filePaid(f.id)) throw badRequest("PAID_ITEM", "That is a paid item. Event materials are open to everyone at the event, so upload a separate file to share it.");
   return f.id;
 }
 
@@ -648,6 +650,8 @@ export async function eventRoutes(app: FastifyInstance) {
         ? await ownerDb.selectFrom("library_file").select(["name", "mime", "size_bytes", "storage_key"]).where("id", "=", at.library_id).executeTakeFirst()
         : undefined;
     if (!f) throw notFound("File not found");
+    // Priced after it was added to the event.
+    if (!at?.file_id && at?.library_id && (await fileLocked(personId, at.library_id))) throw forbidden("This is now a paid Library item. Buy it in the Library to open it.");
     return serveFile(reply, f, save !== "1", !row.download && !team);
   });
 }

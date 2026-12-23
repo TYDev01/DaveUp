@@ -357,6 +357,7 @@ Voice and video calls in any conversation, through [LiveKit](https://livekit.io)
 - A group call carries on until everyone has left. The API checks LiveKit every 30 seconds, so a call ends even if someone just closes the tab.
 - **Mixer** (the sliders button in a call). *Audio*: a fader, mute, solo and left/right for each person, a channel that moves everyone except leaders, a master, live meters, and what your microphone sends (speech or music). *Video*: five layouts, what to show while a screen is shared, names and mirroring. Both change only your own call. *Host*, for leaders of a group call: mute all, lower hands, spotlight someone for everyone, and lock the room.
 - **Locked calls.** New people wait until a leader lets them in or turns them away. Leaders, and anyone who was already in the call, can always come back. The API holds the door: nobody waiting is given a LiveKit token.
+- **Background blur** (*Video* in the mixer, "Ready to join?", and online event meetings). It is done in the browser with LiveKit's track processor and MediaPipe (`apps/web/components/call/blur.ts`), and the choice is kept on that device. Someone who chose blur is never sent out unblurred: the blur starts before the camera is published, and if it can't start the camera stays off. The files come from this site, not a third party: `next.config.mjs` copies the engine from `node_modules` to `public/vision/<version>/` (ignored by git), and Google's selfie segmentation model (Apache 2.0) is in `public/vision/`. Browsers without WebGL 2, `VideoFrame` or SIMD can't blur, and most of them don't see the switch.
 - Call sound plays as usual until someone moves a mixer control. It then goes through Web Audio (`apps/web/components/call/desk.ts`), which is the only way to change levels on an iPhone.
 - The API signs a short-lived LiveKit token per person (no LiveKit SDK on the server). The browser downloads the LiveKit client only when a call starts.
 
@@ -391,7 +392,7 @@ Pricing is **per leader** (a person who disciples others; migration 0012). Each 
 |---|---|---|---|
 | Basic | Free: 1 leader, up to 3 members | 1 | Online |
 | Pro | ₦5,000 a month, ₦50,000 a year | 5, in groups of 5 | Online |
-| Campus | ₦2,500 a month, ₦25,000 a year | 10, in groups of 5 | Talk to us (staff set it) |
+| Campus | ₦2,500 a month, ₦25,000 a year | 10, in groups of 5 | Talk to us (staff set it, once the fellowship is verified) |
 | Network | From ₦4,000 a month (₦3,500 from 500, ₦3,000 from 2,000), annual | 100 | Talk to us (staff set it; 0 seats = no limit) |
 
 A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it is active. Paid seats never go below the leaders an organization has (`SEATS_IN_USE`). Member packs are no longer sold online (staff can still set them).
@@ -439,6 +440,19 @@ Pro and Network organizations that DaveUp has verified can charge new members on
 - **Fees:** Paystack's charge comes out of the organization's part. `MEMBER_FEE_PERCENT` (0 to 20, default 0) is DaveUp's share, shown to administrators before they turn paid access on.
 
 The same Paystack secret key and webhook are used; subaccounts must be allowed on the Paystack business.
+
+### Paid courses and Library items (migration 0042)
+
+The same organizations can sell their own courses and Library items, paid into the same payout account. DaveUp's own content is always free.
+
+- **Price:** ₦500 to ₦1,000,000, with access for 6 months, 12 months or no end date, and refund terms. A course has a Price step; a Library item has the same fields on its form. Instructors price their drafts, and only administrators change the price of a published course (audited). `GET /teach/selling` says whether the organization can charge, and what is missing. A new price applies to new buyers only.
+- **Before buying,** people see the outline or description, the price and the refund terms. A course's video and reading lessons can be free previews. The API leaves out the text, links, transcripts, quizzes and files of anything not bought, and refuses the file download. A paid Library file can't be put in someone's notes before they buy it, or used as event material.
+- **Buying** (`POST /purchases`, then Paystack, then `/purchases/paid`) opens the item as soon as Paystack confirms the exact amount, and enrols course buyers at once. So a paid course can't also approve each request. A full class can't be bought; if it fills while someone is paying, they join the waiting list. They can take a refund instead.
+- **When access ends,** the item closes, but notes, progress and certificates are kept. Buying again reopens the same place.
+- **Already in:** people who joined a course while it was free stay in free.
+- **Refunds:** recording one under Payments closes the item at once. A course place goes to the next person waiting. Someone who finished keeps their certificate.
+- **Protecting buyers:** something with current buyers can't be deleted or unpublished (`HAS_BUYERS`). Close or archive the course, or take the Library item off sale (`PUT /resources/:id/off-sale`), which hides it from everyone but its buyers.
+- **When the plan or verification ends,** nothing new can be bought. Buyers keep what they have, and paid items stay locked to everyone else.
 
 ### Network (migration 0033)
 
@@ -686,10 +700,10 @@ Checked against the code in December 2026.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
 - **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
-- **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
+- **Other member features:** family circle, stories and Storehouse. (Journal sermon notes, Academy courses, the Bible reader and Support are built.)
 - **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.
-- **Infrastructure:** CI, a deploy setup for the web app (the API has `apps/api/railway.json`), backups and monitoring.
+- **Infrastructure:** CI, backups and monitoring.
 
 ## Conventions
 

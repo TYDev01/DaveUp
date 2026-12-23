@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { messageSound } from "@/lib/sounds";
 import { Av, Btn, Ic, Row, Sheet, type IcName } from "../spaces/kit";
+import { BLUR_FAILED, BlurFailed, setCamera, useBlur } from "./blur";
 import { useMic, useMixer } from "./desk";
 import { CallIcon } from "./icons";
 import { LOOK, MixerPanel, type Look, type MixerTab } from "./Mixer";
@@ -654,6 +655,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   const audio = remotes.flatMap((p) => [...p.audioTrackPublications.values()].flatMap((pub) => (pub.track ? [{ id: p.identity, track: pub.track as RemoteTrack }] : [])));
   const mixer = useMixer(room, audio, new Set(remotes.filter(isLeader).map((p) => p.identity)));
   const mic = useMic(room);
+  const blur = useBlur(room);
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
   const pinnedPerson = pinned ? people.find((x) => x.p.identity === pinned) : undefined;
   // Your own choice comes before the leader's.
@@ -680,8 +682,9 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
     selfToggleAt.current = Date.now();
     try {
       await fn();
-    } catch {
+    } catch (e) {
       /* permission denied: the button simply stays off */
+      if (e instanceof BlurFailed) setNotice(BLUR_FAILED);
     } finally {
       setBusy(false);
     }
@@ -856,6 +859,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
             setTab={setTab}
             mixer={mixer}
             mic={mic}
+            blur={blur}
             people={remotes.map((p) => ({ id: p.identity, name: p.name || "Member", leader: isLeader(p) }))}
             me={{ id: local.identity, leader: call.canModerate, muted, toggle: flipMic }}
             look={look}
@@ -883,7 +887,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
 
       <footer className="sp-ctl mx-ctl">
         <Control n={muted ? "micOff" : "mic"} label={muted ? "Unmute" : "Mute"} on={muted} disabled={busy} onClick={flipMic} />
-        <Control n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => toggle(() => local.setCameraEnabled(!local.isCameraEnabled))} />
+        <Control n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => toggle(() => setCamera(room, !local.isCameraEnabled))} />
         {canShare && <Control n="share" label={local.isScreenShareEnabled ? "Stop sharing" : "Share screen"} on={local.isScreenShareEnabled} disabled={busy} onClick={() => toggle(() => local.setScreenShareEnabled(!local.isScreenShareEnabled))} />}
         {!call.direct && <Control n="hand" label={talk.hands.has(local.identity) ? "Lower hand" : "Raise hand"} on={talk.hands.has(local.identity)} onClick={talk.raise} />}
         <Control n="smile" label="Reactions" on={tray} onClick={() => setTray((v) => !v)} />

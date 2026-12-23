@@ -8,6 +8,7 @@ import type { EventAttendeeDto, EventDto, EventRoomDto, EventSessionDto } from "
 import { api, ApiError, useApi } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { messageSound } from "@/lib/sounds";
+import { BLUR_FAILED, BlurFailed, canBlur, keepBlur, setCamera, useBlur, wantsBlur } from "../call/blur";
 import { Box, Btn, Go, plural, useMsg, when } from "../resources/kit";
 import { Av as Face, Btn as SBtn, Err, Ic, Lbl, Li, Row, Set as SSet, Sheet, Toggle, type IcName } from "../spaces/kit";
 import { Page, Wait } from "./kit";
@@ -31,6 +32,7 @@ function Meeting({ e, s }: { e: EventDto; s: EventSessionDto }) {
   const { me } = useSession();
   const [mic, setMic] = useState(false);
   const [cam, setCam] = useState(false);
+  const [blur, setBlur] = useState(wantsBlur);
   const [info, setInfo] = useState<EventRoomDto | null>(null);
   const [stage, setStage] = useState<"before" | "waiting" | "in" | "left">("before");
   const [link, setLink] = useState<"ok" | "weak" | "lost">("ok");
@@ -79,9 +81,9 @@ function Meeting({ e, s }: { e: EventDto; s: EventSessionDto }) {
       setStage("in");
       try {
         if (want.current.mic) await next.localParticipant.setMicrophoneEnabled(true);
-        if (want.current.cam && r.video) await next.localParticipant.setCameraEnabled(true);
-      } catch {
-        say("Allow the microphone and camera in your browser to be heard and seen. You can still listen.", true);
+        if (want.current.cam && r.video) await setCamera(next, true);
+      } catch (x) {
+        say(x instanceof BlurFailed ? BLUR_FAILED : "Allow the microphone and camera in your browser to be heard and seen. You can still listen.", true);
       }
     } finally {
       opening.current = false;
@@ -164,6 +166,7 @@ function Meeting({ e, s }: { e: EventDto; s: EventSessionDto }) {
         <Btn kind="line" aria-pressed={mic} onClick={() => setMic(!mic)}>{mic ? "Microphone on" : "Microphone off"}</Btn>
         {s.video && <Btn kind="line" aria-pressed={cam} onClick={() => setCam(!cam)}>{cam ? "Camera on" : "Camera off"}</Btn>}
       </div>
+      {s.video && cam && canBlur() && <Btn kind="line" aria-pressed={blur} onClick={() => (keepBlur(!blur), setBlur(!blur))}>{blur ? "Background blurred" : "Blur my background"}</Btn>}
       <Box>
         <div className="rs-eye">Before you join</div>
         {s.canHost ? <div className="rs-mut">{s.waitingRoom ? "Attendees wait until you let them in." : "Attendees come straight in."} Organizer controls are at the top of the meeting.</div> : s.attendance && <div className="rs-mut">Attendance: stay at least {needed} of {s.minutes} minutes to count as present. The organizer can correct mistakes.</div>}
@@ -218,6 +221,7 @@ function Call({ room, e, s, weak, video, myId, onLeave, onEnd }: { room: Room; e
   const [began] = useState(Date.now);
   const [secs, setSecs] = useState(0);
   const host = useHost(s);
+  const blur = useBlur(room);
   const isOpen = useRef(false);
   isOpen.current = sheet === "chat";
   const local = room.localParticipant;
@@ -245,7 +249,7 @@ function Call({ room, e, s, weak, video, myId, onLeave, onEnd }: { room: Room; e
   const device = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setProblem(null);
-    try { await fn(); } catch { setProblem("Allow this in your browser settings first."); }
+    try { await fn(); } catch (x) { setProblem(x instanceof BlurFailed ? BLUR_FAILED : "Allow this in your browser settings first."); }
     setBusy(false);
   };
   const hand = !!hands[myId];
@@ -294,7 +298,7 @@ function Call({ room, e, s, weak, video, myId, onLeave, onEnd }: { room: Room; e
       </div>
       <div className="sp-ctl" style={dim}>
         <Ctl n={local.isMicrophoneEnabled ? "mic" : "micOff"} label={local.isMicrophoneEnabled ? "Mute" : "Unmute"} on={!local.isMicrophoneEnabled} disabled={busy} onClick={() => void device(() => local.setMicrophoneEnabled(!local.isMicrophoneEnabled))} />
-        {video && <Ctl n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => void device(() => local.setCameraEnabled(!local.isCameraEnabled))} />}
+        {video && <Ctl n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => void device(() => setCamera(room, !local.isCameraEnabled))} />}
         {video && <Ctl n="vol" label="Audio only" on={audioOnly} onClick={() => quiet(!audioOnly)} />}
         <Ctl n="hand" label={hand ? "Lower hand" : "Raise hand"} on={hand} onClick={() => (setHands({ ...hands, [myId]: !hand }), void send({ t: "hand", on: !hand }).catch(() => {}))} />
         <button type="button" className="end" aria-label="Leave" title="Leave the meeting" onClick={onLeave}><Ic n="phone" s={24} style={{ transform: "rotate(135deg)" }} /></button>
@@ -302,6 +306,11 @@ function Call({ room, e, s, weak, video, myId, onLeave, onEnd }: { room: Room; e
       {sheet === "chat" && <ChatSheet chat={chat} onClose={() => setSheet(null)} say={async (t) => { await send({ t: "chat", text: t }); setChat((c) => [...c, { id: crypto.randomUUID(), name: "", text: t }]); }} />}
       {sheet === "people" && (
         <Sheet title={`People (${all.length})`} onClose={() => setSheet(null)}>
+          {video && blur.can && (
+            <SSet style={{ margin: "0 0 10px" }}>
+              <Toggle title="Blur my background" sub={blur.busy ? "One moment…" : blur.failed ? "That did not work. Try again." : blur.on ? "Everyone sees you with it blurred" : "Off. Everyone can see your background"} on={blur.on} onChange={(v) => !blur.busy && void blur.set(v)} />
+            </SSet>
+          )}
           {all.map((p) => <Row key={p.identity} lead={<Face id={p.identity} name={p.name || "Member"} dot={false} />} title={p === local ? "You" : p.name || "Member"} sub={hands[p.identity] ? "Hand raised" : p.isSpeaking ? "Speaking" : "In the meeting"} end={<Ic n={p.isMicrophoneEnabled ? "mic" : "micOff"} />} />)}
         </Sheet>
       )}

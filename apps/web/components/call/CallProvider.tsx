@@ -12,6 +12,7 @@ import { useSession } from "@/lib/session";
 import { connectedSound, endedSound, startRing, stopRing } from "@/lib/sounds";
 import { Av, Ic } from "../spaces/kit";
 import type { ActiveCall } from "./CallScreen";
+import { BLUR_FAILED, BlurFailed, setCamera } from "./blur";
 import { EndedPanel, PreJoin, WaitingPanel, type Ended, type Wanted } from "./Panels";
 import { CallIcon } from "./icons";
 
@@ -157,9 +158,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         else connectedSound();
         try {
           await room.localParticipant.setMicrophoneEnabled(o.mic);
-          if (o.cam) await room.localParticipant.setCameraEnabled(true);
-        } catch {
-          setError("Allow microphone and camera access in your browser to be heard and seen.");
+          if (o.cam) await setCamera(room, true);
+        } catch (e) {
+          setError(e instanceof BlurFailed ? BLUR_FAILED : "Allow microphone and camera access in your browser to be heard and seen.");
         }
       } catch (err) {
         void room?.disconnect();
