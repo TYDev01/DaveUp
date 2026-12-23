@@ -73,7 +73,7 @@ daveup/
 │  └─ shared/                   Domain rules shared by every client
 │     └─ src/                   areas, questions, scoring, cycle, plans, domain, api-types
 ├─ infra/postgres/init/         Creates the app role and the test database (first boot only)
-├─ infra/backup/                Image and Railway settings of the backup service
+├─ infra/backup/                Image of the backup service
 ├─ .github/workflows/           Automatic checks on every pull request
 ├─ docker-compose.yml           Local Postgres
 └─ tsconfig.base.json
@@ -262,17 +262,18 @@ Each run is a row in `backup_run`. The staff overview shows the last good one. S
 
 1. Run `npm run backup:key -w @daveup/api`. It prints two keys and saves neither. Keep `BACKUP_PRIVATE_KEY` in a password manager and on paper. **Without it no backup can be opened.**
 2. Make a private bucket only for backups, best with a different provider or account from the shared files. Give it an access key that opens nothing else.
-3. In the Railway project, add a service from this repository. Leave the root directory empty and set its config file to `/infra/backup/railway.json`, which holds the image and the schedule.
-4. Set these variables on it:
+3. In the Railway project, add an empty service called `backup`. Railway no longer takes a config file for new services, so set these in its settings: Dockerfile path `infra/backup/Dockerfile`, cron schedule `0 1 * * *` (UTC, 02:00 in Lagos), restart policy Never, and watch paths `infra/backup/**`, `apps/api/src/backup/**`, `apps/api/src/lib/s3.ts` and `package-lock.json`. Leave the root directory empty.
+4. Set these variables on it, then connect this repository's `main` branch:
 
 | Variable | Notes |
 |---|---|
-| `OWNER_DATABASE_URL` | The same as the API's |
+| `OWNER_DATABASE_URL` | The same as the API's: `${{api.OWNER_DATABASE_URL}}` |
 | `BACKUP_PUBLIC_KEY` | From step 1 |
-| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | The bucket from step 2. The region is `auto` unless set. The shared files bucket is refused. |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | The bucket from step 2. The region is `auto` unless set. The shared files bucket is refused. For a Railway bucket, use references such as `${{daveup-backups.ENDPOINT}}`. |
+| `RAILWAY_DOCKERFILE_PATH` | `infra/backup/Dockerfile` |
 | `BACKUP_DIR` | Instead of a bucket: a folder, for trying it on your computer |
 
-5. Run it once from Railway, then look for **Last backup** on the staff overview.
+5. Run it once (`railway cron run --service backup`), then look for **Last backup** on the staff overview.
 
 One backup can be at most 5 GB after compression.
 
