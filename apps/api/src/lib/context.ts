@@ -18,6 +18,8 @@ export interface Membership {
   participation: "grow" | "disciple" | "both";
   department: string | null;
   churchStatus: "unverified" | "verified" | "suspended";
+  /** An administrator who may not act as one until they turn on two-factor sign-in (`isAdmin` is false meanwhile). */
+  needsTwoFactor: boolean;
 }
 
 export interface Auth {
@@ -32,6 +34,8 @@ export interface Auth {
 declare module "fastify" {
   interface FastifyRequest {
     auth: Auth | null;
+    /** Signed in with the first step only: good for nothing but entering the second code. */
+    halfAuth: { personId: string; sessionId: string } | null;
   }
 }
 
@@ -44,21 +48,28 @@ function tokenFrom(req: FastifyRequest): string | null {
 /** onRequest hook: resolve the session token (cookie for web, bearer for mobile). */
 export async function resolveAuth(req: FastifyRequest): Promise<void> {
   req.auth = null;
+  req.halfAuth = null;
   const token = tokenFrom(req);
   if (!token) return;
   const s = await ownerDb
     .selectFrom("session")
-    .select(["id", "person_id", "active_church_id", "personal"])
+    .select(["id", "person_id", "active_church_id", "personal", "pending"])
     .where("token_hash", "=", hmac(token))
     .where("revoked_at", "is", null)
     .where("expires_at", ">", new Date())
     .executeTakeFirst();
-  if (s) req.auth = { personId: s.person_id, sessionId: s.id, activeChurchId: s.active_church_id, personal: s.personal };
+  if (s?.pending) req.halfAuth = { personId: s.person_id, sessionId: s.id };
+  else if (s) req.auth = { personId: s.person_id, sessionId: s.id, activeChurchId: s.active_church_id, personal: s.personal };
 }
 
 export function requireAuth(req: FastifyRequest): Auth {
   if (!req.auth) throw unauthorized();
   return req.auth;
+}
+
+/** Two-factor sign-in is on for this person. */
+export async function hasTwoFactor(personId: string): Promise<boolean> {
+  return !!(await ownerDb.selectFrom("two_factor").select("person_id").where("person_id", "=", personId).where("enabled_at", "is not", null).executeTakeFirst());
 }
 
 /** Every organization the person belongs to or has asked to join. */
@@ -77,16 +88,19 @@ export async function memberships(personId: string): Promise<(Membership & { chu
       "church.status as church_status",
       "church.name as church_name",
       "church.city as church_city",
+      "church.admin_two_factor",
     ])
     .where("membership.person_id", "=", personId)
     .where("membership.status", "in", ["pending", "approved"])
     .orderBy("membership.created_at")
     .execute();
+  const missing = rows.some((m) => m.is_admin && m.admin_two_factor) && !(await hasTwoFactor(personId));
   return rows.map((m) => ({
     id: m.id,
     churchId: m.church_id,
     status: m.status as "pending" | "approved",
-    isAdmin: m.is_admin,
+    isAdmin: m.is_admin && !(m.admin_two_factor && missing),
+    needsTwoFactor: m.is_admin && m.admin_two_factor && missing,
     participation: m.participation,
     department: m.department,
     churchStatus: m.church_status,
@@ -155,9 +169,20 @@ export function isConfigSuperAdmin(email: string | null, verifiedAt: Date | null
   return !!email && !!verifiedAt && config.superAdminEmails.includes(email.toLowerCase());
 }
 
+/** DaveUp requires two-factor sign-in of its staff, and this one has not turned it on. */
+export async function staffLocked(personId: string): Promise<boolean> {
+  return config.staffTwoFactor && !(await hasTwoFactor(personId));
+}
+
+/** Staff access that may be used now: null for people who are not staff, or are locked. */
+export async function activeStaff(personId: string): Promise<StaffAccess | null> {
+  const staff = await staffAccess(personId);
+  return staff && !(await staffLocked(personId)) ? staff : null;
+}
+
 /** Any DaveUp staff member, whatever their role. */
 export async function isStaff(personId: string): Promise<boolean> {
-  return !!(await staffAccess(personId));
+  return !!(await activeStaff(personId));
 }
 
 /**
@@ -168,6 +193,7 @@ export async function requireStaff(req: FastifyRequest, ...need: StaffPermission
   const auth = requireAuth(req);
   const staff = await staffAccess(auth.personId);
   if (!staff) throw forbidden("Only DaveUp staff can do this");
+  if (await staffLocked(auth.personId)) throw new AppError(403, "TWO_FACTOR_NEEDED", "Turn on two-factor sign-in to use the staff console.");
   if (!staffCan(staff, ...need)) throw forbidden("Your staff role does not include this");
   return { ...auth, staff };
 }
@@ -190,6 +216,7 @@ export async function staffIdsWith(db: Kysely<DB>, ...need: StaffPermission[]): 
 
 export async function requireAdmin(req: FastifyRequest): Promise<Auth & { membership: Membership }> {
   const ctx = await requireMember(req);
+  if (ctx.membership.needsTwoFactor) throw new AppError(403, "TWO_FACTOR_NEEDED", "Your organization requires two-factor sign-in for administrators. Turn it on to continue.");
   if (!ctx.membership.isAdmin) throw forbidden("Only organization administrators can do this");
   return ctx;
 }

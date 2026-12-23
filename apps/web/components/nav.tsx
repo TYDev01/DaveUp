@@ -116,6 +116,7 @@ export function titleFor(path: string): string {
   if (path.startsWith("/disciplers")) return "Choose a discipler";
   if (path.startsWith("/invite")) return "Invite someone";
   if (path.startsWith("/discipler-request")) return "Discipler status";
+  if (path.startsWith("/account/two-factor")) return "Two-factor sign-in";
   if (path.startsWith("/account/data")) return "Your data";
   if (path.startsWith("/account")) return "Account settings";
   if (path.startsWith("/messages")) return "Spaces";

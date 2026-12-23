@@ -28,3 +28,4 @@ export * from "./calendar";
 export * from "./insight";
 export * from "./access";
 export * from "./account";
+export * from "./two-factor";

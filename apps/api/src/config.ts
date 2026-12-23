@@ -91,6 +91,8 @@ export const config = {
     .split(",")
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
+  /** DaveUp staff must turn on two-factor sign-in before the staff console opens. */
+  staffTwoFactor: env.STAFF_TWO_FACTOR === "required",
   /**
    * Push notifications to phones and browsers (Web Push). Off until both VAPID
    * keys are set. Make a pair once with `npx web-push generate-vapid-keys` and

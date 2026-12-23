@@ -96,6 +96,12 @@ type Data = {
   "account.delete_soon": { dueAt: string };
   "account.delete_postponed": { dueAt: string };
   "account.kept": Record<string, never>;
+  "account.two_factor_on": Record<string, never>;
+  "account.two_factor_off": { byStaff: boolean };
+  "account.two_factor_needed": { churchName: string };
+  "account.recovery_used": { left: number };
+  /** Someone got past the first step and is guessing codes. */
+  "account.two_factor_guessed": Record<string, never>;
   "support.replied": Record<string, never>;
   "staff.support_message": { fromName: string; personId: string };
   /** To the network owner's administrators. */
@@ -415,6 +421,41 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
       };
     case "account.kept":
       return { subject: "Your DaveUp account stays", title: "You kept your account", lines: [hi, "Your account will not be deleted. Nothing was removed."], cta: { label: "Open DaveUp", path: "/home" } };
+    case "account.two_factor_on":
+      return {
+        subject: "Two-factor sign-in is on",
+        title: "Two-factor sign-in is on",
+        lines: [hi, "From now on, signing in to DaveUp also needs a code from your authenticator app. Your other devices were signed out.", "Was this not you? Write to support@daveup.app at once."],
+        cta: { label: "See your settings", path: "/account/two-factor" },
+      };
+    case "account.two_factor_off":
+      return {
+        subject: "Two-factor sign-in was turned off",
+        title: "Two-factor sign-in was turned off",
+        lines: [hi, d.byStaff ? "DaveUp Support turned it off for your account, and signed you out everywhere. Sign in again and set it up on your new phone." : "Signing in no longer needs a code from your authenticator app.", "Was this not you? Write to support@daveup.app at once."],
+        cta: { label: "See your settings", path: "/account/two-factor" },
+      };
+    case "account.two_factor_needed":
+      return {
+        subject: `${d.churchName} now requires two-factor sign-in`,
+        title: "Turn on two-factor sign-in",
+        lines: [hi, `${d.churchName} now requires two-factor sign-in for its administrators. Your administrator tools open again once you turn it on. It takes about two minutes and needs an authenticator app on your phone.`],
+        cta: { label: "Turn it on", path: "/account/two-factor" },
+      };
+    case "account.recovery_used":
+      return {
+        subject: "A recovery code was used on your account",
+        title: "A recovery code was used",
+        lines: [hi, `One of your recovery codes was just used. You have ${d.left} left.${d.left <= 3 ? " Get new ones before they run out." : ""}`, "Was this not you? Write to support@daveup.app at once."],
+        cta: { label: "See your settings", path: "/account/two-factor" },
+      };
+    case "account.two_factor_guessed":
+      return {
+        subject: "Someone may be trying to sign in to your account",
+        title: "Too many wrong codes",
+        lines: [hi, "Someone entered 10 wrong two-factor codes for your account. App codes will not work for up to 15 minutes; a recovery code still does.", "If it was not you, they could not get in, but check that your email account is safe."],
+        cta: { label: "See your settings", path: "/account/two-factor" },
+      };
     case "billing.payout_changed":
       return {
         subject: `${d.first ? "Payout account added" : "Payout account changed"} for ${d.churchName}`,

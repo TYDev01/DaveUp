@@ -7,6 +7,7 @@ import { Button, Card, ErrorText, Eyebrow, H1, Loading, Row, inputClass } from "
 import { api, useAction, useApi } from "@/lib/api";
 import { contactsOf } from "@/lib/labels";
 import { useGuard, useSession } from "@/lib/session";
+import { AdminTwoFactor } from "@/components/console/AdminTwoFactor";
 import { NotifyToggle } from "@/components/EmailSettings";
 import { ThemeSetting } from "@/components/ThemeToggle";
 
@@ -121,11 +122,14 @@ export default function Settings() {
         </Card>
       )}
 
+      <AdminTwoFactor me={me!} />
+
       <Card className="mb-4">
         <Eyebrow className="mb-1">Your account</Eyebrow>
         <div className="divide-y divide-surface-line">
           <Row href="/profile" title={me!.person.fullName} sub={contactsOf(me!.person)} />
           <Row title="Role" sub="Administrator" />
+          <Row href="/account/two-factor" title="Two-factor sign-in" sub={me!.person.twoFactor ? "On" : "Off. Add a second step when you sign in"} />
           <Row href="/account/data" title="Your data" sub="Download a copy, or delete your account" />
         </div>
         <div className="mt-3 border-t border-surface-line pt-4">

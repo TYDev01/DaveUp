@@ -33,6 +33,8 @@ export interface PersonDto {
   title: string | null;
   /** When this account will be deleted; null unless they asked for it. */
   deletionDueAt: string | null;
+  /** Two-factor sign-in is on. */
+  twoFactor: boolean;
 }
 
 /** Profile pictures: the app crops to a square and shrinks to AVATAR_SIZE before upload. */
@@ -68,6 +70,8 @@ export interface MembershipDto {
 
 export interface MeDto {
   person: PersonDto;
+  /** Who requires two-factor sign-in before this person can use their administrator or staff tools ("DaveUp" for staff). Null: nothing is waiting. */
+  twoFactorNeeded: string | null;
   /** The organization this session is looking at. */
   membership: MembershipDto | null;
   disciplerStatus: DisciplerStatus | null;

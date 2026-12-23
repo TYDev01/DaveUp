@@ -13,6 +13,7 @@ import {
   MIN_SUPER_ADMINS,
   OrgRenameSchema,
   STAFF_PERMISSIONS,
+  TwoFactorResetSchema,
   SUPER_ADMIN_ROLE,
   StaffAssignSchema,
   StaffRoleSchema,
@@ -25,6 +26,7 @@ import {
   type StaffPersonDto,
 } from "@daveup/shared";
 import { config } from "../config";
+import { signOutDevices } from "./two-factor";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
 import { isConfigSuperAdmin, requireStaff, staffAccess, type StaffAccess } from "../lib/context";
@@ -247,7 +249,7 @@ export async function staffRoutes(app: FastifyInstance) {
       .leftJoin("membership as m", (j) => j.onRef("m.person_id", "=", "p.id").on("m.status", "in", ["pending", "approved"]))
       .leftJoin("church as c", "c.id", "m.church_id")
       .leftJoin("staff_role as r", "r.id", "p.staff_role_id")
-      .select(["p.id", "p.full_name", "p.email", "p.email_verified_at", "p.phone", "p.created_at", "r.id as role_id", "r.key as role_key", "r.name as role_name", "c.id as church_id", "c.name as church_name", "c.status as church_status", "m.is_admin"])
+      .select(["p.id", "p.full_name", "p.email", "p.email_verified_at", "p.phone", "p.created_at", "r.id as role_id", "r.key as role_key", "r.name as role_name", "c.id as church_id", "c.name as church_name", "c.status as church_status", "m.is_admin", sql<boolean>`exists (select 1 from two_factor t where t.person_id = p.id and t.enabled_at is not null)`.as("two_factor")])
       .where("p.deleted_at", "is", null)
       .orderBy("p.full_name")
       .limit(100);
@@ -275,6 +277,7 @@ export async function staffRoutes(app: FastifyInstance) {
         isSuperAdmin: r.role_key === SUPER_ADMIN_ROLE || fromConfig,
         superAdminFromConfig: fromConfig,
         staffRole: fromConfig ? { id: r.role_id, name: "Super Admin" } : r.role_id ? { id: r.role_id, name: r.role_name! } : null,
+        twoFactor: r.two_factor,
       };
     });
   });
@@ -316,6 +319,28 @@ export async function staffRoutes(app: FastifyInstance) {
         targetId: id,
         data: { from, to: role?.name ?? null },
       });
+    });
+    return { ok: true };
+  });
+
+  /**
+   * Turn off two-factor sign-in for someone who lost both their phone and
+   * their recovery codes, once support has checked who they are. They are
+   * signed out everywhere and told by email.
+   */
+  app.post("/staff/people/:id/two-factor/reset", async (req): Promise<{ ok: true }> => {
+    const auth = await requireStaff(req, "acct");
+    const { id } = parse(IdParam, req.params);
+    const { reason } = parse(TwoFactorResetSchema, req.body);
+    if (id === auth.personId) throw badRequest("SELF", "Ask another staff member to do this for you");
+    const target = await staffAccess(id);
+    if (target && (!within(target.permissions, auth.staff) || (target.superAdmin && !auth.staff.superAdmin))) throw forbidden("This person can do things your role cannot, so ask a Super Admin");
+    await ownerDb.transaction().execute(async (tx) => {
+      const gone = await tx.deleteFrom("two_factor").where("person_id", "=", id).where("enabled_at", "is not", null).returning("person_id").executeTakeFirst();
+      if (!gone) throw notFound("Two-factor sign-in is not on for this person");
+      await signOutDevices(tx, id);
+      await audit(tx, { churchId: null, actorId: auth.personId, action: "staff.two_factor_reset", targetType: "person", targetId: id, data: { reason } });
+      await notify(tx, null, [id], "account.two_factor_off", { byStaff: true });
     });
     return { ok: true };
   });

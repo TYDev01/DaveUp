@@ -167,7 +167,7 @@ const SECTIONS: LegalSection[] = [
     title: "How we keep data safe",
     body: (
       <p>
-        Connections are encrypted. Each organization&apos;s data is separated in the database so one organization cannot reach another&apos;s. Sign-in codes and sessions are stored only as one-way hashes, and important actions are logged. No system is perfectly secure, so please keep your email and phone secure too.
+        Connections are encrypted. Each organization&apos;s data is separated in the database so one organization cannot reach another&apos;s. Sign-in codes and sessions are stored only as one-way hashes. You can add two-factor sign-in to your account, and organizations can require it of their administrators. The key for your authenticator app is stored encrypted, and important actions are logged. No system is perfectly secure, so please keep your email and phone secure too.
       </p>
     ),
   },
