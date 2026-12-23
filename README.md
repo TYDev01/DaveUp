@@ -287,6 +287,10 @@ npm run typecheck   # all workspaces
   - Suggest a discipler, or withdraw a suggestion.
   - See the history of admin and discipleship decisions.
   - Remove them from the church.
+- **Reports** (Pro and Network, `/admin/reports`): active and new members, messages in spaces, meetings and discipleship totals over 7, 30 or 90 days, compared with the period before, for the whole organization or one space.
+  - Counts only. Direct and group chats are never counted, and assessment scores are not shown.
+  - A space's report leaves out discipleship and growth practices, which could point at one person in a small cell.
+  - Reports members send about content are the second tab (`/admin/reports/received`).
 - **Settings:** church details, the administrator's account, and sign out.
 - **Cells:** create cells, choose their leaders and members, archive or reopen them. See [Spaces, calls and files](#spaces-calls-and-files).
 - **Privacy:** the console shows counts and roles only, never assessment answers or reflections.
@@ -321,6 +325,14 @@ Spaces is the chat side of the member app, at `/messages` (migration 0027). Ever
 **Check-ins.** A leader asks everyone in a space one question with set answers (templates included). It appears as a card in the chat. Each answer is private and only the space's leaders see it. Leaders can nudge people who haven't answered, and close the question.
 
 **Your settings** (`/me/chat-prefs`): sounds, mentions, direct messages, meeting reminders, quiet hours (10 PM to 6 AM on the device's clock), online status and read receipts. Each person can also pin, mute, archive or clear a conversation for themselves only.
+
+**Calendar** (`/calendar`, `GET /calendar?from=&to=`, up to 62 days): one month view of the organization's dates, with filters and the chosen day's list. It shows only what the person could already open:
+- meetings of conversations they are in, and official events they joined (administrators see all of their organization's)
+- classes of courses they take or made
+- tasks with a due date in projects, boards and notes of this organization that they can open, whoever has the task
+- their own one-to-ones, without the agenda or record, and celebrations people chose to share
+
+Leaders can schedule a meeting from the day they are looking at. It does not sync with Google or phone calendars.
 
 **Celebrations** (`/celebrations`): birthdays and wedding anniversaries that members choose to share. An administrator can let DaveUp send greetings on the morning of the day, in that administrator's name.
 
@@ -401,6 +413,7 @@ A Network puts several organizations under one owner with one pool of leader sea
 - **Seats:** the owner starts with the whole pool. Seats given to an organization (when it joins or by **Change seats**) come from free seats first, then from the owner's spare seats. Nobody gets fewer seats than the leaders it has. A branch's limits follow its seats, and it cannot buy seats itself (`IN_NETWORK`).
 - **Leaving:** a branch asks to leave from Plan and billing, and the owner approves it or keeps it. The owner can also remove a branch. A branch that leaves keeps its members and spaces and returns to its own plan (Basic unless it has one), and its seats go back to the pool. This is blocked when it would take the network below 5 organizations; the owner itself can't leave.
 - **Privacy:** the owner sees names, seat counts, leaders in use and member totals only, never journals, prayer requests, assessment answers or messages.
+- **Report across organizations:** members, new members, leaders and seats for each organization over 7, 30 or 90 days (`GET /network/report`). Nothing about what people do in a branch.
 - **Changes** (invitations, joins, seat moves, leave decisions) are listed on the dashboard under Recent changes. Owners and branches are told about joins and leave decisions by email and in Activity.
 - **When the Network plan ends,** every branch returns to its own plan. Staff can't shrink the pool below what the organizations need (`POOL_ASSIGNED`), or give a branch its own plan while it is in a network.
 
@@ -561,7 +574,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/logout` |
 | Me and church | `GET/PATCH /me` (name, `notifyEmail`), `POST /me/email/request`, `POST /me/email/verify`, `PATCH /me/participation`, `POST /churches`, `GET /church`, `GET /churches/lookup?code=`, `POST /churches/join`, `GET /members/search?q=` |
 | Disciplers | `POST /discipler-status/request`, `GET /disciplers` |
-| Admin | `GET /admin/overview`, `GET /admin/approvals`, `GET /admin/members`, `GET/PATCH /admin/members/:id`, `POST /admin/members/:id/{approve,reject,remove}`, `POST /admin/discipler-status/:id/{approve,reject,suspend,revoke,reinstate}`, `POST /admin/relationships` (suggest a discipler), `POST /admin/relationships/:id/withdraw` |
+| Admin | `GET /admin/overview`, `GET /admin/approvals`, `GET /admin/members`, `GET/PATCH /admin/members/:id`, `POST /admin/members/:id/{approve,reject,remove}`, `POST /admin/discipler-status/:id/{approve,reject,suspend,revoke,reinstate}`, `POST /admin/relationships` (suggest a discipler), `POST /admin/relationships/:id/withdraw`, `GET /admin/report?days=&spaceId=` |
 | Relationships | `GET /relationships`, `GET /relationships/:id`, `POST /relationships`, `POST /relationships/:id/{accept,decline,end}` |
 | Assessments | `GET /assessments`, `POST /assessments`, `GET /assessments/:id`, `PUT /assessments/:id/answers/:itemId`, `POST /assessments/:id/submit`, `GET /relationships/:id/comparison` |
 | Monthly cycle | `GET /relationships/:id/progress`, `POST /cycles/:id/start` |
@@ -575,6 +588,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Check-ins | `GET /questions`, `POST /conversations/:id/questions`, `GET /questions/:id`, `PUT /questions/:id/answer`, `GET /questions/:id/results`, `POST /questions/:id/{nudge,close}` |
 | Settings and presence | `GET/PATCH /me/chat-prefs`, `GET /presence` |
 | Celebrations | `GET /celebrations`, `GET/PUT /celebrations/settings`, `POST /celebrations/greet` |
+| Calendar | `GET /calendar?from=&to=` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |
@@ -598,6 +612,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/messages`, `/messages/[id]`, `/messages/[id]/thread/[messageId]` | Spaces: the list beside the open conversation or thread (phones show one at a time) |
 | `/messages/spaces/[id]`, `/messages/channels/[id]`, `/messages/browse` | A space's home (with `/requests` for leaders), a channel's topics, and spaces to join |
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
+| `/calendar` | The team calendar |
 | `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
 | `/announcements` | Announcements from DaveUp |
