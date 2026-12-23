@@ -149,7 +149,7 @@ export function SpacesHome({ selectedId }: { selectedId: string | null }) {
           <h1 className="sp-h1">Spaces</h1>
         </div>
         <IconBtn fill n="search" s={20} label="Search" href="/messages/search" />
-        {can.lead && <IconBtn fill n="cal" s={20} label="Meetings" href="/messages/meetings" />}
+        <IconBtn fill n="cal" s={20} label="Calendar" href="/calendar" />
         <IconBtn fill n="bell" s={20} label="Notifications" href="/activity" count={bell} />
         <IconBtn fill n="more" s={20} label="More" onClick={() => open(() => <MoreSheet />)} />
       </div>
@@ -259,7 +259,8 @@ function MoreSheet() {
         <Li icon="mark" title="Favourite messages" sub="Only you can see these" href="/messages/saved" />
         <Li icon="cake" title="Celebrations" sub="Birthdays and anniversaries" href="/celebrations" />
         <Li icon="heart" title="Check-ins" sub="Questions leaders ask their spaces" href="/messages/check-ins" />
-        <Li icon="cal" title="Meetings" sub="Join, answer and check in" href="/messages/meetings" />
+        <Li icon="cal" title="Calendar" sub="Meetings, events, tasks and celebrations" href="/calendar" />
+        <Li icon="video" title="Meetings" sub="Join, answer and check in" href="/messages/meetings" />
         <Li icon="arch" title="Archived and ended" sub="Spaces you can read but not post in" href="/messages/archived" />
         <Li icon="bell" title="Notifications" sub="Mentions, messages and reminders" onClick={go(<NotifySettings />)} />
         <Li icon="lock" title="Privacy" sub="Online status and read receipts" onClick={go(<PrivacySettings />)} />

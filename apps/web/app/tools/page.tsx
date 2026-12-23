@@ -48,6 +48,7 @@ export default function Tools() {
                   </Set>
                   <Sec>Together</Sec>
                   <Set>
+                    <T i="cal" t="Calendar" s="Meetings, events, tasks and celebrations" href="/calendar" />
                     <T i="video" t="Meetings and events" s="Calls, scheduled meetings and official events" href="/messages/meetings" />
                   </Set>
                   <Sec>Messages</Sec>

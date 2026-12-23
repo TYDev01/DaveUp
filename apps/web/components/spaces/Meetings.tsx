@@ -119,7 +119,7 @@ function StartNow() {
 }
 
 const isoDay = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-export function ScheduleMeeting({ onMade }: { onMade?: () => void } = {}) {
+export function ScheduleMeeting({ onMade, on }: { onMade?: () => void; /** Start from this day (YYYY-MM-DD). */ on?: string } = {}) {
   const spaces = useLeadable();
   const { open } = useLayers();
   const close = useClose();
@@ -127,7 +127,7 @@ export function ScheduleMeeting({ onMade }: { onMade?: () => void } = {}) {
   const [title, setTitle] = useState("");
   const [spaceId, setSpace] = useState("");
   // This evening, or tomorrow's once that has passed.
-  const [day, setDay] = useState(() => isoDay(new Date(Date.now() + (new Date().getHours() >= 18 ? 864e5 : 0))));
+  const [day, setDay] = useState(() => (on && on > isoDay(new Date()) ? on : isoDay(new Date(Date.now() + (new Date().getHours() >= 18 ? 864e5 : 0)))));
   const [hour, setHour] = useState("18:00");
   const [minutes, setMin] = useState(45);
   const [checkin, setCheckin] = useState(true);

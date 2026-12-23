@@ -326,6 +326,14 @@ Spaces is the chat side of the member app, at `/messages` (migration 0027). Ever
 
 **Your settings** (`/me/chat-prefs`): sounds, mentions, direct messages, meeting reminders, quiet hours (10 PM to 6 AM on the device's clock), online status and read receipts. Each person can also pin, mute, archive or clear a conversation for themselves only.
 
+**Calendar** (`/calendar`, `GET /calendar?from=&to=`, up to 62 days): one month view of the organization's dates, with filters and the chosen day's list. It shows only what the person could already open:
+- meetings of conversations they are in, and official events they joined (administrators see all of their organization's)
+- classes of courses they take or made
+- tasks with a due date in projects, boards and notes of this organization that they can open, whoever has the task
+- their own one-to-ones, without the agenda or record, and celebrations people chose to share
+
+Leaders can schedule a meeting from the day they are looking at. It does not sync with Google or phone calendars.
+
 **Celebrations** (`/celebrations`): birthdays and wedding anniversaries that members choose to share. An administrator can let DaveUp send greetings on the morning of the day, in that administrator's name.
 
 **Realtime.** Each browser tab keeps one WebSocket to `/api/realtime` (forwarded by Next.js like the rest of `/api`, so the session cookie works). The API publishes events with Postgres `NOTIFY`, inside the transaction that made the change, so nothing is announced for a change that rolled back. Every API instance `LISTEN`s and forwards events to the people connected to it, so it scales across instances with no Redis. Events carry ids and names only: clients fetch content over HTTP, where access is checked.
@@ -580,6 +588,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Check-ins | `GET /questions`, `POST /conversations/:id/questions`, `GET /questions/:id`, `PUT /questions/:id/answer`, `GET /questions/:id/results`, `POST /questions/:id/{nudge,close}` |
 | Settings and presence | `GET/PATCH /me/chat-prefs`, `GET /presence` |
 | Celebrations | `GET /celebrations`, `GET/PUT /celebrations/settings`, `POST /celebrations/greet` |
+| Calendar | `GET /calendar?from=&to=` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |
@@ -603,6 +612,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/messages`, `/messages/[id]`, `/messages/[id]/thread/[messageId]` | Spaces: the list beside the open conversation or thread (phones show one at a time) |
 | `/messages/spaces/[id]`, `/messages/channels/[id]`, `/messages/browse` | A space's home (with `/requests` for leaders), a channel's topics, and spaces to join |
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
+| `/calendar` | The team calendar |
 | `/celebrations` | Birthdays and anniversaries coming up |
 | `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
 | `/announcements` | Announcements from DaveUp |

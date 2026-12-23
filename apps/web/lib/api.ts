@@ -38,18 +38,23 @@ export function useApi<T>(path: string | null) {
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(path !== null);
   const loadedPath = useRef<string | null>(null);
+  // The path on screen now: a slow answer for an earlier one is dropped.
+  const wanted = useRef(path);
+  wanted.current = path;
 
   const reload = useCallback(async () => {
     if (path === null) return;
     if (loadedPath.current !== path) setLoading(true);
     try {
-      setData(await api<T>(path));
+      const got = await api<T>(path);
+      if (wanted.current !== path) return;
+      setData(got);
       loadedPath.current = path;
       setError(null);
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError(0, "NETWORK", "You appear to be offline. Check your connection."));
+      if (wanted.current === path) setError(e instanceof ApiError ? e : new ApiError(0, "NETWORK", "You appear to be offline. Check your connection."));
     } finally {
-      setLoading(false);
+      if (wanted.current === path) setLoading(false);
     }
   }, [path]);
 
