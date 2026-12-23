@@ -139,7 +139,7 @@ async function assign(tx: Db, networkId: string, pool: number, churchId: string,
 }
 
 /** The organization the administrator is looking at must own an active network. */
-async function ownerCtx(req: Parameters<typeof requireAdmin>[0]) {
+export async function ownerCtx(req: Parameters<typeof requireAdmin>[0]) {
   const ctx = await requireAdmin(req);
   const net = await activeNetwork(ownerDb, ctx.membership.churchId);
   if (!net || net.networkId !== ctx.membership.churchId) throw forbidden("Only administrators of the organization that owns the network can do this");

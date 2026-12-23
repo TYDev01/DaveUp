@@ -17,6 +17,7 @@ import {
 import { ConsoleScreen } from "@/components/ConsoleShell";
 import { fmtDate } from "@/components/console/billing";
 import { NetworkBranchCard } from "@/components/console/network";
+import { NetworkReport } from "@/components/console/reports";
 import {
   Button,
   Card,
@@ -139,6 +140,8 @@ function Owner({
           />
         </div>
       )}
+
+      <NetworkReport />
 
       {requests.length > 0 && (
         <Card className="mb-4">

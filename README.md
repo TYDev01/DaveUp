@@ -287,6 +287,10 @@ npm run typecheck   # all workspaces
   - Suggest a discipler, or withdraw a suggestion.
   - See the history of admin and discipleship decisions.
   - Remove them from the church.
+- **Reports** (Pro and Network, `/admin/reports`): active and new members, messages in spaces, meetings and discipleship totals over 7, 30 or 90 days, compared with the period before, for the whole organization or one space.
+  - Counts only. Direct and group chats are never counted, and assessment scores are not shown.
+  - A space's report leaves out discipleship and growth practices, which could point at one person in a small cell.
+  - Reports members send about content are the second tab (`/admin/reports/received`).
 - **Settings:** church details, the administrator's account, and sign out.
 - **Cells:** create cells, choose their leaders and members, archive or reopen them. See [Spaces, calls and files](#spaces-calls-and-files).
 - **Privacy:** the console shows counts and roles only, never assessment answers or reflections.
@@ -401,6 +405,7 @@ A Network puts several organizations under one owner with one pool of leader sea
 - **Seats:** the owner starts with the whole pool. Seats given to an organization (when it joins or by **Change seats**) come from free seats first, then from the owner's spare seats. Nobody gets fewer seats than the leaders it has. A branch's limits follow its seats, and it cannot buy seats itself (`IN_NETWORK`).
 - **Leaving:** a branch asks to leave from Plan and billing, and the owner approves it or keeps it. The owner can also remove a branch. A branch that leaves keeps its members and spaces and returns to its own plan (Basic unless it has one), and its seats go back to the pool. This is blocked when it would take the network below 5 organizations; the owner itself can't leave.
 - **Privacy:** the owner sees names, seat counts, leaders in use and member totals only, never journals, prayer requests, assessment answers or messages.
+- **Report across organizations:** members, new members, leaders and seats for each organization over 7, 30 or 90 days (`GET /network/report`). Nothing about what people do in a branch.
 - **Changes** (invitations, joins, seat moves, leave decisions) are listed on the dashboard under Recent changes. Owners and branches are told about joins and leave decisions by email and in Activity.
 - **When the Network plan ends,** every branch returns to its own plan. Staff can't shrink the pool below what the organizations need (`POOL_ASSIGNED`), or give a branch its own plan while it is in a network.
 
@@ -561,7 +566,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/logout` |
 | Me and church | `GET/PATCH /me` (name, `notifyEmail`), `POST /me/email/request`, `POST /me/email/verify`, `PATCH /me/participation`, `POST /churches`, `GET /church`, `GET /churches/lookup?code=`, `POST /churches/join`, `GET /members/search?q=` |
 | Disciplers | `POST /discipler-status/request`, `GET /disciplers` |
-| Admin | `GET /admin/overview`, `GET /admin/approvals`, `GET /admin/members`, `GET/PATCH /admin/members/:id`, `POST /admin/members/:id/{approve,reject,remove}`, `POST /admin/discipler-status/:id/{approve,reject,suspend,revoke,reinstate}`, `POST /admin/relationships` (suggest a discipler), `POST /admin/relationships/:id/withdraw` |
+| Admin | `GET /admin/overview`, `GET /admin/approvals`, `GET /admin/members`, `GET/PATCH /admin/members/:id`, `POST /admin/members/:id/{approve,reject,remove}`, `POST /admin/discipler-status/:id/{approve,reject,suspend,revoke,reinstate}`, `POST /admin/relationships` (suggest a discipler), `POST /admin/relationships/:id/withdraw`, `GET /admin/report?days=&spaceId=` |
 | Relationships | `GET /relationships`, `GET /relationships/:id`, `POST /relationships`, `POST /relationships/:id/{accept,decline,end}` |
 | Assessments | `GET /assessments`, `POST /assessments`, `GET /assessments/:id`, `PUT /assessments/:id/answers/:itemId`, `POST /assessments/:id/submit`, `GET /relationships/:id/comparison` |
 | Monthly cycle | `GET /relationships/:id/progress`, `POST /cycles/:id/start` |

@@ -417,7 +417,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
     case "staff.report":
       return { subject: `New report: ${d.reason}`, title: "A report needs review", lines: [hi, `Someone sent a report: ${d.reason}.`], cta: { label: "Open reports", path: "/staff/reports" } };
     case "admin.report":
-      return { subject: `A member sent a report: ${d.reason}`, title: "A report needs your attention", lines: [hi, `A member of your organization reported something: ${d.reason}. DaveUp Support has it too.`], cta: { label: "Open reports", path: "/admin/reports" } };
+      return { subject: `A member sent a report: ${d.reason}`, title: "A report needs your attention", lines: [hi, `A member of your organization reported something: ${d.reason}. DaveUp Support has it too.`], cta: { label: "Open reports", path: "/admin/reports/received" } };
     case "network.joined":
       return {
         subject: `${d.orgName} joined your network`,
