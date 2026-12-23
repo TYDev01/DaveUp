@@ -37,7 +37,7 @@ interface Span {
 
 const item = (i: Pick<CalendarItemDto, "id" | "kind" | "title" | "detail" | "href"> & Partial<CalendarItemDto>): CalendarItemDto => ({ startsAt: null, minutes: null, on: null, until: null, done: false, mine: false, ...i });
 
-async function meetings(tx: Tx, s: Span): Promise<CalendarItemDto[]> {
+export async function meetings(tx: Tx, s: Span): Promise<CalendarItemDto[]> {
   const rows = await tx
     .selectFrom("space_meeting as m")
     .innerJoin("conversation_member as cm", (j) => j.onRef("cm.conversation_id", "=", "m.conversation_id").on("cm.person_id", "=", s.me))
@@ -57,7 +57,7 @@ async function meetings(tx: Tx, s: Span): Promise<CalendarItemDto[]> {
   return rows.map((r) => item({ id: r.id, kind: "meeting", title: r.title, detail: places.get(r.conversation_id)!, startsAt: r.starts_at.toISOString(), minutes: r.minutes, mine: r.host_id === s.me, href: `/messages/meetings/${r.id}` }));
 }
 
-async function oneToOnes(tx: Tx, s: Span): Promise<CalendarItemDto[]> {
+export async function oneToOnes(tx: Tx, s: Span): Promise<CalendarItemDto[]> {
   const rows = await tx
     .selectFrom("meeting as m")
     .innerJoin("relationship as r", "r.id", "m.relationship_id")

@@ -495,6 +495,14 @@ export interface CallWaitingTable {
   let_in: boolean | null;
 }
 
+export interface LeaderBriefTable {
+  church_id: string;
+  person_id: string;
+  week: DateString;
+  sent: boolean;
+  created_at: Timestamp;
+}
+
 export interface CallParticipantTable {
   call_id: string;
   church_id: string;
@@ -1431,6 +1439,7 @@ export interface DB {
   call_session: CallSessionTable;
   call_participant: CallParticipantTable;
   call_waiting: CallWaitingTable;
+  leader_brief: LeaderBriefTable;
   message: MessageTable;
   church_billing: ChurchBillingTable;
   billing_payment: BillingPaymentTable;

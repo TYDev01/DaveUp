@@ -25,3 +25,4 @@ export * from "./announcements";
 export * from "./community";
 export * from "./reports";
 export * from "./calendar";
+export * from "./insight";

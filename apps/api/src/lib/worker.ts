@@ -1,9 +1,11 @@
 // Work that runs by the clock: messages sent later, meeting reminders,
-// greetings on the day, push alerts for critical announcements, and opening and reminding about monthly checks. Each
-// job is safe to run on several instances.
+// greetings on the day, push alerts for critical announcements, opening and
+// reminding about monthly checks, and the weekly leader brief. Each job is
+// safe to run on several instances.
 import { pushDueAnnouncements } from "../modules/announcements";
 import { greetToday } from "../modules/celebrations";
 import { remindChecks } from "../modules/cycles";
+import { sendBriefs } from "../modules/insight";
 import { sendDue } from "../modules/outbox";
 import { remindMeetings } from "../modules/space-meetings";
 
@@ -25,6 +27,7 @@ export function startClockWorker(intervalMs = 15_000): () => Promise<void> {
       await safe("celebrations", greetToday);
       await safe("critical announcements", pushDueAnnouncements);
       await every(10 * 60_000, "monthly checks", remindChecks);
+      await every(10 * 60_000, "leader brief", sendBriefs);
     })().finally(() => (running = null));
   };
   const timer = setInterval(tick, intervalMs);

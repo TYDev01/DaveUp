@@ -8,6 +8,7 @@ import { sql, type Kysely } from "kysely";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
 import type { DB } from "../db/types";
+import type { BriefCounts } from "@daveup/shared";
 import { publish } from "./realtime";
 import { queuePush } from "./push";
 import { getEmailSender, renderEmail, type EmailContent } from "./email";
@@ -87,6 +88,8 @@ type Data = {
   /** To the branch's administrators. */
   "network.left": { orgName: string; networkName: string; how: "approved" | "removed" };
   "network.leave_kept": { orgName: string; networkName: string };
+  /** Monday morning, to each leader. Counts only: it also shows on lock screens. */
+  "leader.brief": { churchName: string } & BriefCounts;
   "community.answer": { title: string; questionId: string; staff: boolean };
   "community.idea_status": { title: string; status: string; ideaId: string; note: string | null; yours: boolean };
   "community.warned": { what: string };
@@ -464,6 +467,23 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         lines: [hi, `We removed ${d.what} you posted in the DaveUp Community because it broke the community rules: be kind, keep private details private, and no ads or selling.`, "Please keep to the rules so everyone feels safe."],
         cta: { label: "Open Community", path: "/community" },
       };
+    case "leader.brief": {
+      const n = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+      const parts = [
+        ...n(d.quiet, "person has gone quiet", "people have gone quiet"),
+        ...n(d.quietSpaces, "space has had no activity", "spaces have had no activity"),
+        ...n(d.checks, "monthly check is late", "monthly checks are late"),
+        ...n(d.waiting, "request is waiting for an answer", "requests are waiting for an answer"),
+        ...n(d.meetings, "meeting is coming up", "meetings are coming up"),
+      ];
+      return {
+        subject: `Your week in ${d.churchName}`,
+        title: `Your week in ${d.churchName}`,
+        lines: [hi, `${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`],
+        cta: { label: "See who and what", path: "/insight" },
+        footer: "You get this on Mondays because you lead in your organization on DaveUp. To stop it, open Tools, then Notifications, and turn off Weekly leader brief.",
+      };
+    }
     case "network.leave_kept":
       return {
         subject: `${d.orgName} stays in the ${d.networkName} network`,
