@@ -336,7 +336,17 @@ export type RealtimeClientEvent = { type: "typing"; conversationId: string } | {
 
 // ---- Staff console ----
 
+export interface StaffBackupDto {
+  /** The last good backup. */
+  at: string | null;
+  /** None for a day and a half. */
+  late: boolean;
+  /** Backups have been tried at least once. */
+  started: boolean;
+}
+
 export interface StaffOverviewDto {
+  backup: StaffBackupDto;
   churches: { total: number; unverified: number; verified: number; suspended: number };
   people: number;
   approvedMembers: number;

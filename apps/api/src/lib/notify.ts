@@ -70,6 +70,7 @@ type Data = {
   "growth.update": { name: string; body: string };
   "growth.remind": { name: string };
   "staff.report": { reason: string };
+  "staff.backup_late": { at: string | null; error: string | null };
   "admin.report": { reason: string };
   "cell.added": { cellName: string; conversationId: string; addedBy: string; what?: string };
   "church.verified": { churchName: string };
@@ -570,6 +571,13 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
       return { subject: `${d.name} offered a file for ${d.eventName}`, title: "An upload is waiting for approval", lines: [hi, `${d.name} offered a file for ${d.eventName}.`], cta: { label: "Review it", path: `/journal/events/${d.eventId}/library` } };
     case "event.mistake":
       return { subject: `${d.name} reported an attendance mistake`, title: "Attendance needs a look", lines: [hi, `${d.name} says their attendance for ${d.sessionTitle} is wrong.`], cta: { label: "Open attendance", path: `/journal/events/${d.eventId}/sessions/${d.sessionId}` } };
+    case "staff.backup_late":
+      return {
+        subject: "DaveUp backups need attention",
+        title: "There is no recent backup",
+        lines: [hi, d.at ? `The last good backup of the database was on ${when(d.at)}.` : "No backup of the database has worked yet.", ...(d.error ? [`The last try said: ${d.error}`] : []), "Open the backup service on Railway to see why."],
+        cta: { label: "Open the staff console", path: "/staff" },
+      };
     case "staff.report":
       return { subject: `New report: ${d.reason}`, title: "A report needs review", lines: [hi, `Someone sent a report: ${d.reason}.`], cta: { label: "Open reports", path: "/staff/reports" } };
     case "admin.report":

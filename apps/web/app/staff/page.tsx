@@ -44,6 +44,7 @@ export default function StaffOverview() {
           <Stat label="Active cells" value={o.cells} />
           <Stat label="Messages, last 7 days" value={o.messagesLast7Days} />
           <Stat label="Calls, last 7 days" value={o.callsLast7Days} />
+          <Stat label="Last backup" value={o.backup.at ? fmtDate(o.backup.at) : o.backup.started ? "None worked" : "Not set up"} tone={o.backup.late ? "danger" : o.backup.at ? undefined : "warn"} />
           <Stat label="Files stored" value={fileSize(o.filesStoredBytes)} />
           {stats && <Stat label="Visitors today" value={visits.data?.today.visitors ?? "…"} href="/staff/visits" />}
           {stats && <Stat label="Visitors, last 7 days" value={visits.data?.last7Days.visitors ?? "…"} href="/staff/visits" />}

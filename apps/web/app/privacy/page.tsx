@@ -161,6 +161,7 @@ const SECTIONS: LegalSection[] = [
         <li>Payment records: as long as tax and accounting law requires.</li>
         <li>Security records of important actions: as long as needed to keep DaveUp safe and resolve disputes.</li>
         <li>When you delete your account, there are 14 days in which you can change your mind. Then we delete your profile, journal, files, goals, assessments, course work and sign-in details, and you leave every organization. Messages and files you shared in chats, what you made for an organization, attendance, safety reports and payment records stay without your name, because they belong to other people or the law requires them.</li>
+        <li>Encrypted backups, used only to recover from a failure: up to 35 days. What you delete is gone from them within that time.</li>
       </ul>
     ),
   },

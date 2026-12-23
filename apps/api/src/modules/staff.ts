@@ -29,6 +29,7 @@ import { config } from "../config";
 import { signOutDevices } from "./two-factor";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
+import { lastBackup } from "../lib/backups";
 import { isConfigSuperAdmin, requireStaff, staffAccess, type StaffAccess } from "../lib/context";
 import { badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
@@ -146,6 +147,7 @@ export async function staffRoutes(app: FastifyInstance) {
     `.execute(ownerDb);
     const x = r.rows[0]!;
     return {
+      backup: await lastBackup(),
       churches: { total: n(x.churches), unverified: n(x.unverified), verified: n(x.verified), suspended: n(x.suspended) },
       people: n(x.people),
       approvedMembers: n(x.approved),

@@ -529,6 +529,17 @@ export interface CallSessionTable {
   breakout_round: Generated<number>;
 }
 
+export interface BackupRunTable {
+  id: Generated<string>;
+  started_at: Timestamp;
+  finished_at: NullableTimestamp;
+  ok: boolean | null;
+  name: string | null;
+  bytes: string | null;
+  error: string | null;
+  alerted_at: NullableTimestamp;
+}
+
 export interface CallBreakoutTable {
   call_id: string;
   church_id: string;
@@ -1595,6 +1606,7 @@ export interface DB {
   call_participant: CallParticipantTable;
   call_waiting: CallWaitingTable;
   call_breakout: CallBreakoutTable;
+  backup_run: BackupRunTable;
   leader_brief: LeaderBriefTable;
   message: MessageTable;
   church_billing: ChurchBillingTable;
