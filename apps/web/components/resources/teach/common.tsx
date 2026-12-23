@@ -1,9 +1,9 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
-import type { CourseDto, CourseManageDto, LibraryFileDto, LibraryScope } from "@daveup/shared";
+import { ACCESS_FEE_MAX_NAIRA, ACCESS_FEE_MIN_NAIRA, ACCESS_PERIODS, accessPeriodLabel, naira, type CourseDto, type CourseManageDto, type LibraryFileDto, type LibraryScope, type SaleDto, type SaleInput, type SellingDto } from "@daveup/shared";
 import { uploadLibraryFile } from "@/components/library/kit";
 import { ApiError, useApi } from "@/lib/api";
-import { Btn, Pending, Sub } from "../kit";
+import { Area, Box, Btn, Input, Pending, Select, Sub, TextLink } from "../kit";
 
 export const T = "/resources/teach";
 
@@ -62,3 +62,56 @@ export function Save({ ready, busy, need, onClick, children }: { ready: boolean;
 export const localIso = (day: string, time: string) => new Date(`${day}T${time}`).toISOString();
 export const dayPart = (iso: string) => new Date(iso).toLocaleDateString("en-CA");
 export const timePart = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
+
+// ---- Free or paid ----
+
+/** The price fields' state, for a course or a Library item. */
+export function useSale(sale: SaleDto | null) {
+  const [paid, setPaid] = useState(!!sale);
+  const [amount, setAmount] = useState(sale ? String(sale.amountKobo / 100) : "");
+  const [months, setMonths] = useState(String(sale ? (sale.accessMonths ?? "") : 12));
+  const [terms, setTerms] = useState(sale?.refundTerms ?? "");
+  const n = Number(amount);
+  const ok = Number.isInteger(n) && n >= ACCESS_FEE_MIN_NAIRA && n <= ACCESS_FEE_MAX_NAIRA && terms.trim().length >= 10;
+  const value: SaleInput | null = paid ? { amountNaira: n, accessMonths: months ? (Number(months) as 6 | 12) : null, refundTerms: terms.trim() } : null;
+  const changed = paid !== !!sale || (paid && !!sale && (n * 100 !== sale.amountKobo || value!.accessMonths !== sale.accessMonths || value!.refundTerms !== sale.refundTerms));
+  return { had: !!sale, paid, setPaid, amount, setAmount, months, setMonths, terms, setTerms, value, changed, ready: !paid || ok, need: "A paid item needs a price and refund terms." };
+}
+
+const WHY: Record<NonNullable<SellingDto["reason"]>, string> = {
+  plan: "Pro and Network organizations can charge. You can still publish this free.",
+  verify: "DaveUp needs to verify your organization before it can charge. You can still publish this free.",
+  payout: "Your organization needs a payout account before it can charge. You can still publish this free.",
+  payments: "Online payment is still being set up on DaveUp. You can still publish this free.",
+};
+
+export function SaleFields({ s, label }: { s: ReturnType<typeof useSale>; label: string }) {
+  const res = useApi<SellingDto>("/teach/selling");
+  const d = res.data;
+  const cannot = d && !d.ok ? d.reason : null;
+  return (
+    <>
+      <Select label={label} value={s.paid ? "paid" : "free"} disabled={!d || (!!cannot && !s.paid)} options={[["free", "Free"], ["paid", "Paid"]]} onChange={(e) => s.setPaid(e.target.value === "paid")} />
+      {cannot && (
+        <Box>
+          <div>{s.had ? "New people cannot buy this right now. People who bought it keep it." : WHY[cannot]}</div>
+          {d!.admin && cannot === "payout" && <TextLink href="/admin/access">Add a payout account</TextLink>}
+          {d!.admin && cannot === "plan" && <TextLink href="/admin/billing">See plans</TextLink>}
+          {!d!.admin && <div className="rs-mut">Ask an administrator about this.</div>}
+        </Box>
+      )}
+      {s.paid && (
+        <>
+          <div className="rs-g2">
+            <Input label="Price in Naira" inputMode="numeric" autoComplete="off" value={s.amount} onChange={(e) => s.setAmount(e.target.value.replace(/\D/g, "").slice(0, 7))} />
+            <Select label="Access period" value={s.months} options={ACCESS_PERIODS.map((m): [string, string] => [String(m ?? ""), accessPeriodLabel(m)])} onChange={(e) => s.setMonths(e.target.value)} />
+          </div>
+          <Area label="Refund terms" rows={2} maxLength={600} placeholder="When you give refunds, and how to ask" value={s.terms} onChange={(e) => s.setTerms(e.target.value)} />
+          <div className="rs-sm">
+            {naira(ACCESS_FEE_MIN_NAIRA * 100)} to {naira(ACCESS_FEE_MAX_NAIRA * 100)}. The money goes straight to your organization's bank account.{d ? (d.platformPercent > 0 ? ` DaveUp keeps ${d.platformPercent}%.` : " DaveUp takes no fee.") : ""} Paystack's own charge comes out of your part. Changes apply to new buyers only.
+          </div>
+        </>
+      )}
+    </>
+  );
+}

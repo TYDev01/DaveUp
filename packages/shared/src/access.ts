@@ -1,5 +1,5 @@
-// Paid access to join (Pro and Network): an organization charges new members
-// once, before it admits them. The money goes straight to the organization's
+// What members pay an organization (Pro and Network): a fee to join, courses
+// and Library items. The money goes straight to the organization's
 // own bank account through Paystack; DaveUp never holds it.
 import { z } from "zod";
 import type { ChurchPlan } from "./chat";
@@ -31,6 +31,51 @@ export const AccessSettingsSchema = z.object({
 export const AccessPaySchema = z.object({ email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200).optional() });
 export const AccessVerifySchema = z.object({ reference: z.string().trim().min(6).max(100) });
 export const AccessRefundSchema = z.object({ note: z.string().trim().min(3, "Say why, for your records").max(300) });
+
+// ---- Paid Library items and courses ----
+
+/** How long one payment lasts, in months. Null: no end date. */
+export const ACCESS_PERIODS: readonly (number | null)[] = [12, 6, null];
+export const accessPeriodLabel = (months: number | null): string => (months === null ? "No end date" : `${months} months`);
+
+export const SaleSchema = z.object({
+  amountNaira: AccessSettingsSchema.shape.amountNaira,
+  accessMonths: z.union([z.literal(6), z.literal(12)]).nullable(),
+  refundTerms: AccessSettingsSchema.shape.refundTerms,
+});
+export type SaleInput = z.infer<typeof SaleSchema>;
+
+/** The price of an item, and where the viewer stands with it. */
+export interface SaleDto {
+  amountKobo: number;
+  accessMonths: number | null;
+  refundTerms: string;
+  /** The organization can take payments now. */
+  onSale: boolean;
+  /** active: they can open it. ended: their time ran out, or it was refunded. */
+  access: "none" | "active" | "ended";
+  /** When access ends; null for no end date (or no access). */
+  until: string | null;
+}
+
+/** Whether an organization can sell, and what is missing. */
+export interface SellingDto {
+  ok: boolean;
+  reason: "plan" | "verify" | "payout" | "payments" | null;
+  platformPercent: number;
+  /** May set up the payout account. */
+  admin: boolean;
+}
+
+export type PaymentKind = "join" | "course" | "resource";
+export const PurchaseSchema = z.object({
+  kind: z.enum(["course", "resource"]),
+  id: z.string().uuid(),
+  intakeId: z.string().uuid().nullable().optional(),
+  /** The price they were shown. */
+  amountKobo: z.number().int().positive(),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200).optional(),
+});
 
 /** DaveUp's share of a payment, in kobo. */
 export const platformFeeKobo = (amountKobo: number, percent: number): number => Math.round((amountKobo * percent) / 100);
@@ -78,6 +123,10 @@ export interface AccessSaleDto {
   id: string;
   personId: string;
   fullName: string;
+  kind: PaymentKind;
+  item: string;
+  /** When what they bought ends; null when it does not. */
+  accessUntil: string | null;
   amountKobo: number;
   platformFeeKobo: number;
   reference: string;
@@ -88,8 +137,10 @@ export interface AccessSaleDto {
   refundNote: string | null;
   /** Their request was declined and the money has not been marked as returned. */
   declined: boolean;
-  /** The same person has more than one payment that has not been returned. */
+  /** The same person has paid more than once for this, and neither payment has ended or been returned. */
   paidTwice: boolean;
+  /** What they bought has been removed since. */
+  removed: boolean;
 }
 
 export interface AccessSalesDto {
@@ -118,6 +169,10 @@ export interface AccessPayDto {
 
 export interface AccessVerifyDto {
   status: AccessPaymentStatus;
+  kind: PaymentKind;
+  /** The course or Library item; null for joining, or when it is gone. */
+  itemId: string | null;
+  item: string;
   churchName: string;
   amountKobo: number;
   message: string;
@@ -127,7 +182,10 @@ export interface AccessVerifyDto {
 export interface AccessReceiptDto {
   id: string;
   churchName: string;
+  kind: PaymentKind;
+  itemId: string | null;
   item: string;
+  accessUntil: string | null;
   amountKobo: number;
   reference: string;
   channel: string | null;

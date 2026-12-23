@@ -40,6 +40,7 @@ import {
   type LessonKind,
   type QuizQuestion,
   type QuizResultDto,
+  type SellingDto,
   type TeachHomeDto,
 } from "@daveup/shared";
 import { ownerDb, type Tx } from "../db/pool";
@@ -48,11 +49,13 @@ import { checkCode, currentCode } from "../lib/checkin";
 import { notify } from "../lib/notify";
 import { badRequest, conflict, forbidden, notFound, parse, tooMany } from "../lib/errors";
 import { IdParam, attachable, canSee, churchFor, fileDto, rights, scopeOf, viewer, type Viewer } from "./learning";
+import { accessTo, assertNoBuyers, liveCoursePayment, livePayment, saleDto, saleValues, selling } from "../lib/paid-items";
 import { issueCertificate, withdrawCertificate } from "./certificates";
 
 const LearnerParam = z.object({ id: z.string().uuid(), personId: z.string().uuid() });
 const CHECKIN_AFTER_START_MS = 30 * 60_000;
 const UNDO_MS = 24 * 3_600_000;
+const KEEP_OPEN = "Close enrolment or archive it instead: they keep it. Or refund them first.";
 
 type CourseOwner = { church_id: string | null; created_by: string };
 /** Administrators (or DaveUp staff) manage every course on their side; instructors, their own. */
@@ -74,6 +77,7 @@ async function courseRows(v: Viewer, onlyId?: string) {
     .selectFrom("course as c")
     .leftJoin("course_enrolment as en", (j) => j.onRef("en.course_id", "=", "c.id").on("en.person_id", "=", v.personId))
     .leftJoin("certificate as ce", (j) => j.onRef("ce.course_id", "=", "c.id").on("ce.person_id", "=", v.personId).on("ce.revoked_at", "is", null))
+    .leftJoin("access_payment as pay", "pay.id", "en.payment_id")
     .innerJoin("person as t", "t.id", "c.created_by")
     .selectAll("c")
     .select([
@@ -82,6 +86,8 @@ async function courseRows(v: Viewer, onlyId?: string) {
       "en.intake_id as en_intake",
       "en.completed_at as en_completed",
       "ce.code as cert_code",
+      "en.payment_id as en_payment",
+      livePayment("pay").as("pay_live"),
       sql<string>`(select count(*) from lesson l where l.course_id = c.id)`.as("lesson_count"),
       sql<string>`(select count(*) from lesson l join lesson_progress p on p.lesson_id = l.id where l.course_id = c.id and p.person_id = ${v.personId})`.as("done_count"),
       sql<string>`(select count(*) from class_session s where s.intake_id = (select i.id from course_intake i where i.course_id = c.id order by i.created_at limit 1))`.as("session_count"),
@@ -90,12 +96,31 @@ async function courseRows(v: Viewer, onlyId?: string) {
     .orderBy("c.church_id", "desc")
     .orderBy("c.created_at", "desc");
   if (onlyId) q = q.where("c.id", "=", onlyId);
-  const rows = await q.execute();
+  const found = await q.execute();
+  const paid = found.filter((c) => c.price_kobo).map((c) => c.id);
+  const [bought, sells] = await Promise.all([accessTo(v.personId, "course", paid), paid.length ? selling(v.churchId) : { ok: false }]);
+  const rows = found.map((c) => ({ ...c, bought: bought.get(c.id), sells: sells.ok }));
   const learning = (s: string | null) => s === "enrolled" || s === "completed";
   // Learners see live courses; people already in one keep it after it is archived.
   return rows.filter((c) => canTeach(v, c) || (c.published && (!c.archived_at || learning(c.en_status))));
 }
 type CourseRow = Awaited<ReturnType<typeof courseRows>>[number];
+
+/**
+ * Whether a place in a course opens its lessons. A place that was bought
+ * closes when the purchase ends or is refunded; a place from when the course
+ * was free stays open.
+ */
+const placeOpen = (e: { status: string | null; price: number | null; payment: string | null; live: boolean | null }) =>
+  (e.status === "enrolled" || e.status === "completed") && (!e.price || !e.payment || !!e.live);
+const openTo = (c: CourseRow) => placeOpen({ status: c.en_status, price: c.price_kobo, payment: c.en_payment, live: c.pay_live });
+
+/** The price, and whether this person has it: through their place, or a purchase they have not used yet. */
+function courseSale(c: CourseRow) {
+  const inside = openTo(c);
+  const until = c.en_payment ? (c.bought?.until ?? null) : null;
+  return saleDto(c, c.sells && stateOf(c) === "live", inside ? { state: "active", until } : c.bought);
+}
 
 function summaryDto(v: Viewer, c: CourseRow): CourseSummaryDto {
   return {
@@ -113,6 +138,7 @@ function summaryDto(v: Viewer, c: CourseRow): CourseSummaryDto {
     certificate: c.certificate,
     sessionCount: Number(c.session_count),
     enrolment: c.en_status ? { status: c.en_status, intakeId: c.en_intake, completedAt: c.en_completed?.toISOString() ?? null, certificateCode: c.cert_code } : null,
+    sale: courseSale(c),
   };
 }
 
@@ -120,7 +146,7 @@ async function loadCourse(v: Viewer, id: string): Promise<CourseDto> {
   const [c] = await courseRows(v, id);
   if (!c) throw notFound("Course not found");
   const teach = canTeach(v, c);
-  const inside = teach || c.en_status === "enrolled" || c.en_status === "completed";
+  const inside = teach || openTo(c);
   const [lessons, tries, subs, sessions, intakes, requires] = await Promise.all([
     ownerDb
       .selectFrom("lesson as l")
@@ -158,15 +184,20 @@ async function loadCourse(v: Viewer, id: string): Promise<CourseDto> {
   ]);
   const today = new Date().toISOString().slice(0, 10);
 
+  const previewed = (l: (typeof lessons)[number]) => !!c.price_kobo && l.free_preview;
+  // Before enrolling, people see the outline only (older clients show a free course's lessons straight away when no approval is needed).
+  const readable = (l: (typeof lessons)[number]) => inside || previewed(l) || (!c.price_kobo && !rulesOf(c.rules).approve);
+
   const detail = (l: (typeof lessons)[number]): LessonDetailDto => {
     const x = l.content;
     const s = sessions.find((y) => y.lesson_id === l.id);
     const sub = subs.find((y) => y.lesson_id === l.id);
     return {
+      preview: l.free_preview,
       kind: l.kind,
       module: l.module,
       minutes: l.minutes,
-      transcript: inside ? l.transcript : "",
+      transcript: inside || previewed(l) ? l.transcript : "",
       quiz: l.kind === "quiz" && inside && x.questions
         ? {
             // The answers never reach a learner's browser.
@@ -184,6 +215,7 @@ async function loadCourse(v: Viewer, id: string): Promise<CourseDto> {
   return {
     ...summaryDto(v, c),
     outcomes: c.outcomes,
+    sellerName: c.church_id === null ? "DaveUp" : (v.orgName ?? ""),
     instructor: c.church_id === null ? "DaveUp" : (c.teacher ?? ""),
     instructorId: c.church_id === null ? null : c.created_by,
     rules: rulesOf(c.rules),
@@ -210,10 +242,9 @@ async function loadCourse(v: Viewer, id: string): Promise<CourseDto> {
       id: l.id,
       position: l.position,
       title: l.title,
-      // Before enrolling, people see the outline only (older clients show lessons straight away when no approval is needed).
-      body: inside || !rulesOf(c.rules).approve ? l.body : "",
-      videoUrl: inside || !rulesOf(c.rules).approve ? l.video_url : null,
-      file: l.f_id && (inside || !rulesOf(c.rules).approve) ? fileDto({ id: l.f_id, name: l.f_name!, mime: l.f_mime!, size_bytes: l.f_size! }) : null,
+      body: readable(l) ? l.body : "",
+      videoUrl: readable(l) ? l.video_url : null,
+      file: l.f_id && readable(l) ? fileDto({ id: l.f_id, name: l.f_name!, mime: l.f_mime!, size_bytes: l.f_size! }) : null,
       completed: !!l.completed_at,
       ...detail(l),
     })),
@@ -244,11 +275,13 @@ async function learnableLesson(v: Viewer, lessonId: string, kinds: LessonKind[])
     .selectFrom("lesson as l")
     .innerJoin("course as c", "c.id", "l.course_id")
     .leftJoin("course_enrolment as e", (j) => j.onRef("e.course_id", "=", "c.id").on("e.person_id", "=", v.personId))
-    .select(["l.id", "l.course_id", "l.kind", "l.content", "c.church_id", "c.created_by", "c.published", "c.rules", "c.format", "c.enrol_closed", "c.archived_at", "c.requires_id", "e.status"])
+    .leftJoin("access_payment as pay", "pay.id", "e.payment_id")
+    .select(["c.price_kobo", "e.payment_id", livePayment("pay").as("pay_live"), "l.id", "l.course_id", "l.kind", "l.content", "c.church_id", "c.created_by", "c.published", "c.rules", "c.format", "c.enrol_closed", "c.archived_at", "c.requires_id", "e.status"])
     .where("l.id", "=", lessonId)
     .executeTakeFirst();
   if (!l || !canSee(v, l.church_id) || (!l.published && !canTeach(v, l))) throw notFound("Lesson not found");
   if (!kinds.includes(l.kind)) throw badRequest("WRONG_LESSON", "This lesson is finished another way");
+  if (l.price_kobo && !placeOpen({ status: l.status, price: l.price_kobo, payment: l.payment_id, live: l.pay_live })) throw forbidden("Buy this course to use its lessons");
   if (l.status !== "enrolled" && l.status !== "completed") {
     const open = l.format !== "in_person" && !rulesOf(l.rules).approve && !l.enrol_closed && !l.archived_at && !l.requires_id && l.status !== "left";
     if (!open) throw forbidden("Enrol in this course first");
@@ -343,6 +376,63 @@ async function placeIn(tx: Tx, courseId: string, intakeId: string): Promise<"enr
   return Number(taken.n) < i.places ? "enrolled" : "waiting";
 }
 
+/**
+ * Put someone who has just paid into the course. If the class filled up while
+ * they were paying, they are first in line for the next place.
+ */
+export async function enrolPaid(tx: Tx, courseId: string, personId: string, intakeId: string | null, paymentId: string): Promise<"enrolled" | "waiting"> {
+  let status: "enrolled" | "waiting" = "enrolled";
+  const had = await tx.selectFrom("course_enrolment").select(["status", "intake_id"]).where("course_id", "=", courseId).where("person_id", "=", personId).forUpdate().executeTakeFirst();
+  if (had?.status === "enrolled" || had?.status === "completed") {
+    // Bought again after it ended: the same place, open again.
+    await tx.updateTable("course_enrolment").set({ payment_id: paymentId, updated_at: new Date() }).where("course_id", "=", courseId).where("person_id", "=", personId).execute();
+    return "enrolled";
+  }
+  if (intakeId) {
+    const i = await tx.selectFrom("course_intake").select("places").where("id", "=", intakeId).forUpdate().executeTakeFirst();
+    const taken = await tx.selectFrom("course_enrolment").select((e) => e.fn.countAll<string>().as("n")).where("intake_id", "=", intakeId).where("status", "in", ["enrolled", "completed"]).executeTakeFirstOrThrow();
+    if (i && Number(taken.n) >= i.places) status = "waiting";
+  }
+  const values = { status, intake_id: intakeId, payment_id: paymentId, updated_at: new Date() };
+  await tx.insertInto("course_enrolment").values({ course_id: courseId, person_id: personId, ...values }).onConflict((oc) => oc.columns(["course_id", "person_id"]).doUpdateSet(values)).execute();
+  return status;
+}
+
+/** After a refund: close the place that payment opened, unless another payment still covers it. */
+export async function closePaidPlace(tx: Tx, courseId: string, personId: string, paymentId: string): Promise<void> {
+  const e = await tx.selectFrom("course_enrolment").select(["status", "intake_id"]).where("course_id", "=", courseId).where("person_id", "=", personId).where("payment_id", "=", paymentId).forUpdate().executeTakeFirst();
+  if (!e) return;
+  const other = await liveCoursePayment(tx, personId, courseId);
+  // Someone who finished keeps their record and certificate.
+  const status = other || e.status === "completed" ? e.status : "left";
+  await tx.updateTable("course_enrolment").set({ status, ...(other ? { payment_id: other } : {}), updated_at: new Date() }).where("course_id", "=", courseId).where("person_id", "=", personId).execute();
+  if (status === "left" && e.intake_id && e.status === "enrolled") await promoteWaiting(tx, e.intake_id);
+}
+
+/** Checks a course can be bought now, by this person, for this class. */
+export async function courseToBuy(v: Viewer, id: string, intakeId: string | null): Promise<{ churchId: string; dto: CourseDto }> {
+  const dto = await loadCourse(v, id);
+  if (!dto.sale || !v.churchId) throw notFound("Course not found");
+  if (dto.sale.access !== "active") {
+    if (dto.state !== "live") throw conflict("ENROL_CLOSED", "This course is not taking new learners");
+    if (dto.requires && !dto.requires.done) throw conflict("REQUIRES", `Finish ${dto.requires.title} first`);
+    // Buying again after access ended keeps the place they had.
+    const back = dto.enrolment?.status === "enrolled" || dto.enrolment?.status === "completed";
+    if (!back) checkIntake(dto, intakeId);
+    if (!back && intakeId && !dto.intakes.some((i) => i.id === intakeId && i.placesLeft > 0)) throw conflict("FULL", "This class is full. Choose another, or check again later.");
+  }
+  return { churchId: v.churchId, dto };
+}
+
+function checkIntake(c: CourseDto, intakeId: string | null) {
+  if (c.format !== "online" && c.intakes.length > 0 && !intakeId) throw badRequest("NO_INTAKE", "Choose an intake");
+  if (c.format === "in_person" && c.intakes.length === 0) throw conflict("NO_INTAKE", "No intake is open yet");
+  if (!intakeId) return;
+  const i = c.intakes.find((x) => x.id === intakeId);
+  if (!i) throw badRequest("NO_INTAKE", "Choose an intake");
+  if (!i.open) throw conflict("ENROL_CLOSED", "Enrolment for this intake has closed");
+}
+
 // ---- Lessons and sessions ----
 
 function lessonValues(b: z.output<typeof LessonSchema>) {
@@ -350,7 +440,7 @@ function lessonValues(b: z.output<typeof LessonSchema>) {
   if (kind === "quiz" && !b.quiz) throw badRequest("QUIZ_EMPTY", "Add at least one question");
   if (kind === "live" && !b.live) throw badRequest("LIVE_TIME", "Add the date, time and host");
   const content = kind === "quiz" ? b.quiz : kind === "live" ? { minutes: b.live!.minutes, host: b.live!.host, link: b.live!.link } : kind === "assignment" ? { due: b.assignment?.due ?? null } : {};
-  return { kind, title: b.title, body: b.body, video_url: b.videoUrl ?? null, minutes: b.minutes ?? null, transcript: b.transcript ?? "", content: JSON.stringify(content), ...(b.module !== undefined ? { module: b.module } : {}) };
+  return { kind, title: b.title, body: b.body, video_url: b.videoUrl ?? null, minutes: b.minutes ?? null, transcript: b.transcript ?? "", content: JSON.stringify(content), ...(b.preview !== undefined ? { free_preview: b.preview && (kind === "video" || kind === "reading") } : {}), ...(b.module !== undefined ? { module: b.module } : {}) };
 }
 
 async function syncLiveSession(tx: Tx, courseId: string, lessonId: string, b: z.output<typeof LessonSchema>, kind: LessonKind) {
@@ -397,15 +487,17 @@ export async function academyRoutes(app: FastifyInstance) {
     if (st === "enrolled" || st === "completed") throw conflict("ALREADY_IN", "You are already enrolled");
     if (course.state !== "live") throw conflict("ENROL_CLOSED", "This course is not taking new learners");
     if (course.requires && !course.requires.done) throw conflict("REQUIRES", `Finish ${course.requires.title} first`);
-    if (course.format !== "online" && course.intakes.length > 0 && !intakeId) throw badRequest("NO_INTAKE", "Choose an intake");
-    if (course.format === "in_person" && course.intakes.length === 0) throw conflict("NO_INTAKE", "No intake is open yet");
+    checkIntake(course, intakeId ?? null);
+    // Back after leaving: what they paid for still counts.
+    const payment = course.sale ? await liveCoursePayment(ownerDb, v.personId, id) : null;
+    if (course.sale && !payment) throw conflict("PAY_FIRST", "Buy this course to enrol");
     await ownerDb.transaction().execute(async (tx) => {
       const place = intakeId ? await placeIn(tx, id, intakeId) : "enrolled";
       const status = course.rules.approve ? "requested" : place;
       await tx
         .insertInto("course_enrolment")
-        .values({ course_id: id, person_id: v.personId, intake_id: intakeId ?? null, status })
-        .onConflict((oc) => oc.columns(["course_id", "person_id"]).doUpdateSet({ status, intake_id: intakeId ?? null, updated_at: new Date() }))
+        .values({ course_id: id, person_id: v.personId, intake_id: intakeId ?? null, status, payment_id: payment })
+        .onConflict((oc) => oc.columns(["course_id", "person_id"]).doUpdateSet({ status, intake_id: intakeId ?? null, payment_id: payment, updated_at: new Date() }))
         .execute();
     });
     return loadCourse(v, id);
@@ -491,10 +583,12 @@ export async function academyRoutes(app: FastifyInstance) {
     const s = await ownerDb
       .selectFrom("class_session as s")
       .innerJoin("course_enrolment as e", (j) => j.onRef("e.course_id", "=", "s.course_id").on("e.person_id", "=", v.personId))
-      .select(["s.id", "s.course_id", "s.lesson_id", "s.title", "s.checkin_until", "s.intake_id", "e.intake_id as mine", "e.status"])
+      .innerJoin("course as c", "c.id", "s.course_id")
+      .leftJoin("access_payment as pay", "pay.id", "e.payment_id")
+      .select(["s.id", "s.course_id", "s.lesson_id", "s.title", "s.checkin_until", "s.intake_id", "e.intake_id as mine", "e.status", "c.price_kobo", "e.payment_id", livePayment("pay").as("pay_live")])
       .where("s.id", "=", id)
       .executeTakeFirst();
-    if (!s || !["enrolled", "completed"].includes(s.status) || (s.intake_id && s.intake_id !== s.mine)) throw notFound("You are not enrolled in this class");
+    if (!s || !placeOpen({ status: s.status, price: s.price_kobo, payment: s.payment_id, live: s.pay_live }) || (s.intake_id && s.intake_id !== s.mine)) throw notFound("You are not enrolled in this class");
     if (!s.checkin_until || s.checkin_until < new Date()) throw conflict("CHECKIN_CLOSED", "Check-in is closed. Ask the instructor to open it or mark you.");
     checkCode(v.personId, id, code);
     const at = await ownerDb.transaction().execute(async (tx) => {
@@ -546,6 +640,13 @@ export async function academyRoutes(app: FastifyInstance) {
     };
   });
 
+  /** Whether this organization can charge, for the price step and the Library form. */
+  app.get("/teach/selling", async (req): Promise<SellingDto> => {
+    const v = await viewer(req);
+    if (!v.isAdmin && !v.instructor) throw forbidden("Only instructors and administrators set prices");
+    return { ...(await selling(v.churchId)), admin: v.isAdmin };
+  });
+
   app.put("/teach/instructors", async (req): Promise<{ ok: true }> => {
     const v = await viewer(req);
     if (!v.isAdmin || !v.churchId) throw forbidden("Only administrators choose instructors");
@@ -587,9 +688,15 @@ export async function academyRoutes(app: FastifyInstance) {
       const d = await ownerDb.selectFrom("certificate_design").select("church_id").where("id", "=", b.designId).executeTakeFirst();
       if (!d || d.church_id !== c.church_id) throw badRequest("DESIGN", "Choose one of your certificate designs");
     }
+    if (b.sale !== undefined && c.published && !managesAll(v, c.church_id)) throw forbidden("An administrator changes the price of a published course");
+    const sale = await saleValues(c.church_id, b.sale, c);
+    const price = "price_kobo" in sale ? sale.price_kobo : c.price_kobo;
+    if (price && (b.rules ?? rulesOf(c.rules)).approve) throw badRequest("PAID_APPROVAL", "People who buy a course are enrolled straight away. Turn off approving each request, or make the course free.");
+    if (b.published === false && c.published) await assertNoBuyers("course", id, KEEP_OPEN);
     await ownerDb
       .updateTable("course")
       .set({
+        ...sale,
         ...(b.title !== undefined ? { title: b.title } : {}),
         ...(b.summary !== undefined ? { summary: b.summary || null } : {}),
         ...(b.published !== undefined ? { published: b.published, review: "none" as const } : {}),
@@ -603,6 +710,7 @@ export async function academyRoutes(app: FastifyInstance) {
       })
       .where("id", "=", id)
       .execute();
+    if ((price ?? null) !== c.price_kobo) await audit(ownerDb, { churchId: c.church_id, actorId: v.personId, action: "course.price_changed", targetType: "course", targetId: id, data: { from: c.price_kobo, to: price ?? null } });
     return loadCourse(v, id);
   });
 
@@ -619,6 +727,7 @@ export async function academyRoutes(app: FastifyInstance) {
       if (!has && !classes) throw badRequest("EMPTY", "Add a lesson or an in-person intake first");
     }
     if (action === "return" && !full) throw forbidden("Only administrators review courses");
+    if ((action === "unpublish" || action === "return") && c.published) await assertNoBuyers("course", id, KEEP_OPEN);
     if (action === "return" && !note) throw badRequest("NOTE", "Write a comment before returning it");
     const set = {
       publish: full ? { published: true, review: "none" as const, review_note: null, enrol_closed: false } : { review: "pending" as const, review_note: null },
@@ -649,6 +758,7 @@ export async function academyRoutes(app: FastifyInstance) {
     const v = await viewer(req);
     const { id } = parse(IdParam, req.params);
     const c = await editableCourse(v, id);
+    await assertNoBuyers("course", id, KEEP_OPEN);
     await ownerDb.deleteFrom("course").where("id", "=", id).execute();
     await audit(ownerDb, { churchId: c.church_id, actorId: v.personId, action: "course.removed", targetType: "course", targetId: id, data: { title: c.title } }).catch(() => {});
     return { ok: true };

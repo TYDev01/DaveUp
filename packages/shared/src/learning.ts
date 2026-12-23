@@ -2,7 +2,8 @@
 // and links). Content is DaveUp's (every organization sees it) or one
 // organization's own.
 import { z } from "zod";
-import { CourseSettingsSchema, LessonExtrasSchema, type CourseFormat, type CourseRules, type CourseState, type EnrolmentDto, type IntakeDto, type LessonDetailDto } from "./academy";
+import { SaleSchema, type SaleDto } from "./access";
+import { CourseSettingsSchema, LessonExtrasSchema, type CourseFormat, type CourseRules, type CourseState, type EnrolmentDto, type IntakeDto, type LessonDetailDto, type LibraryItemType } from "./academy";
 
 export type LibraryScope = "daveup" | "org";
 export type ResourceKind = "file" | "link" | "video";
@@ -32,6 +33,8 @@ export const ResourceSchema = z
     url: Url.optional().nullable(),
     fileId: z.string().uuid().optional().nullable(),
     scope: z.enum(["daveup", "org"]),
+    /** Null: free. Left out: unchanged. */
+    sale: SaleSchema.nullable().optional(),
   })
   .refine((r) => (r.kind === "file" ? !!r.fileId : !!r.url), { message: "Add the file or the web address", path: ["url"] });
 
@@ -51,6 +54,7 @@ export const LessonSchema = z.object({
   fileId: z.string().uuid().optional().nullable(),
 }).merge(LessonExtrasSchema);
 
+export const OffSaleSchema = z.object({ off: z.boolean() });
 export const LessonMoveSchema = z.object({ direction: z.enum(["up", "down"]) });
 export const LessonDoneSchema = z.object({ done: z.boolean() });
 
@@ -82,10 +86,18 @@ export interface ResourceDto {
   description: string | null;
   category: string;
   kind: ResourceKind;
+  type: LibraryItemType;
+  /** Null while locked, like `file`. */
   url: string | null;
   file: LibraryFileDto | null;
   createdAt: string;
   canEdit: boolean;
+  /** Null: free. */
+  sale: SaleDto | null;
+  /** Paid, and this person has not bought it (or their time ran out). */
+  locked: boolean;
+  /** Hidden from everyone but buyers. */
+  offSale: boolean;
 }
 
 export interface ResourceListDto {
@@ -110,6 +122,8 @@ export interface CourseSummaryDto {
   sessionCount: number;
   /** My place in it, or null. */
   enrolment: EnrolmentDto | null;
+  /** Null: free. */
+  sale: SaleDto | null;
 }
 
 export interface CourseListDto {
@@ -131,6 +145,8 @@ export interface LessonDto extends LessonDetailDto {
 
 export interface CourseDto extends CourseSummaryDto {
   outcomes: string;
+  /** The organization that sells it (and handles refunds). */
+  sellerName: string;
   instructor: string;
   /** To message them; null for DaveUp courses. */
   instructorId: string | null;

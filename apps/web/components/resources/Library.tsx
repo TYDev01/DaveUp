@@ -1,9 +1,10 @@
 "use client";
 // The Library: videos, audio, documents, images, links and message guides.
 import { useState } from "react";
-import { libraryItemType, type LibraryItemType, type MessageGuideDto, type ResourceDto, type ResourceListDto } from "@daveup/shared";
+import { type LibraryItemType, type MessageGuideDto, type ResourceDto, type ResourceListDto } from "@daveup/shared";
 import { VideoEmbed, sizeLabel } from "@/components/library/kit";
 import { useApi } from "@/lib/api";
+import { Buy, SaleLines, saleTag } from "./Buy";
 import { Box, Go, Pending, Root, Row, Select, Sub, dayOf, journalHref, type IconName } from "./kit";
 
 type Kind = LibraryItemType | "Message guide";
@@ -21,10 +22,10 @@ export function Library() {
   if (!d) return <Root tab="library"><Pending error={list.error} retry={list.reload} /></Root>;
   const items = [
     ...d.resources.map((r) => {
-      const t: Kind = libraryItemType(r);
-      return { key: r.id, type: t, title: r.title, cat: r.category, at: r.createdAt, sub: [t, r.file && t !== "Video" ? sizeLabel(r.file.size) : null, sourceOf(r, d.rights.orgName)].filter(Boolean).join(" · "), href: `/resources/library/${r.id}`, find: `${r.title} ${r.description ?? ""} ${r.category}` };
+      const t: Kind = r.type;
+      return { sale: saleTag(r.sale, r.canEdit), key: r.id, type: t, title: r.title, cat: r.category, at: r.createdAt, sub: [t, r.file && t !== "Video" ? sizeLabel(r.file.size) : null, sourceOf(r, d.rights.orgName)].filter(Boolean).join(" · "), href: `/resources/library/${r.id}`, find: `${r.title} ${r.description ?? ""} ${r.category}` };
     }),
-    ...(guides.data ?? []).filter((g) => g.status === "published").map((g) => ({ key: g.id, type: "Message guide" as Kind, title: g.title, cat: "Message guides", at: `${g.preachedOn}T12:00:00Z`, sub: `Message guide · ${dayOf(g.preachedOn)}`, href: `/resources/library/guide/${g.id}`, find: `${g.title} ${g.scripture} ${g.summary}` })),
+    ...(guides.data ?? []).filter((g) => g.status === "published").map((g) => ({ key: g.id, type: "Message guide" as Kind, sale: null, title: g.title, cat: "Message guides", at: `${g.preachedOn}T12:00:00Z`, sub: `Message guide · ${dayOf(g.preachedOn)}`, href: `/resources/library/guide/${g.id}`, find: `${g.title} ${g.scripture} ${g.summary}` })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const cats = ["All", ...new Set(items.map((i) => i.cat))];
   const shown = items.filter((i) => (cat === "All" || i.cat === cat) && (type === "All" || i.type === type) && i.find.toLowerCase().includes(q.trim().toLowerCase()));
@@ -38,7 +39,7 @@ export function Library() {
         </div>
       )}
       <Select label="Type" options={TYPES} value={type} onChange={(e) => setType(e.target.value)} />
-      {shown.map((i) => <Row key={i.key} icon={TYPE_ICON[i.type]} title={i.title} sub={i.sub} tag={new Date(i.at).getTime() > fresh ? "New" : null} href={i.href} />)}
+      {shown.map((i) => <Row key={i.key} icon={TYPE_ICON[i.type]} title={i.title} sub={i.sub} tag={i.sale ?? (new Date(i.at).getTime() > fresh ? "New" : null)} href={i.href} />)}
       {shown.length === 0 && (
         <Box>
           <div className="rs-lead">{items.length ? "Nothing matches" : "Nothing here yet"}</div>
@@ -56,10 +57,24 @@ export function LibraryItem({ id }: { id: string }) {
   const r = d?.resources.find((x) => x.id === id);
   const back = "/resources/library";
   if (!d || !r) return <Sub back={back} title="Library">{d ? <Box>This item is no longer in the Library.</Box> : <Pending error={list.error} retry={list.reload} />}</Sub>;
-  const type = libraryItemType(r);
+  const type = r.type;
+  const eyebrow = `Library · ${type} · ${sourceOf(r, d.rights.orgName)}`;
+  if (r.locked && r.sale)
+    return (
+      <Sub back={back} eyebrow={eyebrow} title={r.title}>
+        <Box>
+          <div className="rs-lead">{r.sale.access === "ended" ? "Your access has ended" : "Locked until payment is confirmed"}</div>
+          {r.sale.access === "ended" && <div className="rs-mut">Your access period ended, or the payment was refunded. Your own notes are kept.</div>}
+          {r.description && <div className="rs-text">{r.description}</div>}
+        </Box>
+        <SaleLines sale={r.sale} org={d.rights.orgName ?? "your organization"} />
+        <Buy kind="resource" id={r.id} sale={r.sale} label="Buy access" onPaid={() => void list.reload()} />
+      </Sub>
+    );
   const src = r.file ? `${r.file.url}?inline=1` : null;
   return (
-    <Sub back={back} eyebrow={`Library · ${type} · ${sourceOf(r, d.rights.orgName)}`} title={r.title}>
+    <Sub back={back} eyebrow={eyebrow} title={r.title}>
+      {r.sale?.access === "active" && <div className="rs-sm">Bought{r.sale.until ? ` · Access until ${dayOf(r.sale.until)}` : ""}</div>}
       {type === "Video" && (src ? <div className="rs-video"><video src={src} controls playsInline preload="metadata" aria-label={r.title} /></div> : <VideoEmbed url={r.url!} title={r.title} />)}
       {type === "Audio" && src && <Box><audio src={src} controls preload="metadata" style={{ width: "100%" }} aria-label={r.title} /></Box>}
       {type === "Image" && src && <img src={src} alt={r.title} style={{ borderRadius: 16, width: "100%" }} />}

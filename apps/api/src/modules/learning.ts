@@ -11,6 +11,7 @@ import { z } from "zod";
 import {
   FILE_MAX_BYTES,
   LibraryUploadSchema,
+  OffSaleSchema,
   ResourceSchema,
   type LibraryFileDto,
   type LibraryRightsDto,
@@ -18,6 +19,7 @@ import {
   type LibraryUploadTicketDto,
   type ResourceDto,
   type ResourceListDto,
+  libraryItemType,
   staffCan,
 } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
@@ -26,6 +28,7 @@ import { assertStorage, UPLOAD_HOLD_MS, warnStorage } from "../lib/limits";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { LocalStorage, contentDisposition, getStorage, isInlineSafe, isS3 } from "../lib/storage";
 import { audit } from "../lib/audit";
+import { accessTo, assertNoBuyers, fileLocked, saleDto, saleValues, selling, type Access } from "../lib/paid-items";
 
 export const IdParam = z.object({ id: z.string().uuid() });
 const DownloadQuery = z.object({ inline: z.enum(["0", "1"]).optional() });
@@ -101,12 +104,21 @@ function resourceQuery() {
   return ownerDb
     .selectFrom("resource as r")
     .leftJoin("library_file as f", "f.id", "r.file_id")
-    .select(["r.id", "r.church_id", "r.title", "r.description", "r.category", "r.kind", "r.url", "r.created_at", "f.id as f_id", "f.name as f_name", "f.mime as f_mime", "f.size_bytes as f_size"]);
+    .select(["r.id", "r.church_id", "r.title", "r.description", "r.category", "r.kind", "r.url", "r.created_at", "r.price_kobo", "r.access_months", "r.refund_terms", "r.off_sale", "f.id as f_id", "f.name as f_name", "f.mime as f_mime", "f.size_bytes as f_size"]);
 }
 
 type ResourceRow = Awaited<ReturnType<ReturnType<typeof resourceQuery>["executeTakeFirstOrThrow"]>>;
 
-function resourceDto(r: ResourceRow, v: Viewer): ResourceDto {
+async function resourceDtos(rows: ResourceRow[], v: Viewer): Promise<ResourceDto[]> {
+  const paid = rows.filter((r) => r.price_kobo).map((r) => r.id);
+  const [bought, sells] = await Promise.all([accessTo(v.personId, "resource", paid), paid.length ? selling(v.churchId) : { ok: false }]);
+  return rows
+    .filter((r) => !r.off_sale || canEdit(v, r.church_id) || bought.get(r.id)?.state === "active")
+    .map((r) => resourceDto(r, v, sells.ok && !r.off_sale, bought.get(r.id)));
+}
+
+function resourceDto(r: ResourceRow, v: Viewer, onSale: boolean, access: Access | undefined): ResourceDto {
+  const locked = !!r.price_kobo && !canEdit(v, r.church_id) && access?.state !== "active";
   return {
     id: r.id,
     scope: scopeOf(r.church_id),
@@ -114,11 +126,25 @@ function resourceDto(r: ResourceRow, v: Viewer): ResourceDto {
     description: r.description,
     category: r.category,
     kind: r.kind,
-    url: r.url,
-    file: r.f_id ? fileDto({ id: r.f_id, name: r.f_name!, mime: r.f_mime!, size_bytes: r.f_size! }) : null,
+    type: libraryItemType({ kind: r.kind, file: r.f_mime ? { mime: r.f_mime } : null }),
+    url: locked ? null : r.url,
+    file: r.f_id && !locked ? fileDto({ id: r.f_id, name: r.f_name!, mime: r.f_mime!, size_bytes: r.f_size! }) : null,
     createdAt: r.created_at.toISOString(),
     canEdit: canEdit(v, r.church_id),
+    sale: saleDto(r, onSale, access),
+    locked,
+    offSale: r.off_sale,
   };
+}
+
+const oneResource = async (id: string, v: Viewer) => (await resourceDtos([await resourceQuery().where("r.id", "=", id).executeTakeFirstOrThrow()], v))[0]!;
+
+/** A paid item this person can see, with what they need to buy it. */
+export async function resourceToBuy(v: Viewer, id: string): Promise<{ churchId: string; dto: ResourceDto }> {
+  const r = await resourceQuery().where("r.id", "=", id).executeTakeFirst();
+  const [dto] = r && canSee(v, r.church_id) ? await resourceDtos([r], v) : [];
+  if (!r?.church_id || !dto?.sale) throw notFound("Resource not found");
+  return { churchId: r.church_id, dto };
 }
 
 export async function learningRoutes(app: FastifyInstance) {
@@ -197,6 +223,7 @@ export async function learningRoutes(app: FastifyInstance) {
     const storage = requireStorage();
     const f = await ownerDb.selectFrom("library_file").selectAll().where("id", "=", id).executeTakeFirst();
     if (!f || f.status !== "ready" || !canSee(v, f.church_id)) throw notFound("File not found");
+    if (await fileLocked(v.personId, id)) throw forbidden("Buy this to open it");
     const show = inline === "1" && isInlineSafe(f.mime);
     reply.header("cache-control", "private, max-age=300");
     reply.header("x-content-type-options", "nosniff");
@@ -218,38 +245,55 @@ export async function learningRoutes(app: FastifyInstance) {
       .where((e) => (v.churchId ? e.or([e("r.church_id", "is", null), e("r.church_id", "=", v.churchId)]) : e("r.church_id", "is", null)))
       .orderBy("r.created_at", "desc")
       .execute();
-    return { resources: rows.map((r) => resourceDto(r, v)), rights: rights(v) };
+    return { resources: await resourceDtos(rows, v), rights: rights(v) };
   });
 
   app.post("/resources", async (req, reply): Promise<ResourceDto> => {
     const v = await viewer(req, true);
     const b = parse(ResourceSchema, req.body);
     const churchId = churchFor(v, b.scope);
+    const sale = await saleValues(churchId, b.sale);
     const fileId = b.kind === "file" ? await attachable(b.fileId, churchId) : null;
     const { id } = await ownerDb
       .insertInto("resource")
-      .values({ church_id: churchId, title: b.title, description: b.description || null, category: b.category, kind: b.kind, url: b.kind === "file" ? null : b.url!, file_id: fileId, created_by: v.personId })
+      .values({ church_id: churchId, title: b.title, description: b.description || null, category: b.category, kind: b.kind, url: b.kind === "file" ? null : b.url!, file_id: fileId, created_by: v.personId, ...sale })
       .returning("id")
       .executeTakeFirstOrThrow();
     await audit(ownerDb, { churchId, actorId: v.personId, action: "resource.added", targetType: "resource", targetId: id, data: { title: b.title } }).catch(() => {});
     reply.code(201);
-    return resourceDto(await resourceQuery().where("r.id", "=", id).executeTakeFirstOrThrow(), v);
+    return oneResource(id, v);
   });
 
   app.put("/resources/:id", async (req): Promise<ResourceDto> => {
     const v = await viewer(req, true);
     const { id } = parse(IdParam, req.params);
-    const r = await ownerDb.selectFrom("resource").select(["church_id"]).where("id", "=", id).executeTakeFirst();
+    const r = await ownerDb.selectFrom("resource").select(["church_id", "price_kobo", "access_months", "refund_terms"]).where("id", "=", id).executeTakeFirst();
     if (!r || !canSee(v, r.church_id)) throw notFound("Resource not found");
     if (!canEdit(v, r.church_id)) throw forbidden("You cannot change this resource");
     const b = parse(ResourceSchema, { ...(req.body as object), scope: scopeOf(r.church_id) });
+    const sale = await saleValues(r.church_id, b.sale, r);
     const fileId = b.kind === "file" ? await attachable(b.fileId, r.church_id) : null;
     await ownerDb
       .updateTable("resource")
-      .set({ title: b.title, description: b.description || null, category: b.category, kind: b.kind, url: b.kind === "file" ? null : b.url!, file_id: fileId, updated_at: new Date() })
+      .set({ title: b.title, description: b.description || null, category: b.category, kind: b.kind, url: b.kind === "file" ? null : b.url!, file_id: fileId, ...sale, updated_at: new Date() })
       .where("id", "=", id)
       .execute();
-    return resourceDto(await resourceQuery().where("r.id", "=", id).executeTakeFirstOrThrow(), v);
+    if (b.sale !== undefined && (r.price_kobo ?? null) !== (sale.price_kobo ?? null))
+      await audit(ownerDb, { churchId: r.church_id, actorId: v.personId, action: "resource.price_changed", targetType: "resource", targetId: id, data: { from: r.price_kobo, to: sale.price_kobo ?? null } });
+    return oneResource(id, v);
+  });
+
+  /** Stop (or go back to) showing an item to people who have not bought it. */
+  app.put("/resources/:id/off-sale", async (req): Promise<ResourceDto> => {
+    const v = await viewer(req, true);
+    const { id } = parse(IdParam, req.params);
+    const { off } = parse(OffSaleSchema, req.body);
+    const r = await ownerDb.selectFrom("resource").select("church_id").where("id", "=", id).executeTakeFirst();
+    if (!r || !canSee(v, r.church_id)) throw notFound("Resource not found");
+    if (!canEdit(v, r.church_id)) throw forbidden("You cannot change this resource");
+    await ownerDb.updateTable("resource").set({ off_sale: off, updated_at: new Date() }).where("id", "=", id).execute();
+    await audit(ownerDb, { churchId: r.church_id, actorId: v.personId, action: off ? "resource.off_sale" : "resource.on_sale", targetType: "resource", targetId: id });
+    return oneResource(id, v);
   });
 
   app.delete("/resources/:id", async (req) => {
@@ -258,6 +302,7 @@ export async function learningRoutes(app: FastifyInstance) {
     const r = await ownerDb.selectFrom("resource").select(["church_id", "title"]).where("id", "=", id).executeTakeFirst();
     if (!r || !canSee(v, r.church_id)) throw notFound("Resource not found");
     if (!canEdit(v, r.church_id)) throw forbidden("You cannot remove this resource");
+    await assertNoBuyers("resource", id, "Take it off sale instead, or refund them first.");
     await ownerDb.deleteFrom("resource").where("id", "=", id).execute();
     await audit(ownerDb, { churchId: r.church_id, actorId: v.personId, action: "resource.removed", targetType: "resource", targetId: id, data: { title: r.title } }).catch(() => {});
     return { ok: true };

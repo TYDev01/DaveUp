@@ -1,23 +1,24 @@
-// Paid access to join (Pro and Network).
+// What members pay an organization (Pro and Network): a fee to join, courses
+// and Library items. Who can open what they bought is in lib/paid-items.ts.
 //
 // How money moves:
 // - An administrator adds the organization's bank account. Paystack checks it
 //   and keeps it as a "subaccount"; we keep its code, the name and the last 4
 //   digits.
-// - Someone who asks to join pays on Paystack's page. The payment names the
+// - Members pay on Paystack's page. The payment names the
 //   organization's subaccount, so Paystack settles it to that bank account.
 //   DaveUp never holds it. DaveUp's own share (MEMBER_FEE_PERCENT) is 0
 //   unless set; Paystack's charge comes out of the organization's part.
 // - Like plan payments, a payment counts once, after Paystack confirms the
 //   exact amount: when the person returns, by webhook, or from the background
 //   check, whichever is first.
-// - Paying does not let anyone in. An administrator still approves.
+// - Paying to join does not let anyone in: an administrator still approves.
+//   Paying for a course or a Library item opens it at once.
 // - Refunds are the organization's to make, from its own account. It records
-//   them here.
+//   them here, which closes what was bought.
 import { randomUUID } from "node:crypto";
-import type { FastifyInstance } from "fastify";
-import type { Kysely } from "kysely";
-import { sql } from "kysely";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import { z } from "zod";
 import {
   AccessPaySchema,
@@ -26,6 +27,7 @@ import {
   AccessVerifySchema,
   PayoutCheckSchema,
   PayoutSaveSchema,
+  PurchaseSchema,
   hasPaidAccess,
   naira,
   platformFeeKobo,
@@ -36,19 +38,24 @@ import {
   type AccessStatusDto,
   type AccessVerifyDto,
   type BankDto,
+  type PaymentKind,
   type PaidAccessDto,
 } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb } from "../db/pool";
-import type { DB } from "../db/types";
+import type { AccessPaymentTable, DB } from "../db/types";
 import { activeFees, paidPeople } from "../lib/access-fee";
 import { audit } from "../lib/audit";
 import { currentMembership, requireAdmin, requireAuth } from "../lib/context";
 import { AppError, badRequest, conflict, notFound, parse, tooMany } from "../lib/errors";
 import { notify } from "../lib/notify";
+import { livePayment } from "../lib/paid-items";
 import { getPaystack, PaystackError, type PaystackTxn } from "../lib/paystack";
+import { closePaidPlace, courseToBuy, enrolPaid } from "./academy";
+import { resourceToBuy, viewer } from "./learning";
 
 type Db = Kysely<DB>;
+type Payment = Selectable<AccessPaymentTable>;
 const IdParam = z.object({ id: z.string().uuid() });
 const DAY = 86_400_000;
 /** Looking up account names is for checking your own account, not for finding other people's. */
@@ -129,6 +136,46 @@ async function bankList(): Promise<BankDto[]> {
   }
 }
 
+const itemOf = (p: Pick<Payment, "kind" | "course_id" | "resource_id">) => (p.kind === "course" ? p.course_id : p.resource_id);
+const hrefOf = (p: Pick<Payment, "kind" | "course_id" | "resource_id">) => (!itemOf(p) ? "/purchases" : p.kind === "course" ? `/resources/academy/${p.course_id}` : `/resources/library/${p.resource_id}`);
+
+/** Whether they already have what this payment is for. */
+async function paidAlready(tx: Transaction<DB>, p: Payment): Promise<boolean> {
+  if (p.kind === "join") return (await paidPeople(p.church_id, [p.person_id], tx)).has(p.person_id);
+  const item = itemOf(p);
+  if (!item) return false;
+  return !!(await tx
+    .selectFrom("access_payment")
+    .select("id")
+    .where(p.kind === "course" ? "course_id" : "resource_id", "=", item)
+    .where("person_id", "=", p.person_id)
+    .where(livePayment(), "=", true)
+    .executeTakeFirst());
+}
+
+const namesFor = async (tx: Transaction<DB>, p: Payment) => ({
+  church: (await tx.selectFrom("church").select("name").where("id", "=", p.church_id).executeTakeFirstOrThrow()).name,
+  person: (await tx.selectFrom("person").select("full_name").where("id", "=", p.person_id).executeTakeFirstOrThrow()).full_name ?? "Someone",
+});
+
+async function joinPaid(tx: Transaction<DB>, p: Payment, again: boolean) {
+  const names = await namesFor(tx, p);
+  const waiting = await tx.selectFrom("membership").select("id").where("church_id", "=", p.church_id).where("person_id", "=", p.person_id).where("status", "=", "pending").executeTakeFirst();
+  await notify(tx, p.church_id, [p.person_id], "billing.access_receipt", { churchName: names.church, amount: naira(p.amount_kobo), reference: p.reference });
+  await notify(tx, p.church_id, await adminIds(tx, p.church_id), "member.access_paid", { name: names.person, amount: naira(p.amount_kobo), again, waiting: !!waiting });
+}
+
+/** Open the course or Library item that was just paid for. */
+async function itemPaid(tx: Transaction<DB>, p: Payment, again: boolean) {
+  const names = await namesFor(tx, p);
+  // The course can have been deleted while they were paying.
+  const waiting = p.course_id ? (await enrolPaid(tx, p.course_id, p.person_id, p.intake_id, p.id)) === "waiting" : false;
+  const { access_until: until } = await tx.selectFrom("access_payment").select("access_until").where("id", "=", p.id).executeTakeFirstOrThrow();
+  const item = p.item_title ?? "an item";
+  await notify(tx, p.church_id, [p.person_id], "billing.item_receipt", { churchName: names.church, amount: naira(p.amount_kobo), reference: p.reference, item, href: hrefOf(p), until: until?.toISOString() ?? null, waiting });
+  await notify(tx, p.church_id, await adminIds(tx, p.church_id), "member.item_sold", { name: names.person, amount: naira(p.amount_kobo), item, waiting, again });
+}
+
 /** Apply Paystack's answer to a payment, once. "unknown": not one of ours. */
 export async function settleAccess(reference: string, txn: PaystackTxn): Promise<AccessPaymentStatus | "unknown"> {
   return ownerDb.transaction().execute(async (tx) => {
@@ -142,18 +189,23 @@ export async function settleAccess(reference: string, txn: PaystackTxn): Promise
         console.error(`[access] amount mismatch on ${reference}: got ${txn.currency} ${txn.amountKobo}, expected ${p.amount_kobo}`);
         return "failed";
       }
-      const again = (await paidPeople(p.church_id, [p.person_id], tx)).has(p.person_id);
+      const paidAt = txn.paidAt ? new Date(txn.paidAt) : new Date();
+      const again = await paidAlready(tx, p);
       await tx
         .updateTable("access_payment")
-        .set({ status: "success", paid_at: txn.paidAt ? new Date(txn.paidAt) : new Date(), channel: txn.channel, paystack_id: txn.id, failure: null, checkout_url: null })
+        .set({
+          status: "success",
+          paid_at: paidAt,
+          channel: txn.channel,
+          paystack_id: txn.id,
+          failure: null,
+          checkout_url: null,
+          access_until: p.access_months ? sql<Date>`${paidAt}::timestamptz + make_interval(months => ${p.access_months}::int)` : null,
+        })
         .where("id", "=", p.id)
         .execute();
-      await audit(tx, { churchId: p.church_id, actorId: p.person_id, action: "access.paid", targetType: "access_payment", targetId: p.id, data: { amountKobo: p.amount_kobo, platformFeeKobo: p.platform_fee_kobo, channel: txn.channel } });
-      const church = await tx.selectFrom("church").select("name").where("id", "=", p.church_id).executeTakeFirstOrThrow();
-      const person = await tx.selectFrom("person").select("full_name").where("id", "=", p.person_id).executeTakeFirstOrThrow();
-      const waiting = await tx.selectFrom("membership").select("id").where("church_id", "=", p.church_id).where("person_id", "=", p.person_id).where("status", "=", "pending").executeTakeFirst();
-      await notify(tx, p.church_id, [p.person_id], "billing.access_receipt", { churchName: church.name, amount: naira(p.amount_kobo), reference });
-      await notify(tx, p.church_id, await adminIds(tx, p.church_id), "member.access_paid", { name: person.full_name ?? "Someone", amount: naira(p.amount_kobo), again, waiting: !!waiting });
+      await audit(tx, { churchId: p.church_id, actorId: p.person_id, action: "access.paid", targetType: "access_payment", targetId: p.id, data: { kind: p.kind, item: p.item_title, amountKobo: p.amount_kobo, platformFeeKobo: p.platform_fee_kobo, channel: txn.channel } });
+      await (p.kind === "join" ? joinPaid(tx, p, again) : itemPaid(tx, p, again));
       return "success";
     }
 
@@ -212,6 +264,8 @@ async function statusFor(personId: string, churchId: string): Promise<AccessStat
 /** Payments the organization still holds. */
 const notReturned = <T extends { refundedAt: string | null }>(rows: T[]) => rows.filter((r) => !r.refundedAt);
 
+const itemName = (p: { kind: PaymentKind; item_title: string | null }) => (p.kind === "join" ? "Fee to join" : (p.item_title ?? "Item"));
+
 async function salesOf(churchId: string): Promise<AccessSalesDto> {
   const rows = await ownerDb
     .selectFrom("access_payment as a")
@@ -221,17 +275,23 @@ async function salesOf(churchId: string): Promise<AccessSalesDto> {
       "p.full_name",
       // The person's latest request decides whether money may be owed back.
       sql<string | null>`(select m.status from membership m where m.church_id = a.church_id and m.person_id = a.person_id order by m.created_at desc limit 1)`.as("membership"),
+      livePayment("a").as("live"),
     ])
     .where("a.church_id", "=", churchId)
     .where("a.status", "=", "success")
     .orderBy("a.paid_at", "desc")
     .execute();
   const kept = new Map<string, number>();
-  for (const r of rows) if (!r.refunded_at) kept.set(r.person_id, (kept.get(r.person_id) ?? 0) + 1);
+  // A purchase that has ended and was bought again is not a mistake.
+  const key = (r: (typeof rows)[number]) => `${r.person_id} ${r.kind} ${itemOf(r) ?? ""}`;
+  for (const r of rows) if (r.live) kept.set(key(r), (kept.get(key(r)) ?? 0) + 1);
   const sales = rows.map((r) => ({
     id: r.id,
     personId: r.person_id,
     fullName: r.full_name ?? "Member",
+    kind: r.kind,
+    item: itemName(r),
+    accessUntil: r.access_until?.toISOString() ?? null,
     amountKobo: r.amount_kobo,
     platformFeeKobo: r.platform_fee_kobo,
     reference: r.reference,
@@ -240,11 +300,92 @@ async function salesOf(churchId: string): Promise<AccessSalesDto> {
     payoutLast4: r.payout_last4,
     refundedAt: r.refunded_at?.toISOString() ?? null,
     refundNote: r.refund_note,
-    declined: !r.refunded_at && r.membership === "rejected",
-    paidTwice: !r.refunded_at && (kept.get(r.person_id) ?? 0) > 1,
+    declined: r.kind === "join" && !r.refunded_at && r.membership === "rejected",
+    paidTwice: r.live && (kept.get(key(r)) ?? 0) > 1,
+    removed: r.live && r.kind !== "join" && !itemOf(r),
   }));
   const counted = notReturned(sales);
   return { sales, count: counted.length, totalKobo: counted.reduce((n, s) => n + s.amountKobo, 0) };
+}
+
+interface ToPay {
+  personId: string;
+  churchId: string;
+  kind: PaymentKind;
+  /** The course or Library item. */
+  itemId: string | null;
+  intakeId: string | null;
+  title: string | null;
+  accessMonths: number | null;
+  amountKobo: number;
+  /** For the receipt, when their account has no email. */
+  email: string | undefined;
+  /** The page Paystack sends them back to. */
+  returnTo: string;
+}
+
+/** Send someone to Paystack, unless an earlier try has gone through after all. */
+async function startPayment(log: FastifyBaseLogger, t: ToPay): Promise<AccessPayDto> {
+  const ps = getPaystack();
+  if (!ps) throw paymentsOff();
+  const person = await ownerDb.selectFrom("person").select("email").where("id", "=", t.personId).executeTakeFirstOrThrow();
+  const email = person.email ?? t.email;
+  if (!email) throw badRequest("EMAIL_NEEDED", "Enter an email address for your receipt.");
+  const payout = await ownerDb.selectFrom("payout_account").select(["subaccount_code", "last4"]).where("church_id", "=", t.churchId).executeTakeFirstOrThrow();
+  const item = { course_id: t.kind === "course" ? t.itemId : null, resource_id: t.kind === "resource" ? t.itemId : null };
+
+  // An earlier try may have gone through without us hearing, or its page may still be open.
+  let recent = ownerDb
+    .selectFrom("access_payment")
+    .selectAll()
+    .where("church_id", "=", t.churchId)
+    .where("person_id", "=", t.personId)
+    .where("kind", "=", t.kind)
+    .where("status", "!=", "success")
+    .where("created_at", ">", new Date(Date.now() - 2 * DAY))
+    .orderBy("created_at", "desc")
+    .limit(3);
+  if (item.course_id) recent = recent.where("course_id", "=", item.course_id);
+  if (item.resource_id) recent = recent.where("resource_id", "=", item.resource_id);
+  for (const e of await recent.execute()) {
+    let result: string = e.status;
+    try {
+      const txn = await ps.verify(e.reference);
+      if (txn) result = await settleAccess(e.reference, txn);
+    } catch (err) {
+      // Not knowing could mean charging them twice.
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, "paystack verify failed");
+      throw unavailable();
+    }
+    if (result === "success") return { mode: "paid", authorizationUrl: null, reference: e.reference };
+    const same = e.amount_kobo === t.amountKobo && e.subaccount_code === payout.subaccount_code && e.intake_id === t.intakeId && e.access_months === t.accessMonths;
+    if (result === "pending" && e.checkout_url && same && e.created_at > new Date(Date.now() - REUSE_MS)) return { mode: "pay", authorizationUrl: e.checkout_url, reference: e.reference };
+  }
+
+  const reference = newReference();
+  const fee = platformFeeKobo(t.amountKobo, config.paystack.memberFeePercent);
+  const { id } = await ownerDb
+    .insertInto("access_payment")
+    .values({ church_id: t.churchId, person_id: t.personId, kind: t.kind, ...item, intake_id: t.intakeId, item_title: t.title, access_months: t.accessMonths, reference, amount_kobo: t.amountKobo, platform_fee_kobo: fee, subaccount_code: payout.subaccount_code, payout_last4: payout.last4 })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  try {
+    const { authorizationUrl } = await ps.initialize({
+      email,
+      amountKobo: t.amountKobo,
+      reference,
+      callbackUrl: `${config.appUrl}${t.returnTo}`,
+      metadata: { church_id: t.churchId, access_payment_id: id, cancel_action: `${config.appUrl}${t.returnTo}?reference=${reference}` },
+      payTo: { subaccount: payout.subaccount_code, platformFeeKobo: fee },
+    });
+    await ownerDb.updateTable("access_payment").set({ checkout_url: authorizationUrl }).where("id", "=", id).execute();
+    return { mode: "pay", authorizationUrl, reference };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await ownerDb.updateTable("access_payment").set({ status: "failed", failure: msg.slice(0, 300) }).where("id", "=", id).execute();
+    log.error({ err: msg }, "paystack initialize failed");
+    throw new AppError(502, "PAYSTACK_UNAVAILABLE", "Paystack could not start the payment. Please try again in a minute.");
+  }
 }
 
 export async function accessRoutes(app: FastifyInstance) {
@@ -319,16 +460,16 @@ export async function accessRoutes(app: FastifyInstance) {
     // A leading = + - or @ would run as a formula in a spreadsheet.
     const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
     const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: config.timeZone, dateStyle: "medium", timeStyle: "short" });
-    const lines = [["Paid", "Name", "Amount (NGN)", "DaveUp fee (NGN)", "Method", "Reference", "Paid to account ending", "Refunded", "Refund note"].map(cell).join(",")];
+    const lines = [["Paid", "Name", "For", "Amount (NGN)", "DaveUp fee (NGN)", "Method", "Reference", "Paid to account ending", "Access until", "Refunded", "Refund note"].map(cell).join(",")];
     for (const s of sales)
-      lines.push([when(s.paidAt), s.fullName, String(s.amountKobo / 100), String(s.platformFeeKobo / 100), s.channel ?? "", s.reference, s.payoutLast4, s.refundedAt ? when(s.refundedAt) : "", s.refundNote ?? ""].map(cell).join(","));
+      lines.push([when(s.paidAt), s.fullName, s.item, String(s.amountKobo / 100), String(s.platformFeeKobo / 100), s.channel ?? "", s.reference, s.payoutLast4, s.accessUntil ? when(s.accessUntil) : "", s.refundedAt ? when(s.refundedAt) : "", s.refundNote ?? ""].map(cell).join(","));
     reply.header("cache-control", "no-store");
-    reply.header("content-disposition", `attachment; filename="payments-to-join.csv"`);
+    reply.header("content-disposition", `attachment; filename="payments-from-members.csv"`);
     reply.type("text/csv; charset=utf-8");
     return `\uFEFF${lines.join("\r\n")}`;
   });
 
-  /** Record that the organization has sent the money back. DaveUp does not move it. */
+  /** Record that the organization has sent the money back. DaveUp does not move it. A course or Library item closes at once. */
   app.post("/admin/access/sales/:id/refunded", async (req): Promise<AccessSalesDto> => {
     const ctx = await requireAdmin(req);
     const { id } = parse(IdParam, req.params);
@@ -342,12 +483,13 @@ export async function accessRoutes(app: FastifyInstance) {
         .where("church_id", "=", churchId)
         .where("status", "=", "success")
         .where("refunded_at", "is", null)
-        .returning(["person_id", "amount_kobo"])
+        .returningAll()
         .executeTakeFirst();
       if (!p) throw notFound("That payment was not found, or is already marked as refunded");
+      if (p.course_id) await closePaidPlace(tx, p.course_id, p.person_id, p.id);
       await audit(tx, { churchId, actorId: ctx.personId, action: "access.refunded", targetType: "access_payment", targetId: id, data: { amountKobo: p.amount_kobo } });
       const church = await tx.selectFrom("church").select("name").where("id", "=", churchId).executeTakeFirstOrThrow();
-      await notify(tx, churchId, [p.person_id], "billing.access_refunded", { churchName: church.name, amount: naira(p.amount_kobo), note });
+      await notify(tx, churchId, [p.person_id], "billing.access_refunded", { churchName: church.name, amount: naira(p.amount_kobo), note, ...(p.kind === "join" ? {} : { item: itemName(p) }) });
     });
     return salesOf(churchId);
   });
@@ -379,66 +521,22 @@ export async function accessRoutes(app: FastifyInstance) {
     const m = await currentMembership(personId, activeChurchId, personal);
     if (!m || m.status !== "pending" || m.churchStatus === "suspended") throw notFound("You are not waiting to join an organization");
     const churchId = m.churchId;
-    const ps = getPaystack();
     const s = await statusFor(personId, churchId);
     if (s.state !== "due") return { mode: s.state === "paid" ? "paid" : "none", authorizationUrl: null, reference: null };
-    if (!ps) throw paymentsOff();
-    const email = s.email ?? given;
-    if (!email) throw badRequest("EMAIL_NEEDED", "Enter an email address for your receipt.");
-    const amountKobo = s.amountKobo!;
-    const payout = await ownerDb.selectFrom("payout_account").select(["subaccount_code", "last4"]).where("church_id", "=", churchId).executeTakeFirstOrThrow();
+    return startPayment(req.log, { personId, churchId, kind: "join", itemId: null, intakeId: null, title: null, accessMonths: null, amountKobo: s.amountKobo!, email: given, returnTo: "/pending/paid" });
+  });
 
-    // An earlier try may have gone through without us hearing, or its page may still be open.
-    const earlier = await ownerDb
-      .selectFrom("access_payment")
-      .selectAll()
-      .where("church_id", "=", churchId)
-      .where("person_id", "=", personId)
-      .where("status", "!=", "success")
-      .where("created_at", ">", new Date(Date.now() - 2 * DAY))
-      .orderBy("created_at", "desc")
-      .limit(3)
-      .execute();
-    for (const e of earlier) {
-      let result: string = e.status;
-      try {
-        const txn = await ps.verify(e.reference);
-        if (txn) result = await settleAccess(e.reference, txn);
-      } catch (err) {
-        // Not knowing could mean charging them twice.
-        req.log.warn({ err: err instanceof Error ? err.message : String(err) }, "paystack verify failed");
-        throw unavailable();
-      }
-      if (result === "success") return { mode: "paid", authorizationUrl: null, reference: e.reference };
-      if (result === "pending" && e.checkout_url && e.amount_kobo === amountKobo && e.subaccount_code === payout.subaccount_code && e.created_at > new Date(Date.now() - REUSE_MS)) {
-        return { mode: "pay", authorizationUrl: e.checkout_url, reference: e.reference };
-      }
-    }
-
-    const reference = newReference();
-    const fee = platformFeeKobo(amountKobo, config.paystack.memberFeePercent);
-    const { id } = await ownerDb
-      .insertInto("access_payment")
-      .values({ church_id: churchId, person_id: personId, reference, amount_kobo: amountKobo, platform_fee_kobo: fee, subaccount_code: payout.subaccount_code, payout_last4: payout.last4 })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    try {
-      const { authorizationUrl } = await ps.initialize({
-        email,
-        amountKobo,
-        reference,
-        callbackUrl: `${config.appUrl}/pending/paid`,
-        metadata: { church_id: churchId, access_payment_id: id, cancel_action: `${config.appUrl}/pending/paid?reference=${reference}` },
-        payTo: { subaccount: payout.subaccount_code, platformFeeKobo: fee },
-      });
-      await ownerDb.updateTable("access_payment").set({ checkout_url: authorizationUrl }).where("id", "=", id).execute();
-      return { mode: "pay", authorizationUrl, reference };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await ownerDb.updateTable("access_payment").set({ status: "failed", failure: msg.slice(0, 300) }).where("id", "=", id).execute();
-      req.log.error({ err: msg }, "paystack initialize failed");
-      throw new AppError(502, "PAYSTACK_UNAVAILABLE", "Paystack could not start the payment. Please try again in a minute.");
-    }
+  /** Buy a course or a Library item. */
+  app.post("/purchases", async (req): Promise<AccessPayDto> => {
+    const v = await viewer(req);
+    const b = parse(PurchaseSchema, req.body);
+    const intakeId = b.kind === "course" ? (b.intakeId ?? null) : null;
+    const { churchId, dto } = b.kind === "course" ? await courseToBuy(v, b.id, intakeId) : await resourceToBuy(v, b.id);
+    const sale = dto.sale!;
+    if (sale.access === "active") return { mode: "paid", authorizationUrl: null, reference: null };
+    if (!sale.onSale) throw conflict("NOT_ON_SALE", "This is not on sale right now. Please ask your organization.");
+    if (sale.amountKobo !== b.amountKobo) throw conflict("PRICE_CHANGED", `The price is now ${naira(sale.amountKobo)}. Reload the page to see it.`);
+    return startPayment(req.log, { personId: v.personId, churchId, kind: b.kind, itemId: b.id, intakeId, title: dto.title, accessMonths: sale.accessMonths, amountKobo: sale.amountKobo, email: b.email, returnTo: "/purchases/paid" });
   });
 
   /** Back from Paystack: confirm the payment with Paystack. */
@@ -448,7 +546,7 @@ export async function accessRoutes(app: FastifyInstance) {
     const p = await ownerDb
       .selectFrom("access_payment as a")
       .innerJoin("church as c", "c.id", "a.church_id")
-      .select(["a.status", "a.amount_kobo", "a.person_id", "c.name"])
+      .select(["a.status", "a.amount_kobo", "a.person_id", "a.kind", "a.course_id", "a.resource_id", "a.item_title", "c.name"])
       .where("a.reference", "=", reference)
       .executeTakeFirst();
     if (!p || p.person_id !== personId) throw notFound("We could not find that payment");
@@ -468,12 +566,12 @@ export async function accessRoutes(app: FastifyInstance) {
       }
     }
     const message = {
-      success: `Your payment to ${p.name} is confirmed. An administrator now reviews your request.`,
+      success: p.kind === "join" ? `Your payment to ${p.name} is confirmed. An administrator now reviews your request.` : `Your payment to ${p.name} for ${itemName(p)} is confirmed.`,
       pending: "Paystack has not confirmed the payment yet. Bank transfers can take a few minutes.",
       abandoned: "The payment was not completed.",
       failed: "The payment did not go through. You can try again or pay another way.",
     }[status];
-    return { status, churchName: p.name, amountKobo: p.amount_kobo, message };
+    return { status, kind: p.kind, itemId: itemOf(p), item: itemName(p), churchName: p.name, amountKobo: p.amount_kobo, message };
   });
 
   /** My purchases and receipts, from every organization. */
@@ -482,11 +580,11 @@ export async function accessRoutes(app: FastifyInstance) {
     const rows = await ownerDb
       .selectFrom("access_payment as a")
       .innerJoin("church as c", "c.id", "a.church_id")
-      .select(["a.id", "c.name", "a.amount_kobo", "a.reference", "a.channel", "a.paid_at", "a.refunded_at"])
+      .select(["a.id", "c.name", "a.amount_kobo", "a.reference", "a.channel", "a.paid_at", "a.refunded_at", "a.kind", "a.course_id", "a.resource_id", "a.item_title", "a.access_until"])
       .where("a.person_id", "=", personId)
       .where("a.status", "=", "success")
       .orderBy("a.paid_at", "desc")
       .execute();
-    return rows.map((r) => ({ id: r.id, churchName: r.name, item: "Access fee to join", amountKobo: r.amount_kobo, reference: r.reference, channel: r.channel, paidAt: r.paid_at!.toISOString(), refundedAt: r.refunded_at?.toISOString() ?? null }));
+    return rows.map((r) => ({ id: r.id, churchName: r.name, kind: r.kind, itemId: itemOf(r), item: itemName(r), accessUntil: r.access_until?.toISOString() ?? null, amountKobo: r.amount_kobo, reference: r.reference, channel: r.channel, paidAt: r.paid_at!.toISOString(), refundedAt: r.refunded_at?.toISOString() ?? null }));
   });
 }

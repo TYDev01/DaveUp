@@ -440,6 +440,19 @@ Pro and Network organizations that DaveUp has verified can charge new members on
 
 The same Paystack secret key and webhook are used; subaccounts must be allowed on the Paystack business.
 
+### Paid courses and Library items (migration 0042)
+
+The same organizations can sell their own courses and Library items, paid into the same payout account. DaveUp's own content is always free.
+
+- **Price:** ₦500 to ₦1,000,000, with access for 6 months, 12 months or no end date, and refund terms. A course has a Price step; a Library item has the same fields on its form. Instructors price their drafts, and only administrators change the price of a published course (audited). `GET /teach/selling` says whether the organization can charge, and what is missing. A new price applies to new buyers only.
+- **Before buying,** people see the outline or description, the price and the refund terms. A course's video and reading lessons can be free previews. The API leaves out the text, links, transcripts, quizzes and files of anything not bought, and refuses the file download. A paid Library file can't be put in someone's notes before they buy it, or used as event material.
+- **Buying** (`POST /purchases`, then Paystack, then `/purchases/paid`) opens the item as soon as Paystack confirms the exact amount, and enrols course buyers at once. So a paid course can't also approve each request. A full class can't be bought; if it fills while someone is paying, they join the waiting list. They can take a refund instead.
+- **When access ends,** the item closes, but notes, progress and certificates are kept. Buying again reopens the same place.
+- **Already in:** people who joined a course while it was free stay in free.
+- **Refunds:** recording one under Payments closes the item at once. A course place goes to the next person waiting. Someone who finished keeps their certificate.
+- **Protecting buyers:** something with current buyers can't be deleted or unpublished (`HAS_BUYERS`). Close or archive the course, or take the Library item off sale (`PUT /resources/:id/off-sale`), which hides it from everyone but its buyers.
+- **When the plan or verification ends,** nothing new can be bought. Buyers keep what they have, and paid items stay locked to everyone else.
+
 ### Network (migration 0033)
 
 A Network puts several organizations under one owner with one pool of leader seats. DaveUp staff put the owner on the Network plan (Talk to us); its leader seats are the pool, and 0 means no limit. The owner's administrators manage it at `/admin/network`; it also appears in the console sidebar for Network organizations and on Plan and billing.

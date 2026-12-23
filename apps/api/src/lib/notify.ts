@@ -80,9 +80,12 @@ type Data = {
   /** To the person who paid to join. */
   "billing.access_receipt": { churchName: string; amount: string; reference: string };
   "billing.access_declined": { churchName: string; amount: string };
-  "billing.access_refunded": { churchName: string; amount: string; note: string };
+  "billing.access_refunded": { churchName: string; amount: string; note: string; item?: string };
+  /** To the person who bought a course or Library item. */
+  "billing.item_receipt": { churchName: string; amount: string; reference: string; item: string; href: string; until: string | null; waiting: boolean };
   /** To the organization's administrators. */
   "member.access_paid": { name: string; amount: string; again: boolean; waiting: boolean };
+  "member.item_sold": { name: string; amount: string; item: string; waiting: boolean; again: boolean };
   "billing.payout_changed": { churchName: string; byName: string; bankName: string; accountName: string; last4: string; first: boolean };
   "billing.renew_soon": { churchName: string; planName: string; periodEnd: string };
   "billing.renew_due": { churchName: string; planName: string; graceUntil: string };
@@ -350,8 +353,27 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
       return {
         subject: `Refund from ${d.churchName}`,
         title: "Your payment was marked as refunded",
-        lines: [hi, `${d.churchName} says it has returned your ${d.amount}. Its note: "${d.note}"`, "If the money has not reached you, contact the organization."],
+        lines: [hi, `${d.churchName} says it has returned your ${d.amount}${d.item ? ` for ${d.item}` : ""}. Its note: "${d.note}"`, "If the money has not reached you, contact the organization."],
         cta: { label: "See your receipts", path: "/purchases" },
+      };
+    case "billing.item_receipt":
+      return {
+        subject: `Receipt: ${d.item}`,
+        title: "Payment received",
+        lines: [
+          hi,
+          `You paid ${d.amount} to ${d.churchName} for ${d.item}. Payment reference: ${d.reference}.`,
+          d.waiting ? "The class filled up while you were paying. You are on its waiting list and get the next place that opens. If you would rather not wait, ask the organization for a refund." : d.until ? `You can open it until ${date(d.until)}.` : "You can open it now, with no end date.",
+          "For a question or a refund, contact the organization: the money went to its own account.",
+        ],
+        cta: { label: "Open it", path: d.href },
+      };
+    case "member.item_sold":
+      return {
+        subject: `${d.name} bought ${d.item}`,
+        title: `${d.name} bought ${d.item}`,
+        lines: [hi, `${d.name} paid ${d.amount} for ${d.item}.`, ...(d.waiting ? ["The class was already full, so they are on its waiting list. Add a place, or refund them."] : []), ...(d.again ? ["They had already paid for it, so you may owe them a refund."] : [])],
+        cta: { label: "See payments", path: "/admin/access/payments" },
       };
     case "member.access_paid":
       return {
@@ -371,7 +393,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         title: d.first ? "A payout account was added" : "Your payout account was changed",
         lines: [
           hi,
-          `${d.byName} set the bank account that receives what members pay to join ${d.churchName}: ${d.accountName}, ${d.bankName}, ending ${d.last4}.`,
+          `${d.byName} set the bank account that receives what members pay ${d.churchName}: ${d.accountName}, ${d.bankName}, ending ${d.last4}.`,
           "If you did not expect this, check it now and speak with your other administrators.",
         ],
         cta: { label: "Check the account", path: "/admin/access" },
@@ -572,7 +594,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied" || kind === "community.warned";
 
 /** Shown in Activity only: an email for every comment would be noise. */
-const IN_APP_ONLY = new Set(["growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);
+const IN_APP_ONLY = new Set(["member.item_sold", "growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);
 
 /** Minutes to wait after each failed attempt; after the last one the notification is marked failed. */
 const BACKOFF_MINUTES = [1, 5, 30, 120];

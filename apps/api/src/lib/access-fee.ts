@@ -26,7 +26,7 @@ export async function activeFees(churchIds: string[], db: Kysely<DB> = ownerDb):
   return new Map(rows.map((r) => [r.church_id, { amountKobo: r.amount_kobo, refundTerms: r.refund_terms }]));
 }
 
-/** People with a payment to this organization that has not been returned, and how much. */
+/** People with a payment to join this organization that has not been returned, and how much. */
 export async function paidPeople(churchId: string, personIds: string[], db: Kysely<DB> = ownerDb): Promise<Map<string, number>> {
   if (!personIds.length) return new Map();
   const rows = await db
@@ -34,6 +34,7 @@ export async function paidPeople(churchId: string, personIds: string[], db: Kyse
     .select(["person_id", "amount_kobo"])
     .where("church_id", "=", churchId)
     .where("person_id", "in", personIds)
+    .where("kind", "=", "join")
     .where("status", "=", "success")
     .where("refunded_at", "is", null)
     .orderBy("paid_at")
@@ -50,6 +51,7 @@ export async function feesToJoin(personId: string, churchIds: string[]): Promise
     .select("church_id")
     .where("person_id", "=", personId)
     .where("church_id", "in", [...fees.keys()])
+    .where("kind", "=", "join")
     .where("status", "=", "success")
     .where("refunded_at", "is", null)
     .execute();

@@ -2,11 +2,11 @@
 // Making a course: basics, lessons, rules, certificate and review.
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { COURSE_FORMATS, COURSE_FORMAT_LABEL, LESSON_KINDS, LESSON_KIND_LABEL, type CertDesignDto, type CourseDto, type CourseFormat, type CourseListDto, type LessonDto, type LessonKind, type LibraryFileDto, type LibraryScope, type QuizQuestion, type ResourceListDto, type TeachHomeDto } from "@daveup/shared";
+import { naira, COURSE_FORMATS, COURSE_FORMAT_LABEL, LESSON_KINDS, LESSON_KIND_LABEL, type CertDesignDto, type CourseDto, type CourseFormat, type CourseListDto, type LessonDto, type LessonKind, type LibraryFileDto, type LibraryScope, type QuizQuestion, type ResourceListDto, type TeachHomeDto } from "@daveup/shared";
 import { api, useApi } from "@/lib/api";
 import { Details, byModule, finishRule } from "../Academy";
 import { Area, Box, Btn, Check, Go, Input, KIND_ICON, Row, Select, Sub, TextBtn, TextLink, plural, useMsg } from "../kit";
-import { FileBtn, Save, T, WithCourse, dayPart, localIso, timePart } from "./common";
+import { FileBtn, Save, SaleFields, useSale, T, WithCourse, dayPart, localIso, timePart } from "./common";
 
 const put = (id: string, body: object) => api<CourseDto>(`/training/${id}`, { method: "PUT", body });
 
@@ -40,7 +40,7 @@ function BasicsForm({ c }: { c: CourseDto | null }) {
       return "Draft saved.";
     });
   return (
-    <Sub back={c ? `${T}/${c.id}` : T} eyebrow="Step 1 of 5 · Basics" title={c ? "Basics" : "New course"}>
+    <Sub back={c ? `${T}/${c.id}` : T} eyebrow="Step 1 of 6 · Basics" title={c ? "Basics" : "New course"}>
       {both && <Select label="Who is it for" value={scope} options={[["org", home.data!.orgName ?? "My organization"], ["daveup", "Every organization on DaveUp"]]} onChange={(e) => setScope(e.target.value as LibraryScope)} />}
       <Input label="Course title" maxLength={160} placeholder="e.g. Prayer for Leaders" value={title} onChange={(e) => setTitle(e.target.value)} />
       <Area label="Short description" rows={3} maxLength={2000} placeholder="What is this course about?" value={summary} onChange={(e) => setSummary(e.target.value)} />
@@ -65,7 +65,7 @@ export function Lessons({ id }: { id: string }) {
   return (
     <WithCourse id={id} title="Lessons">
       {(c) => (
-        <Sub back={`${T}/${id}`} eyebrow="Step 2 of 5 · Curriculum" title="Lessons">
+        <Sub back={`${T}/${id}`} eyebrow="Step 2 of 6 · Curriculum" title="Lessons">
           {byModule(c.lessons).map(([name, ls], i) => (
             <div key={i} style={{ display: "contents" }}>
               <h2>{name || "Lessons"}</h2>
@@ -158,7 +158,7 @@ function LessonForm({ c, l, kind, module }: { c: CourseDto; l: LessonDto | null;
   const back = `${T}/${c.id}/lessons`;
   const m = useMsg();
   const lib = useApi<ResourceListDto>(kind === "video" ? "/resources" : null);
-  const videos = lib.data?.resources.filter((r) => r.scope === c.scope && (r.kind === "video" || r.file?.mime.startsWith("video/"))) ?? [];
+  const videos = lib.data?.resources.filter((r) => !r.locked && r.scope === c.scope && r.type === "Video") ?? [];
   const [title, setTitle] = useState(l?.title ?? "");
   const [body, setBody] = useState(l?.body ?? "");
   const [mod, setMod] = useState(l?.module ?? module ?? c.lessons.at(-1)?.module ?? "");
@@ -168,6 +168,7 @@ function LessonForm({ c, l, kind, module }: { c: CourseDto; l: LessonDto | null;
   const [url, setUrl] = useState(l?.videoUrl ?? "");
   const [source, setSource] = useState<Source>(l?.videoUrl ? "link" : "upload");
   const [rights, setRights] = useState(!!l);
+  const [preview, setPreview] = useState(l?.preview ?? false);
   const [due, setDue] = useState(l?.assignment?.due ?? "");
   const [live, setLive] = useState({ on: l?.live ? dayPart(l.live.startsAt) : "", at: l?.live ? timePart(l.live.startsAt) : "", minutes: String(l?.live?.minutes ?? 45), host: l?.live?.host ?? "", link: l?.live?.link ?? "" });
   const [qs, setQs] = useState<QuizQuestion[]>((l?.quiz?.questions ?? []).map((q) => ({ text: q.text, options: q.options, correct: q.correct ?? 0, why: q.why ?? "" })));
@@ -185,7 +186,7 @@ function LessonForm({ c, l, kind, module }: { c: CourseDto; l: LessonDto | null;
   const save = () =>
     m.run(async () => {
       const payload = {
-        kind, title, body, module: mod.trim(), transcript,
+        kind, title, body, module: mod.trim(), transcript, preview,
         minutes: Number(minutes) > 0 ? Math.round(Number(minutes)) : null,
         videoUrl: kind === "video" && source === "link" ? url.trim() : null,
         fileId: (kind === "video" && source !== "link") || kind === "reading" ? (file?.id ?? null) : null,
@@ -267,6 +268,7 @@ function LessonForm({ c, l, kind, module }: { c: CourseDto; l: LessonDto | null;
           <div className="rs-sm">Only the learner and the course instructors can read submissions.</div>
         </>
       )}
+      {c.sale && (kind === "video" || kind === "reading") && <Check on={preview} set={setPreview}>Free preview for people who have not bought the course</Check>}
       {m.view}
       <Save ready={state[kind][0]} busy={m.busy} need={state[kind][1]} onClick={() => void save()}>{l ? "Save changes" : kind === "quiz" ? "Save quiz" : kind === "live" ? "Save session" : kind === "assignment" ? "Save assignment" : "Add lesson"}</Save>
       {l && <TextBtn disabled={m.busy} style={{ color: "var(--er)" }} onClick={remove}>Delete lesson</TextBtn>}
@@ -368,12 +370,12 @@ function RulesForm({ c }: { c: CourseDto }) {
   const save = (then: boolean) =>
     m.run(async () => {
       await put(c.id, { rules: r, requiresId: pre || null });
-      if (then) router.push(`${T}/${c.id}/certificate`);
+      if (then) router.push(`${T}/${c.id}/price`);
       return "Draft saved.";
     });
   const others = (list.data?.courses ?? []).filter((x) => x.id !== c.id && x.state !== "archived");
   return (
-    <Sub back={`${T}/${c.id}/lessons`} eyebrow="Step 3 of 5 · Enrolment and completion" title="Rules">
+    <Sub back={`${T}/${c.id}/lessons`} eyebrow="Step 3 of 6 · Enrolment and completion" title="Rules">
       <div className="rs-sm">{c.scope === "org" ? "Members of your organization can enrol." : "Members of every organization can enrol."}</div>
       <Select label="Required first" value={pre} options={[["", "None"], ...others.map((x): [string, string] => [x.id, x.title])]} onChange={(e) => setPre(e.target.value)} />
       {on("approve", "Approve each request to enrol")}
@@ -387,12 +389,39 @@ function RulesForm({ c }: { c: CourseDto }) {
       <div className="rs-sm">A course requirement never stops someone joining a group or serving.</div>
       <Btn kind="line" disabled={m.busy} onClick={() => void save(false)}>Save draft</Btn>
       {m.view}
-      <Save ready={r.lessons || r.quiz || r.live || r.assignment || r.sessions > 0} busy={m.busy} need="Choose at least one thing to complete." onClick={() => void save(true)}>Continue to certificate</Save>
+      <Save ready={r.lessons || r.quiz || r.live || r.assignment || r.sessions > 0} busy={m.busy} need="Choose at least one thing to complete." onClick={() => void save(true)}>Continue to price</Save>
     </Sub>
   );
 }
 
-// ---- Step 4: certificate ----
+// ---- Step 4: price ----
+
+export function CoursePrice({ id }: { id: string }) {
+  return <WithCourse id={id} title="Price">{(c) => <PriceForm c={c} />}</WithCourse>;
+}
+function PriceForm({ c }: { c: CourseDto }) {
+  const router = useRouter();
+  const m = useMsg();
+  const p = useSale(c.sale);
+  const save = (then: boolean) =>
+    m.run(async () => {
+      // An untouched price is not sent, so saving works even when the organization cannot charge any more.
+      if (p.changed) await put(c.id, { sale: p.value });
+      if (then) router.push(`${T}/${c.id}/certificate`);
+      return "Draft saved.";
+    });
+  return (
+    <Sub back={`${T}/${c.id}/rules`} eyebrow="Step 4 of 6 · Free or paid" title="Price">
+      {c.scope === "daveup" ? <Box>DaveUp courses are free for every organization.</Box> : <SaleFields s={p} label="Course access" />}
+      {p.paid && c.rules.approve && <Box>People who buy a course are enrolled straight away. Turn off “Approve each request to enrol” under Rules first.</Box>}
+      <Btn kind="line" disabled={m.busy || !p.ready} onClick={() => void save(false)}>Save draft</Btn>
+      {m.view}
+      <Save ready={p.ready && !(p.paid && c.rules.approve)} busy={m.busy} need={p.need} onClick={() => void save(true)}>Continue to certificate</Save>
+    </Sub>
+  );
+}
+
+// ---- Step 5: certificate ----
 
 export function CourseCertificate({ id }: { id: string }) {
   return <WithCourse id={id} title="Certificate">{(c) => <CertForm c={c} />}</WithCourse>;
@@ -411,7 +440,7 @@ function CertForm({ c }: { c: CourseDto }) {
     });
   const def = designs.data?.find((d) => d.isDefault);
   return (
-    <Sub back={`${T}/${c.id}/rules`} eyebrow="Step 4 of 5 · Certificate" title="Certificate">
+    <Sub back={`${T}/${c.id}/price`} eyebrow="Step 5 of 6 · Certificate" title="Certificate">
       <Check on={give} set={setGive}>Give a certificate on completion</Check>
       {give && (
         <>
@@ -426,7 +455,7 @@ function CertForm({ c }: { c: CourseDto }) {
   );
 }
 
-// ---- Step 5: review ----
+// ---- Step 6: review ----
 
 export function Review({ id }: { id: string }) {
   const home = useApi<TeachHomeDto>("/teach");
@@ -452,7 +481,7 @@ export function Review({ id }: { id: string }) {
         const row = (ok: boolean) => ({ tag: ok ? "OK" : "To do", tone: ok ? ("ok" as const) : ("wn" as const) });
         const publish = () => m.run(async () => setDone(await api<CourseDto>(`/training/${id}/action`, { method: "POST", body: { action: "publish" } })));
         return (
-          <Sub back={`${T}/${id}/certificate`} eyebrow="Step 5 of 5 · Check and publish" title="Review">
+          <Sub back={`${T}/${id}/certificate`} eyebrow="Step 6 of 6 · Check and publish" title="Review">
             {c.state === "returned" && c.reviewNote && (
               <Box>
                 <div className="rs-eye" style={{ color: "var(--wn)" }}>From the administrator</div>
@@ -462,6 +491,7 @@ export function Review({ id }: { id: string }) {
             <Row icon="reading" title="Basics" sub={c.summary ? "Title and description added" : "Add a short description"} {...row(!!c.summary)} href={`${T}/${id}/basics`} />
             <Row icon="cap" title="Lessons" sub={has ? [c.lessons.length > 0 && plural(c.lessons.length, "lesson"), c.intakes.length > 0 && plural(c.intakes.length, "intake")].filter(Boolean).join(" · ") : "Add a lesson or an intake"} {...row(has)} href={`${T}/${id}/lessons`} />
             <Row icon="rules" title="Rules" sub={finishRule(c) || "Nothing in this course counts towards finishing yet"} {...row(!!finishRule(c))} href={`${T}/${id}/rules`} />
+            <Row icon="lock" title="Price" sub={c.sale ? `${naira(c.sale.amountKobo)} · ${c.sale.accessMonths ? `Access for ${c.sale.accessMonths} months` : "No end date"}` : "Free"} {...row(true)} href={`${T}/${id}/price`} />
             <Row icon="award" title="Certificate" sub={c.certificate ? "Given on completion" : "No certificate"} {...row(true)} href={`${T}/${id}/certificate`} />
             <Go href={`${T}/${id}/preview`} kind="line">Preview as a learner</Go>
             {live ? (
@@ -504,7 +534,7 @@ export function Approve({ id }: { id: string }) {
           <Sub back={`${T}/instructors`} eyebrow="Administrator" title="Course approval">
             <Box>
               <div className="rs-lead">{c.title}</div>
-              <div>Instructor: {c.instructor} · {plural(c.lessonCount, "lesson")}</div>
+              <div>Instructor: {c.instructor} · {plural(c.lessonCount, "lesson")} · {c.sale ? naira(c.sale.amountKobo) : "Free"}</div>
               <div className="rs-mut">Rights confirmed by the instructor</div>
             </Box>
             <Go href={`${T}/${id}/preview`} kind="line">Preview course</Go>

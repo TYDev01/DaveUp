@@ -1,5 +1,5 @@
 "use client";
-// Payments to join: who paid, and recording refunds the organization made.
+// Payments from members (joining, courses, Library items): who paid, and recording refunds the organization made.
 import { useState } from "react";
 import { naira, type AccessSaleDto, type AccessSalesDto } from "@daveup/shared";
 import { ConsoleScreen } from "@/components/ConsoleShell";
@@ -27,12 +27,12 @@ export default function Payments() {
 
   return (
     <ConsoleScreen narrow>
-      <TopBar back="/admin/access" title="Payments to join" />
-      <H1 sub="Paid to your organization's own bank account through Paystack.">Payments to join</H1>
+      <TopBar back="/admin/access" title="Payments" />
+      <H1 sub="Paid to your organization's own bank account through Paystack.">Payments from members</H1>
       <ErrorText>{res.error?.message}</ErrorText>
       {d && d.sales.length === 0 && (
         <Card>
-          <p className="text-[15px] text-ink-muted">No one has paid to join yet.</p>
+          <p className="text-[15px] text-ink-muted">No one has paid yet.</p>
         </Card>
       )}
       {d && d.sales.length > 0 && (
@@ -57,11 +57,18 @@ export default function Payments() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[16px] font-semibold text-ink">{s.fullName}</p>
+                      <p className="break-words text-[14px] text-ink">{s.item}</p>
                       <p className="break-words text-[13px] text-ink-muted">
-                        {fmtDate(s.paidAt)} · to account ending {s.payoutLast4} · {s.reference}
+                        {fmtDate(s.paidAt)} · to account ending {s.payoutLast4}{s.accessUntil ? ` · access until ${fmtDate(s.accessUntil)}` : ""} · {s.reference}
                       </p>
-                      {(s.declined || s.paidTwice) && (
-                        <p className="mt-1 text-[14px] font-semibold text-warn">{s.declined ? "You declined their request. Check whether to refund them." : "Paid more than once. Check whether to refund one."}</p>
+                      {(s.declined || s.paidTwice || s.removed) && (
+                        <p className="mt-1 text-[14px] font-semibold text-warn">
+                          {s.declined
+                            ? "You declined their request. Check whether to refund them."
+                            : s.paidTwice
+                              ? "Paid more than once. Check whether to refund one."
+                              : "What they bought has been removed. Check whether to refund them."}
+                        </p>
                       )}
                       {s.refundedAt && (
                         <p className="mt-1 break-words text-[14px] text-ink-muted">
@@ -82,7 +89,7 @@ export default function Payments() {
                   {asking === s.id && (
                     <form className="mt-3 rounded-2xl border border-surface-line bg-surface p-4" onSubmit={(e) => (e.preventDefault(), void refunded(s))}>
                       <p className="mb-3 text-[14px] text-ink">
-                        DaveUp does not hold this money, so it cannot send it back. Return it from your bank account first, then record it here. {s.fullName} will be told. This does not remove them from your organization.
+                        DaveUp does not hold this money, so it cannot send it back. Return it from your bank account first, then record it here. {s.fullName} will be told. {s.kind === "join" ? "This does not remove them from your organization." : `${s.item} closes for them as soon as you record it.`}
                       </p>
                       <Field label="Reason" hint={`${s.fullName} sees this.`}>
                         <input className={inputClass} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
