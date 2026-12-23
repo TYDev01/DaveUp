@@ -354,7 +354,7 @@ async function attend(tx: Tx, s: { id: string; course_id: string; lesson_id: str
 }
 
 /** Give places that opened up to the people who have waited longest. */
-async function promoteWaiting(tx: Tx, intakeId: string) {
+export async function promoteWaiting(tx: Tx, intakeId: string) {
   const i = await tx.selectFrom("course_intake").select("places").where("id", "=", intakeId).forUpdate().executeTakeFirst();
   if (!i) return;
   const taken = await tx.selectFrom("course_enrolment").select((e) => e.fn.countAll<string>().as("n")).where("intake_id", "=", intakeId).where("status", "in", ["enrolled", "completed"]).executeTakeFirstOrThrow();

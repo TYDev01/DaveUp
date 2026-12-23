@@ -2,7 +2,8 @@
 //
 // - S3-compatible object storage (Cloudflare R2, AWS S3, Backblaze B2): the
 //   browser uploads straight to the bucket with a short-lived signed URL, and
-//   downloads are redirects to a signed URL. The API never holds file bytes.
+//   downloads are redirects to a signed URL. File bytes only pass through the
+//   API when someone downloads a copy of all their data.
 // - Local folder: development only. Uploads and downloads go through the API.
 //
 // Object keys are made from ids only (church/conversation/file), never from
@@ -11,7 +12,7 @@ import { createHash, createHmac } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { config } from "../config";
 
@@ -39,6 +40,8 @@ export interface Storage {
   /** Stored size in bytes, or null if nothing is stored there. */
   size(key: string): Promise<number | null>;
   remove(key: string): Promise<void>;
+  /** The stored bytes, or null if nothing is stored there. */
+  open(key: string): Promise<Readable | null>;
 }
 
 // ---------- S3 (AWS Signature Version 4, query-string signing) ----------
@@ -126,6 +129,16 @@ class S3Storage implements Storage {
     const res = await fetch(presignS3(this.o, "DELETE", key, 60), { method: "DELETE", signal: AbortSignal.timeout(10_000) });
     if (!res.ok && res.status !== 404) throw new Error(`Storage DELETE failed: HTTP ${res.status}`);
   }
+
+  async open(key: string): Promise<Readable | null> {
+    // Only the answer is timed: the bytes go at the speed of the person's connection.
+    const slow = new AbortController();
+    const timer = setTimeout(() => slow.abort(), 15_000);
+    const res = await fetch(presignS3(this.o, "GET", key, DOWNLOAD_TTL_SECONDS), { signal: slow.signal }).finally(() => clearTimeout(timer));
+    if (res.status === 404) return null;
+    if (!res.ok || !res.body) throw new Error(`Storage GET failed: HTTP ${res.status}`);
+    return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
+  }
 }
 
 // ---------- Local folder (development) ----------
@@ -179,6 +192,10 @@ export class LocalStorage implements Storage {
     } catch {
       return null;
     }
+  }
+
+  async open(key: string): Promise<Readable | null> {
+    return (await this.size(key)) === null ? null : this.read(key);
   }
 
   async remove(key: string): Promise<void> {

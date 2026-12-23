@@ -126,6 +126,7 @@ export default function Settings() {
         <div className="divide-y divide-surface-line">
           <Row href="/profile" title={me!.person.fullName} sub={contactsOf(me!.person)} />
           <Row title="Role" sub="Administrator" />
+          <Row href="/account/data" title="Your data" sub="Download a copy, or delete your account" />
         </div>
         <div className="mt-3 border-t border-surface-line pt-4">
           <NotifyToggle me={me!} />

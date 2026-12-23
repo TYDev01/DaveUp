@@ -165,7 +165,7 @@ export async function pushDueAnnouncements(): Promise<number> {
   for (const a of due.rows) {
     const people = await sql<{ id: string }>`
       select p.id from person p, announcement a
-      where a.id = ${a.id} and ${storedMatch(sql`p.id`)}`.execute(ownerDb);
+      where a.id = ${a.id} and p.deleted_at is null and ${storedMatch(sql`p.id`)}`.execute(ownerDb);
     await queuePush(
       ownerDb,
       people.rows.map((p) => p.id),
@@ -222,7 +222,7 @@ export async function announcementRoutes(app: FastifyInstance): Promise<void> {
   app.post("/staff/announcements/reach", async (req): Promise<{ people: number }> => {
     await requireStaff(req, "draft", "approve");
     const audience = parse(AnnouncementAudienceSchema, req.body);
-    const r = await sql<{ n: number }>`select count(*)::int as n from person p where ${draftMatch(sql`p.id`, audience)}`.execute(ownerDb);
+    const r = await sql<{ n: number }>`select count(*)::int as n from person p where p.deleted_at is null and ${draftMatch(sql`p.id`, audience)}`.execute(ownerDb);
     return { people: r.rows[0]?.n ?? 0 };
   });
 

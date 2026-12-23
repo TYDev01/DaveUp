@@ -77,12 +77,14 @@ function Blocked() {
   );
 }
 import { useGuard, useSession } from "@/lib/session";
+import { hasOrganization } from "@/components/nav";
 import { contactsOf } from "@/lib/labels";
 import { NotifyToggle } from "@/components/EmailSettings";
 
 
 export default function Account() {
-  const { me, ready } = useGuard();
+  // Works without an organization too ("Just me", or waiting for approval).
+  const { me, ready } = useGuard("person");
   if (!ready || !me) return <Loading />;
   return <AccountBody me={me} />;
 }
@@ -92,16 +94,17 @@ function AccountBody({ me }: { me: MeDto }) {
   const { reload } = useSession();
   const { busy, run } = useAction();
   const pic = useAvatarPicker(me);
-  const m = me.membership!;
+  const member = hasOrganization(me);
+  const m = member ? me.membership! : null;
 
   return (
     <Screen nav narrow>
-      <TopBar back="/tools" title="Account" />
+      <TopBar back={member ? "/tools" : undefined} title="Account" />
       <div className="mb-5 flex items-center gap-4">
         <AvatarButton me={me} pic={pic} size={64} />
         <div className="min-w-0">
           <p className="truncate font-display text-[28px] font-extrabold leading-tight text-ink">{me.person.fullName}</p>
-          <p className="truncate text-[16px] text-ink-muted">{m.churchName}</p>
+          <p className="truncate text-[16px] text-ink-muted">{m?.churchName ?? "Personal use"}</p>
           <p className="mt-0.5 text-[14px] font-semibold">
             <button type="button" onClick={pic.choose} disabled={pic.busy} className="text-brand hover:underline disabled:opacity-50">
               {pic.has ? "Change photo" : "Add photo"}
@@ -119,27 +122,33 @@ function AccountBody({ me }: { me: MeDto }) {
         </div>
         {pic.ui}
       </div>
-      <div className="mb-5 flex flex-wrap gap-2">
-        {[m.isAdmin ? "Administrator" : null, me.disciplerStatus === "approved" ? "Discipler" : "Disciple", m.department].filter(Boolean).map((t) => (
-          <span key={t as string} className="rounded-xl bg-brand-soft px-3 py-1.5 text-[15px] font-bold text-ink">
-            {t}
-          </span>
-        ))}
-      </div>
+      {m && (
+        <div className="mb-5 flex flex-wrap gap-2">
+          {[m.isAdmin ? "Administrator" : null, me.disciplerStatus === "approved" ? "Discipler" : "Disciple", m.department].filter(Boolean).map((t) => (
+            <span key={t as string} className="rounded-xl bg-brand-soft px-3 py-1.5 text-[15px] font-bold text-ink">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
       <Card className="mb-4">
         <div className="divide-y divide-surface-line">
           <Row href="/profile" title={me.person.fullName} sub={contactsOf(me.person) || "Add an email in your profile"} />
-          <Row title={m.churchName} sub={`${m.churchCity}${m.department ? ` · ${m.department}` : ""}${m.isAdmin ? " · Administrator" : ""}`} />
-          <Row
-            href="/discipler-request"
-            title="Discipler status"
-            sub={me.disciplerStatus === "approved" ? "Approved" : me.disciplerStatus === "requested" ? "Waiting for approval" : "Not a discipler"}
-          />
+          {m && (
+            <>
+              <Row title={m.churchName} sub={`${m.churchCity}${m.department ? ` · ${m.department}` : ""}${m.isAdmin ? " · Administrator" : ""}`} />
+              <Row
+                href="/discipler-request"
+                title="Discipler status"
+                sub={me.disciplerStatus === "approved" ? "Approved" : me.disciplerStatus === "requested" ? "Waiting for approval" : "Not a discipler"}
+              />
+            </>
+          )}
           <Row href="/purchases" title="Purchases and receipts" sub="What you have paid your organizations" />
           {me.person.staff && <Row href="/staff" title="DaveUp staff console" sub="Organizations, verification and staff access" />}
         </div>
       </Card>
-      <Organizations me={me} />
+      {me.memberships.length > 0 && <Organizations me={me} />}
       <Card className="mb-4">
         <ThemeSetting />
       </Card>
@@ -152,6 +161,7 @@ function AccountBody({ me }: { me: MeDto }) {
       <Blocked />
       <Card className="mb-4">
         <div className="divide-y divide-surface-line">
+          <Row href="/account/data" title="Your data" sub="Download a copy, or delete your account" />
           <Row href="/privacy" title="Privacy Policy" sub="How your data is used" />
           <Row href="/terms" title="Terms and Conditions" sub="Using DaveUp" />
         </div>

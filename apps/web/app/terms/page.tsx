@@ -118,7 +118,7 @@ const SECTIONS: LegalSection[] = [
     title: "Ending your use",
     body: (
       <p>
-        You can stop using DaveUp at any time and ask us to delete your account at support@daveup.app. Administrators can cancel their organization&apos;s plan in Plan and billing. We may suspend or close accounts or organizations that seriously or repeatedly break these terms; where we can, we warn first.
+        You can stop using DaveUp at any time and delete your account in Account settings, under Your data. It is deleted 14 days after you ask, and you can change your mind until then. If you are the only administrator of an organization with other members, make someone else an administrator first. Administrators can cancel their organization&apos;s plan in Plan and billing. We may suspend or close accounts or organizations that seriously or repeatedly break these terms; where we can, we warn first.
       </p>
     ),
   },
@@ -152,7 +152,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms and Conditions"
-      updated="28 November 2026"
+      updated="23 December 2026"
       summary={["One person, one account.", "Paid plans are per leader. Cancel any time.", "Your journals and private notes stay yours.", "Be kind and lawful. You can block anyone."]}
       sections={SECTIONS}
       other={{ href: "/privacy", label: "Privacy Policy" }}

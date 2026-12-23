@@ -31,6 +31,8 @@ export interface PersonDto {
   preferredName: string | null;
   /** Pastor, Dr, Deaconess and so on. */
   title: string | null;
+  /** When this account will be deleted; null unless they asked for it. */
+  deletionDueAt: string | null;
 }
 
 /** Profile pictures: the app crops to a square and shrinks to AVATAR_SIZE before upload. */

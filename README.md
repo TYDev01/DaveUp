@@ -454,6 +454,20 @@ The same organizations can sell their own courses and Library items, paid into t
 - **Protecting buyers:** something with current buyers can't be deleted or unpublished (`HAS_BUYERS`). Close or archive the course, or take the Library item off sale (`PUT /resources/:id/off-sale`), which hides it from everyone but its buyers.
 - **When the plan or verification ends,** nothing new can be bought. Buyers keep what they have, and paid items stay locked to everyone else.
 
+### Your data: download and delete (migration 0043)
+
+Anyone signed in can do both at `/account/data` (from Account settings, Tools or the console's Settings), also with no organization.
+
+- **Download:** `GET /me/export` sends a ZIP with pages to read, the same as JSON, and the person's own files. It has what they wrote and what is recorded about them, not other people's messages, answers or notes. At most 5 an hour. It is written as it is sent, so nothing is stored.
+- **Delete:** they type DELETE and enter a code sent to their verified email (or their phone, when SMS codes are on). The account is deleted 14 days later (`DELETION_WAIT_DAYS`). It works as usual until then, with a notice on every screen and **Keep my account**. They are emailed when they ask, 3 days before, if they keep it, and when it is done.
+- **What must be settled first:** an only administrator of an organization with other members makes someone else an administrator; the owner of a network hands it over; DaveUp staff lose their staff role. This is checked again on the day. If something is in the way, deletion moves by 7 days and the person is told.
+- **Erased:** profile, sign-in details, journal and files, goals, assessments and plans about them, reflections, course work, certificates, support messages, and the projects, boards and notes they own. Their name is also removed from messages like "Ada joined", mentions, and other people's Activity.
+- **Kept, as "Former member":** messages and files in chats, what they made for an organization, attendance, payments, safety reports, the audit log, and what they answered about people they discipled. The emptied `person` row stays because these point to it.
+- **An organization with nobody else in it** closes: it is unlisted, its join code changes, and its plan is not renewed.
+- **A new table with a person in it** must say what happens to it: `account.test.ts` fails until it is erased in `modules/account.ts` or listed as kept. Add it to `modules/account-export.ts` too.
+
+The work is done by the clock (`deleteDue`), one account per transaction. If storage is down, nothing is saved and it is tried again.
+
 ### Network (migration 0033)
 
 A Network puts several organizations under one owner with one pool of leader seats. DaveUp staff put the owner on the Network plan (Talk to us); its leader seats are the pool, and 0 means no limit. The owner's administrators manage it at `/admin/network`; it also appears in the console sidebar for Network organizations and on Plan and billing.
@@ -624,6 +638,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Health | `GET /health`, `GET /ready` |
 | Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/logout` |
 | Me and church | `GET/PATCH /me` (name, `notifyEmail`), `POST /me/email/request`, `POST /me/email/verify`, `PATCH /me/participation`, `POST /churches`, `GET /church`, `GET /churches/lookup?code=`, `POST /churches/join`, `GET /members/search?q=` |
+| Your data | `GET /me/data`, `GET /me/export`, `POST /me/deletion/code`, `POST/DELETE /me/deletion` |
 | Disciplers | `POST /discipler-status/request`, `GET /disciplers` |
 | Admin | `GET /admin/overview`, `GET /admin/approvals`, `GET /admin/members`, `GET/PATCH /admin/members/:id`, `POST /admin/members/:id/{approve,reject,remove}`, `POST /admin/discipler-status/:id/{approve,reject,suspend,revoke,reinstate}`, `POST /admin/relationships` (suggest a discipler), `POST /admin/relationships/:id/withdraw`, `GET /admin/report?days=&spaceId=` |
 | Relationships | `GET /relationships`, `GET /relationships/:id`, `POST /relationships`, `POST /relationships/:id/{accept,decline,end}` |
@@ -662,7 +677,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/disciplers`, `/invite`, `/discipler-request` | Choose a discipler, invite someone, ask for discipler status |
 | `/relationships/[id]` | Request, baseline, then the Results, Growth plan and Meetings tabs (`#plan`, `#meetings`) |
 | `/assessments`, `/assessments/[id]` | Assessments hub and the question flow |
-| `/account` | Member account |
+| `/account`, `/account/data` | Account settings; download your data or delete your account |
 | `/messages`, `/messages/[id]`, `/messages/[id]/thread/[messageId]` | Spaces: the list beside the open conversation or thread (phones show one at a time) |
 | `/messages/spaces/[id]`, `/messages/channels/[id]`, `/messages/browse` | A space's home (with `/requests` for leaders), a channel's topics, and spaces to join |
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |

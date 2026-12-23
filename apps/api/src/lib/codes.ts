@@ -1,4 +1,5 @@
-// One-time codes for sign-in (phone or email) and for confirming a new email.
+// One-time codes for sign-in (phone or email), and for confirming a new email
+// or deleting the account.
 // Codes are stored only as an HMAC, expire, allow a few attempts, and are
 // rate-limited per destination.
 import { EMAIL_OTP_TTL_SECONDS, OTP_MAX_ATTEMPTS, OTP_TTL_SECONDS } from "@daveup/shared";
@@ -10,7 +11,7 @@ const REQUESTS_PER_WINDOW = 5;
 const WINDOW_MINUTES = 15;
 
 export type Destination = { phone: string } | { email: string };
-export type Purpose = "signin" | "change_email";
+export type Purpose = "signin" | "change_email" | "delete_account";
 
 const key = (d: Destination, code: string) => ("phone" in d ? `${d.phone}:${code}` : `email:${d.email}:${code}`);
 

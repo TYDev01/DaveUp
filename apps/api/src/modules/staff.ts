@@ -134,7 +134,7 @@ export async function staffRoutes(app: FastifyInstance) {
         (select count(*) from church where status = 'unverified') as unverified,
         (select count(*) from church where status = 'verified') as verified,
         (select count(*) from church where status = 'suspended') as suspended,
-        (select count(*) from person) as people,
+        (select count(*) from person where deleted_at is null) as people,
         (select count(*) from membership where status = 'approved') as approved,
         (select count(*) from membership where status = 'pending') as pending,
         (select count(*) from conversation where kind = 'cell' and archived_at is null) as cells,
@@ -248,6 +248,7 @@ export async function staffRoutes(app: FastifyInstance) {
       .leftJoin("church as c", "c.id", "m.church_id")
       .leftJoin("staff_role as r", "r.id", "p.staff_role_id")
       .select(["p.id", "p.full_name", "p.email", "p.email_verified_at", "p.phone", "p.created_at", "r.id as role_id", "r.key as role_key", "r.name as role_name", "c.id as church_id", "c.name as church_name", "c.status as church_status", "m.is_admin"])
+      .where("p.deleted_at", "is", null)
       .orderBy("p.full_name")
       .limit(100);
     if (staff) {
