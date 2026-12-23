@@ -268,6 +268,7 @@ async function erase(tx: Tx, me: string): Promise<{ email: string | null; name: 
   // ---- Everything that is only theirs ----
   for (const [table, column] of ONLY_THEIRS) await run(sql`delete from ${sql.table(table)} where ${sql.ref(column)} = ${me}`);
   await run(sql`delete from person_block where blocker_id = ${me} or blocked_id = ${me}`);
+  await run(sql`delete from member_invite where email = ${p.email}`);
   await run(sql`delete from otp_challenge where person_id = ${me} or phone = ${p.phone} or email = ${p.email}`);
   await run(sql`update sales_lead_note set phone = null where author_id = ${me}`);
   // Community posts stay as "removed author" ones do.

@@ -9,6 +9,7 @@ import { DepartmentSchema, OrgProfileSchema, OrgRenameSchema, PLAN_NAME, SetupSt
 import { ownerDb, withTenant, type Tx } from "../db/pool";
 import { audit } from "../lib/audit";
 import { requireAdmin, requireAuth } from "../lib/context";
+import { newJoinCode } from "../lib/crypto";
 import { conflict, isUniqueViolation, notFound, parse } from "../lib/errors";
 import { insertCell } from "./cells";
 
@@ -129,6 +130,25 @@ export async function setupRoutes(app: FastifyInstance) {
     return { name };
   });
 
+  /** A new organization code. The old code, and links and QR codes with it, stop working at once. Members and requests stay. */
+  app.post("/admin/organization/code", async (req): Promise<{ joinCode: string }> => {
+    const ctx = await requireAdmin(req);
+    const churchId = ctx.membership.churchId;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const joinCode = newJoinCode();
+      try {
+        await ownerDb.transaction().execute(async (tx) => {
+          await tx.updateTable("church").set({ join_code: joinCode }).where("id", "=", churchId).execute();
+          await audit(tx, { churchId, actorId: ctx.personId, action: "church.code_changed", targetType: "church", targetId: churchId });
+        });
+        return { joinCode };
+      } catch (err) {
+        if (!isUniqueViolation(err, "church_join_code_key")) throw err;
+      }
+    }
+    throw new Error("Could not allocate an organization code");
+  });
+
   app.post("/admin/departments", async (req, reply): Promise<DepartmentDto> => {
     const ctx = await requireAdmin(req);
     const { name } = parse(DepartmentSchema, req.body);
@@ -136,6 +156,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const out = await withTenant(churchId, async (tx) => {
       try {
         const d = await tx.insertInto("department").values({ church_id: churchId, name, created_by: ctx.personId }).returning(["id", "name"]).executeTakeFirstOrThrow();
+        await audit(tx, { churchId, actorId: ctx.personId, action: "department.added", targetType: "department", targetId: d.id, data: { name: d.name } });
         return { ...d, members: 0 };
       } catch (err) {
         if (isUniqueViolation(err, "department_church_name_idx")) throw conflict("DEPARTMENT_EXISTS", `${name} is already on the list`);
@@ -150,7 +171,12 @@ export async function setupRoutes(app: FastifyInstance) {
   app.delete("/admin/departments/:id", async (req) => {
     const ctx = await requireAdmin(req);
     const { id } = parse(IdParam, req.params);
-    const gone = await withTenant(ctx.membership.churchId, (tx) => tx.deleteFrom("department").where("id", "=", id).returning("id").executeTakeFirst());
+    const churchId = ctx.membership.churchId;
+    const gone = await withTenant(churchId, async (tx) => {
+      const d = await tx.deleteFrom("department").where("id", "=", id).returning("name").executeTakeFirst();
+      if (d) await audit(tx, { churchId, actorId: ctx.personId, action: "department.removed", targetType: "department", targetId: id, data: { name: d.name } });
+      return d;
+    });
     if (!gone) throw notFound("Department not found");
     return { ok: true };
   });
@@ -189,6 +215,7 @@ export async function setupRoutes(app: FastifyInstance) {
         await insertCell(tx, churchId, ctx.personId, { name: name.trim(), leaderIds: [], memberIds: [] });
         cellsAdded++;
       }
+      if (departmentsAdded + cellsAdded > 0) await audit(tx, { churchId, actorId: ctx.personId, action: "church.structure_added", targetType: "church", targetId: churchId, data: { departments: departmentsAdded, cells: cellsAdded } });
       return { departmentsAdded, cellsAdded, skipped };
     });
   });

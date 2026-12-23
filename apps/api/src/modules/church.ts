@@ -18,6 +18,7 @@ import {
 import { ownerDb, withTenant } from "../db/pool";
 import { feesToJoin } from "../lib/access-fee";
 import { audit } from "../lib/audit";
+import { closeInvite, invitedTo } from "../lib/invites";
 import { newJoinCode } from "../lib/crypto";
 import { currentMembership, memberships, requireAdmin, requireAuth, requireMember, staffAccess, staffLocked, hasTwoFactor } from "../lib/context";
 import { badRequest, conflict, isUniqueViolation, notFound, parse } from "../lib/errors";
@@ -28,7 +29,7 @@ import { sendEmailCode } from "./auth";
 import { departmentNames } from "./setup";
 import { avatarVersionOf } from "./avatars";
 
-async function loadMe(personId: string, activeChurchId: string | null, personal = false): Promise<MeDto> {
+export async function loadMe(personId: string, activeChurchId: string | null, personal = false): Promise<MeDto> {
   const person = await ownerDb.selectFrom("person").select(["id", "full_name", "phone", "email", "email_verified_at", "notify_email", "birth_month", "birth_day", "birthday_visible", "preferred_name", "title", "wedding_on"]).where("id", "=", personId).executeTakeFirstOrThrow();
   const deletion = await ownerDb.selectFrom("account_deletion").select("due_at").where("person_id", "=", personId).executeTakeFirst();
   const all = await memberships(personId);
@@ -103,11 +104,11 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
 }
 
 /** Make this session look at one organization. */
-async function useOrganization(sessionId: string, churchId: string): Promise<void> {
+export async function useOrganization(sessionId: string, churchId: string): Promise<void> {
   await ownerDb.updateTable("session").set({ active_church_id: churchId, personal: false }).where("id", "=", sessionId).execute();
 }
 
-async function requireProfileName(personId: string): Promise<void> {
+export async function requireProfileName(personId: string): Promise<void> {
   const p = await ownerDb.selectFrom("person").select("full_name").where("id", "=", personId).executeTakeFirstOrThrow();
   if (!p.full_name) throw badRequest("PROFILE_INCOMPLETE", "Add your name first");
 }
@@ -121,23 +122,35 @@ async function ensureNotMember(personId: string, churchId: string): Promise<void
 /**
  * Ask to join an organization: pending until one of its administrators
  * approves. Where a fee is due, administrators are told when it is paid.
+ * Someone they invited by email is already approved, unless a fee is due.
  */
-async function requestToJoin(personId: string, churchId: string, body: { participation: Participation; department?: string }) {
+export async function requestToJoin(personId: string, churchId: string, body: { participation: Participation; department?: string }) {
   await ensureNotMember(personId, churchId);
   const me = await ownerDb.selectFrom("person").select("full_name").where("id", "=", personId).executeTakeFirstOrThrow();
   const fee = (await feesToJoin(personId, [churchId])).get(churchId);
   await withTenant(churchId, async (tx) => {
+    const invite = await invitedTo(tx, churchId, personId);
+    const direct = !!invite && !fee;
     try {
       await tx
         .insertInto("membership")
-        .values({ church_id: churchId, person_id: personId, status: "pending", participation: body.participation, department: body.department ?? null, access_fee_kobo: fee?.amountKobo ?? null })
+        .values({
+          church_id: churchId,
+          person_id: personId,
+          status: direct ? "approved" : "pending",
+          participation: body.participation,
+          department: body.department ?? invite?.department ?? null,
+          access_fee_kobo: fee?.amountKobo ?? null,
+          ...(direct ? { decided_at: new Date(), decided_by: invite.created_by } : {}),
+        })
         .execute();
     } catch (err) {
       if (isUniqueViolation(err, "membership_one_per_church")) throw conflict("ALREADY_MEMBER", "You have already asked to join this organization.");
       throw err;
     }
-    await audit(tx, { churchId, actorId: personId, action: "membership.requested", targetType: "person", targetId: personId });
-    if (!fee) await notify(tx, churchId, await churchAdminIds(tx), "admin.member_waiting", { name: me.full_name ?? "Someone" });
+    if (invite) await closeInvite(tx, invite.id, "accepted");
+    await audit(tx, { churchId, actorId: personId, action: direct ? "membership.accepted_invite" : "membership.requested", targetType: "person", targetId: personId });
+    if (!fee && !direct) await notify(tx, churchId, await churchAdminIds(tx), "admin.member_waiting", { name: me.full_name ?? "Someone" });
   });
 }
 
@@ -207,7 +220,11 @@ export async function churchRoutes(app: FastifyInstance) {
   app.put("/church/listing", async (req) => {
     const ctx = await requireAdmin(req);
     const { listed } = parse(z.object({ listed: z.boolean() }), req.body);
-    await ownerDb.updateTable("church").set({ listed }).where("id", "=", ctx.membership.churchId).execute();
+    const churchId = ctx.membership.churchId;
+    await ownerDb.transaction().execute(async (tx) => {
+      const changed = await tx.updateTable("church").set({ listed }).where("id", "=", churchId).where("listed", "!=", listed).returning("id").executeTakeFirst();
+      if (changed) await audit(tx, { churchId, actorId: ctx.personId, action: listed ? "church.listed" : "church.unlisted", targetType: "church", targetId: churchId });
+    });
     return { listed };
   });
 

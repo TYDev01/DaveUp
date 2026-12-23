@@ -3,6 +3,7 @@
 // Join page with the code filled in. Joining still needs an administrator's
 // approval; none of these grant a role.
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import qrcode from "qrcode-generator";
 import { Card, Eyebrow } from "@/components/ui";
 
@@ -111,6 +112,9 @@ export function InviteCard({ code, name }: { code: string; name: string }) {
         </div>
       </div>
       <p className="mt-4 text-[14px] text-ink-muted">Print the QR code or share the link in announcements. People who scan it sign in, find {name} ready to join, and wait for your approval. It never grants a role.</p>
+      <Link href="/admin/invites" className="mt-3 inline-block text-[15px] font-semibold text-brand hover:underline">
+        Invite people by email from a list
+      </Link>
     </Card>
   );
 }

@@ -62,7 +62,7 @@ export default function MemberDetail({ params }: { params: Promise<{ id: string 
             {contactsOf(m)}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {m.isAdmin && <span className="inline-flex items-center rounded-full bg-ink px-3 py-1 text-[13px] font-semibold text-white">Administrator</span>}
+            {m.isAdmin && <span className="inline-flex items-center rounded-full bg-ink px-3 py-1 text-[13px] font-semibold text-page">Administrator</span>}
             {m.disciplerStatus === "approved" && <Pill tone="red">Discipler</Pill>}
             {m.disciplerStatus === "suspended" && <Pill tone="amber">Discipler suspended</Pill>}
             {m.status === "pending" && <Pill tone="amber">Waiting for approval</Pill>}

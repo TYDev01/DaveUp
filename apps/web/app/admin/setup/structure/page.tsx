@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ORG_TYPE_INFO, plural, type DepartmentDto, type OrgSetupDto } from "@daveup/shared";
+import { ORG_TYPE_INFO, csvRows, plural, type DepartmentDto, type OrgSetupDto } from "@daveup/shared";
 import { ConsoleScreen } from "@/components/ConsoleShell";
 import { Button, Card, ErrorText, H1, Loading, TopBar, inputClass } from "@/components/ui";
 import { api, useAction, useApi } from "@/lib/api";
+import { readText } from "@/lib/files";
 import { useGuard } from "@/lib/session";
 
 const splitList = (s: string) =>
@@ -16,28 +17,8 @@ const splitList = (s: string) =>
 
 /** Reads a CSV with a "type" and a "name" column. Rows are departments or cells, in any of the organization types' words. */
 function readCsv(text: string, deptWords: string[], cellWords: string[]): { departments: string[]; cells: string[]; ignored: number } {
-  const rows = text
-    .replace(/^﻿/, "")
-    .split(/\r?\n/)
-    .filter((l) => l.trim());
-  const cellsOf = (line: string) => {
-    const out: string[] = [];
-    let cur = "";
-    let quoted = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i]!;
-      if (quoted) {
-        if (ch === '"' && line[i + 1] === '"') (cur += '"'), i++;
-        else if (ch === '"') quoted = false;
-        else cur += ch;
-      } else if (ch === '"') quoted = true;
-      else if (ch === "," || ch === ";" || ch === "\t") (out.push(cur.trim()), (cur = ""));
-      else cur += ch;
-    }
-    out.push(cur.trim());
-    return out;
-  };
-  const header = cellsOf(rows[0] ?? "").map((h) => h.toLowerCase());
+  const rows = csvRows(text);
+  const header = (rows[0] ?? []).map((h) => h.toLowerCase());
   let typeCol = header.indexOf("type");
   let nameCol = header.indexOf("name");
   let body = rows.slice(1);
@@ -50,8 +31,7 @@ function readCsv(text: string, deptWords: string[], cellWords: string[]): { depa
   const departments: string[] = [];
   const cells: string[] = [];
   let ignored = 0;
-  for (const line of body) {
-    const c = cellsOf(line);
+  for (const c of body) {
     const type = (c[typeCol] ?? "").toLowerCase().replace(/s$/, "");
     const name = (c[nameCol] ?? "").slice(0, 60);
     if (!name) continue;
@@ -110,7 +90,7 @@ export default function Structure() {
       setError("Save the spreadsheet as CSV first (File, Download or Save as, CSV), then upload that file.");
       return;
     }
-    const r = readCsv(await f.text(), DEPT_WORDS, CELL_WORDS);
+    const r = readCsv(await readText(f), DEPT_WORDS, CELL_WORDS);
     if (r.departments.length + r.cells.length === 0) {
       setError(`No ${depts.toLowerCase()} or ${cellsWord.toLowerCase()} found. Use the template: a "type" column (${w.department.toLowerCase()} or ${w.cell.toLowerCase()}) and a "name" column.`);
       return;
