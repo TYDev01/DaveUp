@@ -365,6 +365,7 @@ describe("DaveUp staff", () => {
     await ownerDb.updateTable("person").set({ staff_role_id: staffRole() }).where("id", "=", staff.personId).execute();
     expect((await call(grace.admin.token, "POST", `/staff/churches/${grace.churchId}/plan`, { plan: "campus" })).status).toBe(403);
     const until = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+    await ownerDb.updateTable("church").set({ status: "verified" }).where("id", "=", grace.churchId).execute();
     const r = await call(staff.token, "POST", `/staff/churches/${grace.churchId}/plan`, { plan: "campus", seats: 10, memberPacks: 2, until, note: "Pilot" });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: "granted", plan: "campus", grantedNote: "Pilot", limits: { disciplers: 10, disciples: 144 } });
@@ -523,8 +524,27 @@ describe("coupons for chosen plans, saved codes, grants and sales leads (migrati
     expect((await call(org.admin.token, "PUT", "/billing/coupon", { code: null })).body.savedCoupon).toBeNull();
   });
 
+  it("starts Campus only for a verified fellowship", async () => {
+    const org = await church("New Fellowship", []);
+    const set = (body: object) => call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, body);
+    const status = (s: "unverified" | "verified") => ownerDb.updateTable("church").set({ status: s }).where("id", "=", org.churchId).execute();
+    await status("unverified");
+    const no = await set({ plan: "campus", seats: 10 });
+    expect(no.status).toBe(409);
+    expect(no.body.error.code).toBe("NEEDS_VERIFICATION");
+    expect((await call(org.admin.token, "GET", "/billing")).body.plan).toBe("basic");
+    // Other plans don't need it.
+    expect((await set({ plan: "pro", seats: 5 })).status).toBe(200);
+    await status("verified");
+    expect((await set({ plan: "campus", seats: 10 })).body.plan).toBe("campus");
+    // Already on Campus: seats can still be changed while it is checked again.
+    await status("unverified");
+    expect((await set({ plan: "campus", seats: 15 })).body.seats).toBe(15);
+  });
+
   it("marks a staff grant Billed or Complimentary", async () => {
     const org = await church("Agreement Church", []);
+    await ownerDb.updateTable("church").set({ status: "verified" }).where("id", "=", org.churchId).execute();
     const billed = await call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, { plan: "campus", seats: 10, billing: "billed", note: "Campus agreement" });
     expect(billed.body).toMatchObject({ status: "granted", plan: "campus", grantedBilled: true });
     const comp = await call(staff.token, "POST", `/staff/churches/${org.churchId}/plan`, { plan: "pro", seats: 5 });

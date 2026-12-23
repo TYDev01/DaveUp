@@ -261,8 +261,9 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                   <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
                 </Field>
                 {paidOnline && <p className="mb-3 text-[14px] text-danger">This organization pays online. Setting a plan here stops its renewals.</p>}
+                {plan === "campus" && c.plan !== "campus" && c.status !== "verified" && <p className="mb-3 text-[14px] text-danger">Campus is for verified fellowships. Verify this organization first.</p>}
                 <div className="flex gap-2">
-                  <Button disabled={busy} onClick={() => void savePlan()}>
+                  <Button disabled={busy || (plan === "campus" && c.plan !== "campus" && c.status !== "verified")} onClick={() => void savePlan()}>
                     Set {PLAN_NAME[plan]}
                   </Button>
                   <Button variant="secondary" onClick={() => setPlanChoice(null)}>

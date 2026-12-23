@@ -962,8 +962,12 @@ export async function billingRoutes(app: FastifyInstance) {
     const until = body.until ? new Date(`${body.until}T23:59:59+01:00`) : null;
     if (until && until <= new Date()) throw badRequest("UNTIL_PAST", "Choose an end date in the future");
     await ownerDb.transaction().execute(async (tx) => {
-      const c = await tx.selectFrom("church").select("plan").where("id", "=", id).executeTakeFirst();
+      const c = await tx.selectFrom("church").select(["plan", "status"]).where("id", "=", id).executeTakeFirst();
       if (!c) throw notFound("Organization not found");
+      // Campus is priced for real fellowships. One already on it can still be changed.
+      if (body.plan === "campus" && c.plan !== "campus" && c.status !== "verified") {
+        throw conflict("NEEDS_VERIFICATION", "Verify this fellowship before starting the Campus plan.");
+      }
       const b = await billingRow(tx, id, true);
       const inNetwork = await tx.selectFrom("network_member").select("network_id").where("church_id", "=", id).executeTakeFirst();
       if (inNetwork && inNetwork.network_id !== id) {

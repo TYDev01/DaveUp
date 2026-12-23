@@ -392,7 +392,7 @@ Pricing is **per leader** (a person who disciples others; migration 0012). Each 
 |---|---|---|---|
 | Basic | Free: 1 leader, up to 3 members | 1 | Online |
 | Pro | ₦5,000 a month, ₦50,000 a year | 5, in groups of 5 | Online |
-| Campus | ₦2,500 a month, ₦25,000 a year | 10, in groups of 5 | Talk to us (staff set it) |
+| Campus | ₦2,500 a month, ₦25,000 a year | 10, in groups of 5 | Talk to us (staff set it, once the fellowship is verified) |
 | Network | From ₦4,000 a month (₦3,500 from 500, ₦3,000 from 2,000), annual | 100 | Talk to us (staff set it; 0 seats = no limit) |
 
 A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it is active. Paid seats never go below the leaders an organization has (`SEATS_IN_USE`). Member packs are no longer sold online (staff can still set them).
