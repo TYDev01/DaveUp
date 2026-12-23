@@ -30,7 +30,16 @@ export type ChurchPlan = "basic" | "standard" | "pro" | "campus" | "network";
 
 const Uuid = z.string().uuid();
 
-export const CallMuteSchema = z.object({ personId: Uuid });
+/** Nobody named: everyone else in that room. Room 0 is the call itself, 1 and up are breakout rooms. */
+export const CallMuteSchema = z.object({ personId: Uuid.optional(), room: z.number().int().min(0).max(20).default(0) });
+export const BREAKOUT_MAX_ROOMS = 20;
+export const BreakoutStartSchema = z.object({
+  rooms: z.number().int().min(2, "Choose at least two rooms").max(BREAKOUT_MAX_ROOMS),
+  people: z.array(z.object({ personId: Uuid, room: z.number().int().min(1).max(BREAKOUT_MAX_ROOMS) })).min(1, "Put someone in a room first").max(CALL_MAX_PARTICIPANTS),
+});
+/** Room 0: back to the call. */
+export const BreakoutMoveSchema = z.object({ personId: Uuid, room: z.number().int().min(0).max(BREAKOUT_MAX_ROOMS) });
+export const BreakoutEnterSchema = z.object({ room: z.number().int().min(0).max(BREAKOUT_MAX_ROOMS) });
 export const CallLockSchema = z.object({ locked: z.boolean() });
 /** Let one person in, or everyone waiting when nobody is named. */
 export const CallAdmitSchema = z.object({ personId: Uuid.optional(), admit: z.boolean() });
@@ -270,6 +279,22 @@ export interface CallDoorDto {
   waiting: { personId: string; fullName: string }[];
 }
 
+/** Breakout rooms of a call. `rooms` is 0 when they are closed. */
+export interface BreakoutsDto {
+  rooms: number;
+  /** Goes up each time rooms open. */
+  round: number;
+  /** The room you were put in. 0: none. */
+  mine: number;
+  /** Who is in the call and the room they belong in (0: none). Leaders see everyone; others see their own room. */
+  people: { personId: string; fullName: string; room: number }[];
+}
+export interface BreakoutEnterDto {
+  room: number;
+  url: string;
+  token: string;
+}
+
 export interface CellAdminDto {
   id: string;
   name: string;
@@ -297,6 +322,10 @@ export type RealtimeEvent =
   | { type: "call.ended"; callId: string; conversationId: string }
   /** Locked or unlocked, someone is waiting, or someone was let in or turned away. */
   | { type: "call.door"; callId: string; conversationId: string }
+  /** Breakout rooms opened or closed, or someone was moved: refetch GET /calls/:id/breakouts. */
+  | { type: "call.rooms"; callId: string; conversationId: string }
+  /** A meeting you asked to be reminded of. Minutes before the start: 0, 10, 60 or 1440. */
+  | { type: "meeting.soon"; meetingId: string; title: string; startsAt: string; minutes: number }
   /** Something new in Notifications. */
   | { type: "activity" }
   /** DaveUp Support replied: refetch GET /support. */

@@ -57,8 +57,8 @@ type Data = {
   "space.thread": { byName: string; where: string; conversationId: string; messageId: string };
   "space.request": { byName: string; spaceName: string; conversationId: string; personId: string };
   "space.decision": { spaceName: string; approved: boolean; conversationId: string };
-  "space.meeting": { byName: string; title: string; spaceName: string; meetingId: string; at: string };
-  "space.meeting_soon": { title: string; spaceName: string; meetingId: string };
+  "space.meeting": { byName: string; title: string; spaceName: string; meetingId: string; at: string; repeat?: string };
+  "space.meeting_soon": { title: string; spaceName: string; meetingId: string; at: string; minutes: number };
   "space.meeting_nudge": { byName: string; title: string; meetingId: string };
   "space.question": { byName: string; spaceName: string; conversationId: string };
   "space.unsent": { label: string };
@@ -164,6 +164,9 @@ function when(iso: string) {
 }
 function date(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", { timeZone: config.timeZone, day: "numeric", month: "long", year: "numeric" });
+}
+function clock(iso: string) {
+  return new Date(iso).toLocaleTimeString("en-GB", { timeZone: config.timeZone, hour: "numeric", minute: "2-digit" });
 }
 function day(isoDate: string) {
   return new Date(`${isoDate}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: config.timeZone, day: "numeric", month: "long" });
@@ -289,9 +292,9 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         ? { subject: `You are in: ${d.spaceName}`, title: `Welcome to ${d.spaceName}`, lines: [hi, `Your request to join ${d.spaceName} was approved.`], cta: { label: "Open it", path: `/messages/${d.conversationId}` } }
         : { subject: `About your request: ${d.spaceName}`, title: "Your request was not approved", lines: [hi, `Your request to join ${d.spaceName} was not approved this time.`] };
     case "space.meeting":
-      return { subject: `${d.title}: ${when(d.at)}`, title: "A meeting is scheduled", lines: [hi, `${d.byName} scheduled ${d.title} with ${d.spaceName} for ${when(d.at)}.`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
+      return { subject: `${d.title}: ${when(d.at)}`, title: "A meeting is scheduled", lines: [hi, `${d.byName} scheduled ${d.title} with ${d.spaceName} for ${when(d.at)}.${d.repeat ? ` It repeats ${d.repeat}.` : ""}`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
     case "space.meeting_soon":
-      return { subject: `${d.title} starts soon`, title: "A meeting starts soon", lines: [hi, `${d.title} with ${d.spaceName} starts in about 20 minutes.`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
+      return { subject: d.minutes === 0 ? `${d.title} is starting` : `${d.title} starts soon`, title: d.minutes === 0 ? "A meeting is starting" : d.minutes === 1440 ? "A meeting is coming up" : "A meeting starts soon", lines: [hi, d.minutes === 0 ? `${d.title} with ${d.spaceName} is starting now.` : d.at ? `${d.title} with ${d.spaceName} ${d.minutes === 1440 ? `is on ${when(d.at)}` : `starts at ${clock(d.at)}`}.` : `${d.title} with ${d.spaceName} starts soon.`], cta: { label: "See the meeting", path: `/messages/meetings/${d.meetingId}` } };
     case "space.meeting_nudge":
       return { subject: `Are you coming? ${d.title}`, title: "Are you coming?", lines: [hi, `${d.byName} would like to know if you are coming to ${d.title}.`], cta: { label: "Answer", path: `/messages/meetings/${d.meetingId}` } };
     case "space.question":

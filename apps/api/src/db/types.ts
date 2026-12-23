@@ -386,10 +386,41 @@ export interface SpaceMeetingTable {
   host_id: string;
   checkin: Generated<boolean>;
   agenda: ColumnType<{ title: string; minutes: number; personId: string | null }[], string | undefined, string>;
+  /** Only on meetings reminded before migration 0046. */
   reminded_at: NullableTimestamp;
   nudged_at: NullableTimestamp;
   cancelled_at: NullableTimestamp;
   created_at: Timestamp;
+  series_id: string | null;
+  series_no: number | null;
+  remind: ColumnType<number | null, number | null | undefined, number | null>;
+  reminded: Generated<number[]>;
+}
+
+export interface SpaceMeetingSeriesTable {
+  id: Generated<string>;
+  church_id: string;
+  conversation_id: string;
+  host_id: string;
+  title: string;
+  first_at: ColumnType<Date, Date | string, Date | string>;
+  minutes: number;
+  checkin: boolean;
+  remind: number | null;
+  repeat: "daily" | "weekly" | "monthly" | "yearly";
+  ends_after: number | null;
+  made: Generated<number>;
+  cancelled_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface SpaceMeetingReminderTable {
+  id: Generated<string>;
+  church_id: string;
+  person_id: string;
+  meeting_id: string | null;
+  series_id: string | null;
+  minutes: number[];
 }
 
 export interface SpaceMeetingPersonTable {
@@ -494,6 +525,15 @@ export interface CallSessionTable {
   answered_at: NullableTimestamp;
   ended_at: NullableTimestamp;
   locked_at: NullableTimestamp;
+  breakout_rooms: Generated<number>;
+  breakout_round: Generated<number>;
+}
+
+export interface CallBreakoutTable {
+  call_id: string;
+  church_id: string;
+  person_id: string;
+  room: number;
 }
 
 export interface CallWaitingTable {
@@ -1542,6 +1582,8 @@ export interface DB {
   scheduled_message: ScheduledMessageTable;
   space_meeting: SpaceMeetingTable;
   space_meeting_person: SpaceMeetingPersonTable;
+  space_meeting_series: SpaceMeetingSeriesTable;
+  space_meeting_reminder: SpaceMeetingReminderTable;
   space_question: SpaceQuestionTable;
   space_answer: SpaceAnswerTable;
   celebration_setting: CelebrationSettingTable;
@@ -1552,6 +1594,7 @@ export interface DB {
   call_session: CallSessionTable;
   call_participant: CallParticipantTable;
   call_waiting: CallWaitingTable;
+  call_breakout: CallBreakoutTable;
   leader_brief: LeaderBriefTable;
   message: MessageTable;
   church_billing: ChurchBillingTable;

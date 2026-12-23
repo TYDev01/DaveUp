@@ -314,6 +314,8 @@ const ONLY_THEIRS: [table: string, column: string][] = [
   ["scheduled_message", "person_id"],
   ["space_answer", "person_id"],
   ["space_meeting_person", "person_id"],
+  ["space_meeting_reminder", "person_id"],
+  ["call_breakout", "person_id"],
   ["space_request", "person_id"],
   ["support_thread", "person_id"],
   ["community_hidden", "person_id"],

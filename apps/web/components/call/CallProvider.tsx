@@ -4,14 +4,15 @@
 // through LiveKit; the API decides who may join and signs the token.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import type { Room } from "livekit-client";
-import { CALL_RING_SECONDS, CALL_WAIT_SECONDS, type CallJoinDto, type CallMedia, type CallWaitDto } from "@daveup/shared";
+import type { Participant, Room } from "livekit-client";
+import { CALL_RING_SECONDS, CALL_WAIT_SECONDS, type BreakoutEnterDto, type BreakoutsDto, type CallJoinDto, type CallMedia, type CallWaitDto } from "@daveup/shared";
 import { api, ApiError } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
 import { connectedSound, endedSound, startRing, stopRing } from "@/lib/sounds";
 import { Av, Ic } from "../spaces/kit";
 import type { ActiveCall } from "./CallScreen";
+import { NO_ROOMS } from "./Breakouts";
 import { BLUR_FAILED, BlurFailed, setCamera } from "./blur";
 import { EndedPanel, PreJoin, WaitingPanel, type Ended, type Wanted } from "./Panels";
 import { CallIcon } from "./icons";
@@ -58,6 +59,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [min, setMin] = useState(false);
   const activeRef = useRef<Active | null>(null);
   activeRef.current = active;
+  const [rooms, setRooms] = useState<BreakoutsDto>(NO_ROOMS);
+  const [moving, setMoving] = useState<number | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
 
   const ringing = !!incoming && !active;
   useEffect(() => {
@@ -78,6 +82,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!a) return;
     activeRef.current = null;
     setActive(null);
+    setRooms(NO_ROOMS);
+    setMoved(null);
     setMin(false);
     a.room.removeAllListeners();
     void a.room.disconnect();
@@ -123,6 +129,150 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("pagehide", onHide);
   }, []);
 
+  // ---- Breakout rooms ----
+  // Each is a LiveKit room of its own. The API says which one is yours; moving
+  // there means connecting to it and leaving the one before.
+
+  const lost = useRef<(room: Room, elsewhere: boolean) => void>(() => {});
+  /** What every room of the call listens for, whichever one you are in. */
+  const wire = useCallback((lk: typeof import("livekit-client"), a: Active, arrived: (p: Participant) => void) => {
+    a.room.on(lk.RoomEvent.Disconnected, (why) => lost.current(a.room, why === lk.DisconnectReason.DUPLICATE_IDENTITY));
+    a.room.on(lk.RoomEvent.ParticipantConnected, arrived);
+  }, []);
+
+  const enterRoom = useCallback(
+    async (n: number): Promise<boolean> => {
+      const a = activeRef.current;
+      if (!a) return false;
+      setMoving(n);
+      let next: Room | null = null;
+      try {
+        const [t, lk] = await Promise.all([api<BreakoutEnterDto>(`/calls/${a.callId}/breakouts/enter`, { method: "POST", body: { room: n } }), import("livekit-client")]);
+        next = new lk.Room({ adaptiveStream: true, dynacast: true });
+        const b: Active = { ...a, room: next, roomNo: n };
+        wire(lk, b, (p) => {
+          b.met.add(p.identity);
+          connectedSound();
+        });
+        await next.connect(t.url, t.token);
+        // Left the call while this was connecting.
+        if (activeRef.current !== a) {
+          void next.disconnect();
+          return false;
+        }
+        for (const id of next.remoteParticipants.keys()) b.met.add(id);
+        activeRef.current = b;
+        a.room.removeAllListeners();
+        await a.room.disconnect();
+        if (activeRef.current !== b) return false;
+        setActive(b);
+        setMoved(n ? `You are in Room ${n}` : "You are back in the main call");
+        connectedSound();
+        const { mic, cam } = a.keep;
+        try {
+          if (mic) await next.localParticipant.setMicrophoneEnabled(true);
+          if (cam) await setCamera(next, true);
+        } catch (e) {
+          setError(e instanceof BlurFailed ? BLUR_FAILED : "Your microphone or camera did not come back on. Turn it on again below.");
+        }
+        return true;
+      } catch {
+        void next?.disconnect();
+        return false;
+      } finally {
+        setMoving(null);
+      }
+    },
+    [wire],
+  );
+
+  const turn = useRef({ busy: false, again: false, acted: "" });
+  /**
+   * Go where the API says you belong. Someone who chose to step out of their
+   * room is left alone until a leader moves them or the rooms change.
+   */
+  const settle = useCallback(
+    async (dropped = false) => {
+      const t = turn.current;
+      if (!activeRef.current || activeRef.current.direct) return;
+      if (t.busy) return void (t.again = true);
+      t.busy = true;
+      try {
+        do {
+          t.again = false;
+          const a: Active | null = activeRef.current;
+          if (!a) return;
+          // Also when the connection went while something else was under way.
+          const off = dropped || a.room.state === "disconnected";
+          let b: BreakoutsDto;
+          try {
+            b = await api<BreakoutsDto>(`/calls/${a.callId}/breakouts`);
+          } catch {
+            if (off) finish("Call ended");
+            return;
+          }
+          if (activeRef.current !== a) return;
+          setRooms(b);
+          const key = b.rooms ? `${b.round}:${b.mine}` : "";
+          let to = a.roomNo;
+          if (!b.rooms) to = 0;
+          else if (key !== t.acted) to = b.mine;
+          // Another time, other people: a room's chat stays with the ones who were in it.
+          if (key.split(":")[0] !== t.acted.split(":")[0]) for (const n of [...a.keep.said.keys()]) if (n) a.keep.said.delete(n);
+          t.acted = key;
+          if (to === a.roomNo && !off) continue;
+          const there = await enterRoom(to);
+          if (!there && off) return finish("Call ended");
+          // Tried again the next time anything changes, or the connection comes back.
+          if (!there) t.acted = "retry";
+          if (!there && activeRef.current) setError(to ? `Could not move you to Room ${to}. Use the button at the top to try again.` : "Could not bring you back to the main call. Use the button at the top to try again.");
+          dropped = false;
+          // The rooms may have closed while you were on the way.
+          if (there) t.again = true;
+        } while (t.again);
+      } finally {
+        t.busy = false;
+      }
+    },
+    [enterRoom, finish],
+  );
+  lost.current = (room, elsewhere) => {
+    const a = activeRef.current;
+    if (a?.room !== room) return;
+    // A leader closing the rooms disconnects everyone in them.
+    if (a.roomNo && !elsewhere) void settle(true);
+    else finish("Call ended");
+  };
+  useRealtimeEvent((e) => {
+    const a = activeRef.current;
+    if (!a || a.direct) return;
+    if (e.type === "hello" || (e.type === "call.rooms" && e.callId === a.callId) || (e.type === "call.update" && e.callId === a.callId && a.canModerate && rooms.rooms > 0)) void settle();
+  });
+  const goTo = async (n: number) => {
+    const t = turn.current;
+    if (t.busy) return;
+    t.busy = true;
+    const there = await enterRoom(n).finally(() => (t.busy = false));
+    if (!there && activeRef.current) setError("Could not move you just now. Try again.");
+    void settle();
+  };
+  const lead = async (path: string, body: object, failed: string) => {
+    const a = activeRef.current;
+    if (!a) return;
+    try {
+      setRooms(await api<BreakoutsDto>(`/calls/${a.callId}/breakouts${path}`, { method: "POST", body }));
+      // Yourself included, even if the event is missed.
+      void settle();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : failed);
+    }
+  };
+  useEffect(() => {
+    if (!moved) return;
+    const t = setTimeout(() => setMoved(null), 4000);
+    return () => clearTimeout(t);
+  }, [moved]);
+
   const connect = useCallback(
     async (getJoin: () => Promise<Got>, title: string, o: Join) => {
       if (activeRef.current || connecting) return;
@@ -138,17 +288,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
         setWaiting(null);
         room = new lk.Room({ adaptiveStream: true, dynacast: true });
-        room.on(lk.RoomEvent.Disconnected, () => {
-          if (activeRef.current?.room === room) finish("Call ended");
-        });
-        const a: Active = { callId: j.call.id, conversationId: j.call.conversationId, title, media: j.call.media, room, startedAt: Date.now(), canModerate: j.canModerate, direct: o.direct, met: new Set() };
+        const a: Active = { callId: j.call.id, conversationId: j.call.conversationId, title, media: j.call.media, room, startedAt: Date.now(), canModerate: j.canModerate, direct: o.direct, met: new Set(), roomNo: 0, keep: { mic: o.mic, cam: o.cam, said: new Map() } };
         const arrived = (id: string) => {
           if (o.direct && !a.met.size) a.startedAt = Date.now();
           a.met.add(id);
           stopRing();
           connectedSound();
         };
-        room.on(lk.RoomEvent.ParticipantConnected, (p) => arrived(p.identity));
+        wire(lk, a, (p) => arrived(p.identity));
         await room.connect(j.url, j.token);
         for (const id of room.remoteParticipants.keys()) a.met.add(id);
         activeRef.current = a;
@@ -162,6 +309,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           setError(e instanceof BlurFailed ? BLUR_FAILED : "Allow microphone and camera access in your browser to be heard and seen.");
         }
+        // Breakout rooms may be open already, and one of them yours.
+        turn.current.acted = "";
+        void settle();
       } catch (err) {
         void room?.disconnect();
         setError(err instanceof ApiError ? err.message : "Could not connect the call. Check your connection and try again.");
@@ -169,7 +319,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         setConnecting(false);
       }
     },
-    [connecting, finish],
+    [connecting, wire, settle],
   );
 
   const start = useCallback(
@@ -236,7 +386,30 @@ export function CallProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ active: active ? { callId: active.callId, conversationId: active.conversationId } : null, request, join }}>
       {children}
       {incoming && !active && <IncomingCard call={incoming} onAccept={accept} onDecline={decline} busy={connecting} />}
-      {active && <CallScreen call={active} min={min} setMin={setMin} onLeave={leave} />}
+      {active && (
+        <CallScreen
+          key={`${active.callId}:${active.roomNo}`}
+          call={active}
+          rooms={{
+            state: rooms,
+            here: active.roomNo,
+            moving: moving !== null,
+            enter: (n) => void goTo(n),
+            start: (n, people) => lead("", { rooms: n, people }, "Could not open the rooms just now. Try again."),
+            move: (personId, room) => void lead("/move", { personId, room }, "Could not move them just now. Try again."),
+            close: () => lead("/close", {}, "Could not close the rooms just now. Try again."),
+          }}
+          min={min}
+          setMin={setMin}
+          onLeave={leave}
+        />
+      )}
+      {active && moving !== null && (
+        <Toast>
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> {moving ? `Moving to Room ${moving}…` : "Going back to the main call…"}
+        </Toast>
+      )}
+      {active && moving === null && moved && !error && <Toast>{moved}</Toast>}
       {wanted && !active && (
         <PreJoin
           w={wanted}
@@ -269,7 +442,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
 function Toast({ children, onClose, tone = "dark" }: { children: ReactNode; onClose?: () => void; tone?: "dark" | "danger" }) {
   return (
-    <div role="status" className={`fixed bottom-24 left-1/2 z-[70] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl px-4 py-3 text-[14px] font-semibold text-on-brand shadow-lg md:bottom-8 ${tone === "danger" ? "bg-danger" : "bg-ink"}`}>
+    <div role="status" className={`fixed bottom-24 left-1/2 z-[70] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-2xl px-4 py-3 text-[14px] font-semibold text-on-brand shadow-lg ${tone === "danger" ? "bg-danger" : "bg-[#1B2438] ring-1 ring-white/15"}`}>
       {children}
       {onClose && (
         <button onClick={onClose} aria-label="Dismiss" className="ml-1 rounded-full px-1 text-white/80 hover:text-white">

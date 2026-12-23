@@ -97,6 +97,11 @@ const sections = (me: string): Section[] => [
         union all select 'Meeting', m.title, m.starts_at, null, p.answer from space_meeting_person p join space_meeting m on m.id = p.meeting_id where p.person_id = ${me}) x order by x.at`,
   },
   {
+    file: "meeting-reminders", title: "Meeting reminders", about: "The reminder times you chose, in minutes before the start. Empty means none.",
+    rows: sql`select coalesce(m.title, s.title) as meeting, case when r.series_id is null then 'One meeting' else 'Every date' end as applies_to, array_to_string(r.minutes, ', ') as minutes_before
+      from space_meeting_reminder r left join space_meeting m on m.id = r.meeting_id left join space_meeting_series s on s.id = r.series_id where r.person_id = ${me} order by 1`,
+  },
+  {
     file: "check-ins", title: "Check-ins", about: "Questions you answered, and questions you asked.",
     rows: sql`select x.* from (
         select 'Answered' as what, q.question, q.options->a.choice as answer, a.note, a.answered_at as at from space_answer a join space_question q on q.id = a.question_id where a.person_id = ${me}

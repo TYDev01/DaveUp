@@ -1,10 +1,11 @@
 "use client";
-// Meetings of your spaces: the list, scheduling, one meeting with its agenda
+// Meetings of your spaces: the list, scheduling (once or repeating), one
+// meeting with your reminders, its agenda
 // and who is coming, and check-in with a code.
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
-import type { AgendaItemDto, InvitationDto, MeetingInvitationsDto, SpaceDto, SpaceMeetingDto } from "@daveup/shared";
+import { MEETING_REPEATS, REMIND_LABEL, REMIND_MINUTES, REPEAT_LABEL, type AgendaItemDto, type InvitationDto, type MeetingDateDto, type MeetingInvitationsDto, type MeetingRepeat, type RemindMinutes, type SpaceDto, type SpaceMeetingDto } from "@daveup/shared";
 import { api, useAction, useApi } from "@/lib/api";
 import { useRealtime, useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
@@ -24,6 +25,15 @@ const dayOf = (iso: string) => {
 };
 const length = (min: number) => (min % 60 ? `${min} min` : `${min / 60} hr`);
 const whenOf = (m: SpaceMeetingDto) => `${dayOf(m.startsAt)} · ${time(m.startsAt)} · ${length(m.minutes)}`;
+/** "Every week, 5 times", or nothing when it happens once. */
+const repeatOf = (m: SpaceMeetingDto) => (m.series ? `${REPEAT_LABEL[m.series.repeat]}${m.series.endsAfter ? `, ${m.series.endsAfter} times` : ""}` : "");
+const inWords = (repeat: MeetingRepeat, d: Date) => {
+  const day = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-GB", o);
+  if (repeat === "daily") return "Repeats every day at the same time.";
+  if (repeat === "weekly") return `Repeats every ${day({ weekday: "long" })}.`;
+  if (repeat === "yearly") return `Repeats every year on ${day({ day: "numeric", month: "long" })}.`;
+  return `Repeats on day ${d.getDate()} of each month${d.getDate() > 28 ? ", or the last day of a shorter month" : ""}.`;
+};
 /** Each item with the minute it starts on. */
 export const agendaRows = (a: AgendaItemDto[]) => {
   let t = 0;
@@ -42,6 +52,13 @@ export function MeetingRow({ m }: { m: SpaceMeetingDto }) {
       lead={<span className="sp-av sq s1" style={{ width: 48, height: 48, color: "var(--ac)" }}><Ic n={m.past ? "clock" : "video"} s={22} /></span>}
       title={m.title}
       sub={`${whenOf(m)} · ${m.spaceName}`}
+      sub2={
+        m.series && !m.past ? (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+            <Ic n="repeat" s={13} /> {repeatOf(m)}
+          </span>
+        ) : undefined
+      }
       end={m.past && m.checkin && <span className="end"><span className="when">{m.presentCount} checked in</span></span>}
       onClick={() => open(() => <MeetingSheet id={m.id} />)}
     />
@@ -131,6 +148,9 @@ export function ScheduleMeeting({ onMade, on }: { onMade?: () => void; /** Start
   const [hour, setHour] = useState("18:00");
   const [minutes, setMin] = useState(45);
   const [checkin, setCheckin] = useState(true);
+  const [repeat, setRepeat] = useState<MeetingRepeat | "">("");
+  const [ends, setEnds] = useState("");
+  const [remind, setRemind] = useState("10");
   const space = spaceId || spaces[0]?.id || "";
   return (
     <Sheet title="Schedule a meeting">
@@ -158,6 +178,33 @@ export function ScheduleMeeting({ onMade, on }: { onMade?: () => void; /** Start
           <option key={n} value={n}>{length(n)}</option>
         ))}
       </select>
+      <Lbl htmlFor="sm-r">Repeat</Lbl>
+      <select id="sm-r" value={repeat} onChange={(e) => setRepeat(e.target.value as MeetingRepeat | "")}>
+        <option value="">Does not repeat</option>
+        {MEETING_REPEATS.map((r) => (
+          <option key={r} value={r}>{REPEAT_LABEL[r]}</option>
+        ))}
+      </select>
+      {repeat && (
+        <>
+          {day && <p style={{ margin: "6px 4px 0", color: "var(--t2)", fontSize: 13 }}>{inWords(repeat, new Date(`${day}T12:00`))}</p>}
+          <Lbl htmlFor="sm-e">Ends</Lbl>
+          <select id="sm-e" value={ends} onChange={(e) => setEnds(e.target.value)}>
+            <option value="">Never</option>
+            {[5, 10, 26, 52].map((n) => (
+              <option key={n} value={n}>After {n} meetings</option>
+            ))}
+          </select>
+        </>
+      )}
+      <Lbl htmlFor="sm-m">Remind everyone</Lbl>
+      <select id="sm-m" value={remind} onChange={(e) => setRemind(e.target.value)}>
+        {REMIND_MINUTES.map((n) => (
+          <option key={n} value={n}>{REMIND_LABEL[n]}</option>
+        ))}
+        <option value="">No reminder</option>
+      </select>
+      <p style={{ margin: "6px 4px 0", color: "var(--t2)", fontSize: 13 }}>Each person can change their own reminders.</p>
       <Set style={{ margin: "14px 0 0" }}>
         <Toggle icon="qr" title="QR check-in" sub="Members scan to mark attendance" on={checkin} onChange={setCheckin} />
       </Set>
@@ -167,7 +214,7 @@ export function ScheduleMeeting({ onMade, on }: { onMade?: () => void; /** Start
         disabled={busy || !title.trim() || !space || !day || !hour}
         onClick={() =>
           void run(async () => {
-            const m = await api<SpaceMeetingDto>("/space-meetings", { method: "POST", body: { spaceId: space, title, startsAt: new Date(`${day}T${hour}`).toISOString(), minutes, checkin } });
+            const m = await api<SpaceMeetingDto>("/space-meetings", { method: "POST", body: { spaceId: space, title, startsAt: new Date(`${day}T${hour}`).toISOString(), minutes, checkin, repeat: repeat || null, endsAfter: repeat && ends ? Number(ends) : null, remind: remind ? Number(remind) : null } });
             onMade?.();
             close();
             open(() => <MeetingSheet id={m.id} onChange={onMade} />);
@@ -220,6 +267,11 @@ export function MeetingSheet({ id, onChange }: { id: string; onChange?: () => vo
         <p>
           {m.spaceName} · Hosted by {m.isHost ? "you" : m.hostName}
         </p>
+        {m.series && (
+          <p style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, color: "var(--ac)", fontWeight: 600 }}>
+            <Ic n="repeat" s={15} /> {repeatOf(m)}
+          </p>
+        )}
       </div>
       <div style={{ height: 12 }} />
       <Err>{error}</Err>
@@ -270,6 +322,12 @@ export function MeetingSheet({ id, onChange }: { id: string; onChange?: () => vo
             </>
           )}
         </>
+      )}
+      {!m.past && !m.cancelled && conv && <Reminders m={m} onSaved={set} />}
+      {m.series && !m.series.cancelled && (
+        <Set style={{ marginTop: 16 }}>
+          <Li icon="cal" title="Coming dates" sub="Each date has its own answers and agenda" onClick={() => open(() => <DatesPanel m={m} />)} />
+        </Set>
       )}
       <p className="sp-sec" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 16 }}>
         Agenda
@@ -337,10 +395,26 @@ export function MeetingSheet({ id, onChange }: { id: string; onChange?: () => vo
           <Li
             icon="x"
             danger
-            title="Cancel meeting"
+            title={m.series ? "Cancel this date" : "Cancel meeting"}
+            sub={m.series ? dayOf(m.startsAt) : undefined}
             onClick={() =>
-              confirm(`Cancel ${m.title}?`, `Everyone in ${m.spaceName} is told in the chat.`, "Cancel meeting", async () => {
+              confirm(m.series ? `Cancel ${m.title} on this date?` : `Cancel ${m.title}?`, `${m.series ? "The other dates stay. " : ""}Everyone in ${m.spaceName} is told in the chat.`, m.series ? "Cancel this date" : "Cancel meeting", async () => {
                 await api(`/space-meetings/${id}/cancel`, { method: "POST" });
+                onChange?.();
+                close();
+              })
+            }
+          />
+        )}
+        {manages && m.series && !m.series.cancelled && (
+          <Li
+            icon="x"
+            danger
+            title="Cancel every coming date"
+            sub="It stops repeating"
+            onClick={() =>
+              confirm(`Cancel every coming ${m.title}?`, `It stops repeating, and everyone in ${m.spaceName} is told in the chat. Past dates are kept.`, "Cancel every date", async () => {
+                await api(`/space-meetings/${id}/cancel`, { method: "POST", body: { series: true } });
                 onChange?.();
                 close();
               })
@@ -354,6 +428,69 @@ export function MeetingSheet({ id, onChange }: { id: string; onChange?: () => vo
         </Set>
       )}
     </Sheet>
+  );
+}
+
+/** When you are reminded. Only you get these. */
+function Reminders({ m, onSaved }: { m: SpaceMeetingDto; onSaved: (m: SpaceMeetingDto) => void }) {
+  const { prefs, showReminder } = useSpaces();
+  const { busy, error, run } = useAction();
+  const flip = (n: RemindMinutes) =>
+    void run(async () => {
+      const minutes = m.reminders.includes(n) ? m.reminders.filter((x) => x !== n) : [...m.reminders, n];
+      onSaved(await api<SpaceMeetingDto>(`/space-meetings/${m.id}/reminders`, { method: "PUT", body: { minutes } }));
+    });
+  return (
+    <>
+      <Sec style={{ marginTop: 16 }}>My reminders</Sec>
+      <div role="group" aria-label="My reminders" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {REMIND_MINUTES.map((n) => {
+          const on = m.reminders.includes(n);
+          return (
+            <button key={n} type="button" role="checkbox" aria-checked={on} disabled={busy} className={`sp-chip${on ? " on" : ""}`} onClick={() => flip(n)}>
+              {on && <Ic n="check" s={15} />}
+              {REMIND_LABEL[n]}
+            </button>
+          );
+        })}
+      </div>
+      <Err>{error}</Err>
+      <p style={{ margin: "8px 6px 0", color: "var(--t2)", fontSize: 13, lineHeight: 1.45 }}>
+        {!prefs.meetings
+          ? "Meeting reminders are off in your notification settings, so none of these come."
+          : `${m.series ? "These are for every date of this meeting. " : ""}Only you get them${m.reminders.length ? "" : ", and none are chosen"}.${m.answer === "no" ? " You said you cannot come, so you are not reminded." : ""}`}
+      </p>
+      <button type="button" style={{ minHeight: 44, padding: "0 6px", color: "var(--ac)", fontWeight: 700, fontSize: 14 }} onClick={() => showReminder({ meetingId: m.id, title: m.title, startsAt: m.startsAt, minutes: m.reminders[0] ?? 10, preview: true })}>
+        Preview a reminder
+      </button>
+    </>
+  );
+}
+
+const SAID = { going: "You are going", maybe: "You said maybe", no: "You cannot come" } as const;
+function DatesPanel({ m }: { m: SpaceMeetingDto }) {
+  const r = useApi<MeetingDateDto[]>(`/space-meetings/${m.id}/dates`);
+  const { open } = useLayers();
+  return (
+    <Panel title="Coming dates">
+      <Err>{r.error?.message}</Err>
+      {!r.data ? (
+        !r.error && <Skel />
+      ) : (
+        <Grp style={{ marginTop: 8 }}>
+          {r.data.map((d) => (
+            <Row
+              key={d.id}
+              lead={null}
+              title={<span style={d.cancelled ? { textDecoration: "line-through", color: "var(--t2)" } : undefined}>{new Date(d.startsAt).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year: "numeric" })}</span>}
+              sub={d.cancelled ? "Cancelled" : `${time(d.startsAt)}${d.answer ? ` · ${SAID[d.answer]}` : ""}`}
+              onClick={d.cancelled ? undefined : () => open(() => <MeetingSheet id={d.id} onChange={() => void r.reload()} />)}
+            />
+          ))}
+        </Grp>
+      )}
+      <p style={{ margin: "10px 20px 30px", color: "var(--t2)", fontSize: 13 }}>{m.series?.endsAfter ? `It ends after ${m.series.endsAfter} meetings.` : "It has no end date. More dates are added as time goes by."}</p>
+    </Panel>
   );
 }
 
