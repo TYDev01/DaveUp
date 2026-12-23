@@ -1,0 +1,57 @@
+/* The call mixer (DaveUpupdatesV3.html, "call console"). Calls are always dark,
+   so the light theme's colours are put back to the dark ones in here. */
+.mx{--bg:#07090F;--s1:#0E1424;--s2:#151D33;--ln:rgba(255,255,255,.12);--tx:#F2F5FC;--t2:#9AA6C0;flex:none;height:min(58%,470px);width:100%;margin:0;display:flex;flex-direction:column;background:#0A0F1E;border:1px solid var(--ln);border-radius:22px;overflow:hidden;color:var(--tx)}
+.mx-hd{display:flex;align-items:center;gap:6px;padding:8px 6px 4px 12px;flex:none}
+.mx-tabs{flex:1;display:flex;gap:4px;padding:3px;border-radius:14px;background:var(--s1)}
+.mx-tabs button{flex:1;min-height:44px;border-radius:11px;text-align:center;font-weight:700;font-size:14px;color:var(--t2)}
+.mx-tabs button.on{background:var(--br);color:#fff}
+.mx-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent;touch-action:pan-y;padding:4px 0 18px}
+.mx-l{margin:14px 16px 8px;font-size:13px;font-weight:700;color:var(--t2)}
+.mx-h{margin:8px 16px 0;font-size:13px;line-height:1.45;color:var(--t2)}
+.mx-warn{margin:8px 16px 0;font-size:13px;color:#FFB4A8}
+.mx-sel{margin:4px 12px 8px;min-height:48px;display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;padding:0 6px 0 12px;border-radius:14px;touch-action:pan-x;border:1px dashed rgba(255,255,255,.2);font-size:13px;line-height:1.35;color:var(--t2)}
+.mx-sel.on{background:#13234F;border:1px solid #5B8CFF;color:#fff}
+.mx-sel b{margin-right:auto;white-space:nowrap;font-size:14px}
+.mx-sel button{flex:none;min-width:44px;min-height:40px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.1);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.mx-strips{display:flex;gap:8px;overflow-x:auto;padding:0 12px 6px;touch-action:pan-x pan-y;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+.mx-st{flex:none;width:94px;display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 4px 10px;border-radius:16px;background:linear-gradient(#151D33,#0C1222);border:1px solid var(--ln)}
+.mx-st.bus{border-color:rgba(143,176,255,.5);background:linear-gradient(#1B2A55,#0E1630)}
+.mx-st.sel{border-color:#5B8CFF;box-shadow:0 0 0 1px #5B8CFF;background:linear-gradient(#1B2C5C,#0E1630)}
+.mx-st.dim{opacity:.55}
+.mx-nm{width:100%;min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+button.mx-nm{touch-action:none}
+.mx-nm b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.mx-nm small{font-size:12px;color:#8FB0FF}
+.mx-ms{display:flex;gap:4px;height:40px;align-items:center;justify-content:center}
+.mx-ms button{width:40px;height:40px;border-radius:10px;background:rgba(255,255,255,.08);font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+.mx-ms .m.on{background:#E5484D;color:#fff}
+.mx-ms .s.on{background:#FFD166;color:#1B1400}
+.mx-ms span{font-size:12px;font-weight:700;color:#8FB0FF}
+.sp .mx-pan{-webkit-appearance:auto;appearance:auto;accent-color:#5B8CFF;width:78px;height:24px;min-height:24px;padding:0;border:0;background:transparent;touch-action:none}
+.mx-rd{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;min-height:16px;line-height:16px}
+.mx-fw{display:flex;gap:8px;height:128px;align-items:stretch}
+.mx-vu{width:8px;border-radius:4px;background:rgba(255,255,255,.08);position:relative;overflow:hidden}
+.mx-vu i{position:absolute;inset:0;clip-path:inset(calc(100% - var(--l,0)*100%) 0 0 0);background:linear-gradient(to top,#3DDC97 0 70%,#FFD166 88%,#E5484D)}
+.mx-fd{position:relative;width:48px;touch-action:none;cursor:ns-resize;border-radius:10px}
+.mx-fd::before{content:"";position:absolute;left:50%;top:8px;bottom:8px;width:4px;margin-left:-2px;border-radius:2px;background:#04060C;box-shadow:0 0 0 1px rgba(255,255,255,.1)}
+.mx-fd::after{content:"";position:absolute;left:8px;right:8px;bottom:calc(12px + .75*(100% - 24px));height:1px;background:rgba(255,255,255,.35)}
+.mx-fd i{position:absolute;z-index:1;left:6px;right:6px;height:24px;bottom:calc(var(--v)/100*(100% - 24px));border-radius:7px;background:linear-gradient(#E9EEFB,#AEBBDB 46%,#1B2C5C 47% 53%,#AEBBDB 54%,#8593B8);box-shadow:0 3px 8px rgba(0,0,0,.6)}
+.mx-own{flex:1;display:flex;align-items:center;text-align:center;font-size:12px;line-height:1.3;color:var(--t2);width:48px}
+.mx-pk{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px}
+.mx-pk button{min-height:44px;padding:0 14px;border-radius:12px;background:var(--s1);border:1px solid var(--ln);font-size:14px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mx-pk button.on{background:var(--br);border-color:#5B8CFF}
+.mx-lays{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;padding:0 16px}
+.mx-lays button{min-height:84px;border-radius:14px;background:var(--s1);border:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#9FB2E0;text-align:center}
+.mx-lays b{font-size:13px;color:var(--tx)}
+.mx-lays button.on{background:var(--br);border-color:#5B8CFF;color:#fff}
+.sp .mx select{color-scheme:dark}
+.mx button:focus-visible,.mx-fd:focus-visible,.sp-ctl button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.mx-door{display:flex;align-items:center;gap:8px;margin:0 12px 8px;padding:8px 8px 8px 14px;border-radius:16px;background:#13234F;border:1px solid rgba(91,140,255,.6);flex:none}
+.mx-door b{flex:1;min-width:0;font-size:14px;line-height:1.3}
+.mx-door button{flex:none;min-height:44px;padding:0 14px;border-radius:12px;background:rgba(255,255,255,.12);font-size:14px;font-weight:700}
+.mx-door button.pr{background:#fff;color:#07090F}
+.sp-ctl.mx-ctl{flex-wrap:nowrap}
+.sp-ctl.mx-ctl button{flex:0 1 56px;min-width:44px}
+@media (max-width:420px){.sp-ctl.mx-ctl{gap:7px}.sp-ctl.mx-ctl button{flex-basis:48px;height:48px}}
+@media (max-height:620px){.mx{height:62%}}
+@media (min-width:768px){.mx{width:416px;height:auto;margin:0 24px 4px 0}.mx-fw{height:170px}}

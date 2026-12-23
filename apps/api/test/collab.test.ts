@@ -443,6 +443,54 @@ describe("calls", () => {
     await call(ben.token, "POST", `/calls/${callId}/leave`);
   });
 
+  it("keeps people waiting outside a locked call until a leader lets them in", async () => {
+    const id = (await call(ada.token, "POST", `/conversations/${cell}/calls`, { media: "audio" })).body.call.id;
+    const door = (t: string) => call(t, "GET", `/calls/${id}/door`);
+
+    // Only leaders, and only people of this organization.
+    expect((await call(ben.token, "POST", `/calls/${id}/lock`, { locked: true })).status).toBe(403);
+    expect((await call(other.admin.token, "POST", `/calls/${id}/lock`, { locked: true })).status).toBe(404);
+    expect((await call(ben.token, "POST", `/calls/${id}/join`)).body.token).toBeTruthy();
+    expect((await call(ada.token, "POST", `/calls/${id}/lock`, { locked: true })).body).toEqual({ locked: true, waiting: [] });
+
+    // Cy waits without a token, however he tries; asking twice lists him once.
+    for (const url of [`/calls/${id}/join`, `/conversations/${cell}/calls`]) {
+      const r = await call(cy.token, "POST", url, url.endsWith("calls") ? { media: "audio" } : undefined);
+      expect(r.body).toEqual({ waiting: true, callId: id });
+    }
+    expect((await door(ada.token)).body).toEqual({ locked: true, waiting: [{ personId: cy.personId, fullName: "Cy Udo" }] });
+    expect((await door(cy.token)).status).toBe(403);
+    expect((await call(cy.token, "POST", `/calls/${id}/admit`, { admit: true })).status).toBe(403);
+
+    // Ben was already in it, so he can come back. A leader is never kept out.
+    expect((await call(ben.token, "POST", `/calls/${id}/join`)).body.token).toBeTruthy();
+    expect((await call(ada.token, "POST", `/calls/${id}/join`)).body.canModerate).toBe(true);
+
+    // Closing the tab takes him off the list; asking again puts him back.
+    await ownerDb.updateTable("call_waiting").set({ seen_at: new Date(Date.now() - 60_000) }).where("call_id", "=", id).execute();
+    expect((await door(ada.token)).body.waiting).toEqual([]);
+    await call(cy.token, "POST", `/calls/${id}/join`);
+    expect((await door(ada.token)).body.waiting).toHaveLength(1);
+
+    // Turned away, until the call is unlocked.
+    expect((await call(ada.token, "POST", `/calls/${id}/admit`, { personId: cy.personId, admit: false })).body.waiting).toEqual([]);
+    expect((await call(cy.token, "POST", `/calls/${id}/join`)).status).toBe(403);
+    await call(ada.token, "POST", `/calls/${id}/lock`, { locked: false });
+    await call(ada.token, "POST", `/calls/${id}/lock`, { locked: true });
+    expect((await call(cy.token, "POST", `/calls/${id}/join`)).body.waiting).toBe(true);
+    expect((await call(ada.token, "POST", `/calls/${id}/admit`, { admit: true })).body).toEqual({ locked: true, waiting: [] });
+    expect((await call(cy.token, "POST", `/calls/${id}/join`)).body.token).toBeTruthy();
+
+    // A one-to-one call has no door.
+    const dm = (await call(ada.token, "POST", "/conversations/direct", { personId: cy.personId })).body.id;
+    const direct = (await call(ada.token, "POST", `/conversations/${dm}/calls`, { media: "audio" })).body.call.id;
+    expect((await call(ada.token, "POST", `/calls/${direct}/lock`, { locked: true })).status).toBe(403);
+    await call(ada.token, "POST", `/calls/${direct}/leave`);
+
+    for (const p of [ada, ben, cy]) await call(p.token, "POST", `/calls/${id}/leave`);
+    expect((await call(ada.token, "POST", `/calls/${id}/lock`, { locked: true })).status).toBe(409);
+  });
+
   it("ends a declined or unanswered one-to-one call", async () => {
     const dm = (await call(ada.token, "POST", "/conversations/direct", { personId: ben.personId })).body.id;
     const c1 = (await call(ada.token, "POST", `/conversations/${dm}/calls`, { media: "audio" })).body.call.id;

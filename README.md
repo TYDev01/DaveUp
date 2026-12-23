@@ -344,6 +344,9 @@ Voice and video calls in any conversation, through [LiveKit](https://livekit.io)
 
 - Starting a call posts a call message and rings the other members. A one-to-one call stops ringing after 45 seconds, and ends when either person hangs up or the other declines.
 - A group call carries on until everyone has left. The API checks LiveKit every 30 seconds, so a call ends even if someone just closes the tab.
+- **Mixer** (the sliders button in a call). *Audio*: a fader, mute, solo and left/right for each person, a channel that moves everyone except leaders, a master, live meters, and what your microphone sends (speech or music). *Video*: five layouts, what to show while a screen is shared, names and mirroring. Both change only your own call. *Host*, for leaders of a group call: mute all, lower hands, spotlight someone for everyone, and lock the room.
+- **Locked calls.** New people wait until a leader lets them in or turns them away. Leaders, and anyone who was already in the call, can always come back. The API holds the door: nobody waiting is given a LiveKit token.
+- Call sound plays as usual until someone moves a mixer control. It then goes through Web Audio (`apps/web/components/call/desk.ts`), which is the only way to change levels on an iPhone.
 - The API signs a short-lived LiveKit token per person (no LiveKit SDK on the server). The browser downloads the LiveKit client only when a call starts.
 
 **Set up:** create a project at [cloud.livekit.io](https://cloud.livekit.io) (free tier) or self-host LiveKit, then set `LIVEKIT_URL` (`wss://…`), `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the API.

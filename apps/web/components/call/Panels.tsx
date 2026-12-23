@@ -80,6 +80,24 @@ export function PreJoin({ w, busy, onJoin, onClose }: { w: Wanted; busy: boolean
   );
 }
 
+/** The call is locked: wait here until a leader lets you in. */
+export function WaitingPanel({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="sp sp-host" style={{ zIndex: 70 }}>
+      <Panel title="Waiting to join" onClose={onClose}>
+        <div style={{ padding: "40px 24px 30px", textAlign: "center" }} role="status">
+          <span className="sp-av sp-pulse" style={{ width: 72, height: 72, margin: "0 auto", background: "var(--br)", color: "#fff" }}>
+            <Ic n="lock" s={32} />
+          </span>
+          <h2 style={{ margin: "16px 0 6px", fontSize: 22 }}>{title}</h2>
+          <p style={{ margin: "0 0 24px", color: "var(--t2)", fontSize: 15, lineHeight: 1.45 }}>This call is locked. A leader has been told you are here, and you will join as soon as they let you in.</p>
+          <Btn alt onClick={onClose}>Stop waiting</Btn>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
 export function EndedPanel({ e, onClose }: { e: Ended; onClose: () => void }) {
   const { busy, error, run } = useAction();
   const [notes, setNotes] = useState("");

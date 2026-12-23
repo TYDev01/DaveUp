@@ -5,15 +5,20 @@
 // Layouts: one-to-one (the other person full screen, you in a corner window you
 // can drag or hide), gallery (everyone in a grid that fits the screen, in pages
 // for big calls, people speaking first) and spotlight (a pinned person or a
-// shared screen large, everyone else in a strip). Leaders of a group call can
-// mute people. Anyone can send reactions.
+// shared screen large, everyone else in a strip). The mixer (Mixer.tsx) offers
+// more, along with levels for each person. Leaders of a group call can mute
+// people, lock the call and spotlight someone for everyone. Anyone can send
+// reactions.
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { RoomEvent, Track, type Participant, type RemoteTrack, type Room } from "livekit-client";
-import { CALL_REACTIONS } from "@daveup/shared";
+import { CALL_REACTIONS, type CallDoorDto } from "@daveup/shared";
 import { api } from "@/lib/api";
+import { useRealtimeEvent } from "@/lib/realtime";
 import { messageSound } from "@/lib/sounds";
 import { Av, Btn, Ic, Row, Sheet, type IcName } from "../spaces/kit";
+import { useMic, useMixer } from "./desk";
 import { CallIcon } from "./icons";
+import { LOOK, MixerPanel, type Look, type MixerTab } from "./Mixer";
 
 export interface ActiveCall {
   callId: string;
@@ -22,7 +27,7 @@ export interface ActiveCall {
   media: "audio" | "video";
   room: Room;
   startedAt: number;
-  /** A leader in a group call: may mute other people. */
+  /** A leader in a group call: may mute other people, lock the call and let people in. */
   canModerate: boolean;
   /** One to one. */
   direct: boolean;
@@ -94,7 +99,8 @@ function VideoTrack({ track, mirror, fit = "contain" }: { track: Track; mirror?:
   return <video ref={ref} autoPlay playsInline muted className={`h-full w-full ${fit === "cover" ? "object-cover" : "object-contain"} ${mirror ? "-scale-x-100" : ""}`} />;
 }
 
-function AudioTrack({ track }: { track: RemoteTrack }) {
+/** Silent while the mixer plays the sound instead. */
+function AudioTrack({ track, silent }: { track: RemoteTrack; silent: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -102,6 +108,9 @@ function AudioTrack({ track }: { track: RemoteTrack }) {
     track.attach(el);
     return () => void track.detach(el);
   }, [track]);
+  useEffect(() => {
+    if (ref.current) ref.current.muted = silent;
+  }, [track, silent]);
   return <audio ref={ref} autoPlay />;
 }
 
@@ -126,11 +135,14 @@ interface TileProps {
   selectLabel?: string;
   onMute?: () => void;
   hand?: boolean;
+  /** Hide the name (a raised hand still shows). */
+  bare?: boolean;
+  mirror?: boolean;
   extra?: ReactNode;
 }
 
 /** One person. Fills whatever box it is given; the layout decides the box. */
-function Tile({ p, local, initials = 72, fit = "contain", compact, className = "", onSelect, selectLabel, onMute, hand, extra }: TileProps) {
+function Tile({ p, local, initials = 72, fit = "contain", compact, className = "", onSelect, selectLabel, onMute, hand, bare, mirror = true, extra }: TileProps) {
   const cam = p.getTrackPublication(Track.Source.Camera);
   const camTrack = cam && !cam.isMuted ? cam.track : undefined;
   const micOn = p.isMicrophoneEnabled;
@@ -141,18 +153,18 @@ function Tile({ p, local, initials = 72, fit = "contain", compact, className = "
         {...(onSelect ? { type: "button" as const, onClick: onSelect, "aria-label": selectLabel } : {})}
         className="flex h-full w-full items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
       >
-        {camTrack ? <VideoTrack track={camTrack} mirror={local} fit={fit} /> : <Av id={p.identity} name={p.name || "?"} s={initials} dot={false} />}
+        {camTrack ? <VideoTrack track={camTrack} mirror={local && mirror} fit={fit} /> : <Av id={p.identity} name={p.name || "?"} s={initials} dot={false} />}
       </Box>
       {/* Speaking outline drawn on top, so video never hides it and nothing outside clips it. */}
       <span className={`pointer-events-none absolute inset-0 rounded-[22px] border-[3px] transition-colors ${p.isSpeaking ? "border-[#5B8CFF]" : "border-transparent"}`} />
-      <span
+      {(!bare || hand) && <span
         className={`pointer-events-none absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-lg bg-black/60 font-semibold ${compact ? "px-1.5 py-0.5 text-[12px]" : "px-2 py-1 text-[13px]"}`}
       >
-        <Ic n={micOn ? "mic" : "micOff"} s={compact ? 12 : 13} />
-        <span className="truncate">{local ? "You" : p.name || "Member"}</span>
+        {!bare && <Ic n={micOn ? "mic" : "micOff"} s={compact ? 12 : 13} />}
+        {!bare && <span className="truncate">{local ? "You" : p.name || "Member"}</span>}
         {hand && <span role="img" aria-label="Hand raised"><Ic n="hand" s={13} /></span>}
-        {isLeader(p) && !compact && <span className="shrink-0 rounded bg-white/20 px-1 text-[12px] font-bold tracking-wide">Leader</span>}
-      </span>
+        {isLeader(p) && !compact && !bare && <span className="shrink-0 rounded bg-white/20 px-1 text-[12px] font-bold tracking-wide">Leader</span>}
+      </span>}
       {onMute && micOn && !local && (
         <button
           type="button"
@@ -270,11 +282,21 @@ function Spotlight({ main, strip }: { main: ReactNode; strip: ReactNode[] }) {
   );
 }
 
+/** Two pictures of the same size: above each other on a phone, next to each other on a wide screen. */
+function Halves({ first, second }: { first: ReactNode; second: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col gap-3 md:flex-row">
+      <div className="relative min-h-0 min-w-0 flex-1">{first}</div>
+      <div className="relative min-h-0 min-w-0 flex-1">{second}</div>
+    </div>
+  );
+}
+
 type Corner = "tl" | "tr" | "bl" | "br";
 const CORNER_CLASS: Record<Corner, string> = { tl: "left-3 top-3", tr: "right-3 top-3", bl: "bottom-3 left-3", br: "bottom-3 right-3" };
 
 /** Your own picture in a corner. Drag it to another corner, or hide it. */
-function SelfWindow({ me, onHide }: { me: Participant; onHide: () => void }) {
+function SelfWindow({ me, bare, mirror, onHide }: { me: Participant; bare: boolean; mirror: boolean; onHide: () => void }) {
   const [corner, setCorner] = useState<Corner>("br");
   const [drag, setDrag] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -314,7 +336,7 @@ function SelfWindow({ me, onHide }: { me: Participant; onHide: () => void }) {
       onPointerUp={up}
       onPointerCancel={up}
       style={drag ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
-      className={`absolute z-10 aspect-[3/4] w-[30%] min-w-[104px] max-w-[200px] touch-none select-none shadow-2xl md:aspect-video md:w-[24%] md:max-w-[280px] ${CORNER_CLASS[corner]} ${drag ? "cursor-grabbing" : "cursor-grab transition-all duration-200"}`}
+      className={`absolute z-10 aspect-[3/4] w-[30%] min-w-[104px] max-h-[calc(100%-1.5rem)] max-w-[200px] touch-none select-none shadow-2xl md:aspect-video md:w-[24%] md:max-w-[280px] ${CORNER_CLASS[corner]} ${drag ? "cursor-grabbing" : "cursor-grab transition-all duration-200"}`}
       title="Drag to move"
     >
       <Tile
@@ -323,6 +345,8 @@ function SelfWindow({ me, onHide }: { me: Participant; onHide: () => void }) {
         initials={44}
         fit="cover"
         compact
+        bare={bare}
+        mirror={mirror}
         className="ring-1 ring-white/25"
         extra={
           <button type="button" onClick={onHide} aria-label="Hide my video" title="Hide my video" className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 hover:bg-black/80">
@@ -392,8 +416,13 @@ function ReactionLayer({ floating }: { floating: Floating[] }) {
 interface Said { id: number; name: string; mine: boolean; text: string }
 const CHAT_TOPIC = "chat";
 const HAND_TOPIC = "hand";
+/** From a leader: lower every hand, or make someone large for everyone. */
+const HOST_TOPIC = "host";
 
-function useTalk(room: Room) {
+function useTalk(room: Room, leads: boolean) {
+  const [spot, setSpot] = useState<{ id: string; by: string } | null>(null);
+  const spotRef = useRef(spot);
+  spotRef.current = spot;
   const [said, setSaid] = useState<Said[]>([]);
   const [unread, setUnread] = useState(0);
   const [hands, setHands] = useState<Set<string>>(new Set());
@@ -410,9 +439,19 @@ function useTalk(room: Room) {
         return n;
       });
     const onData = (payload: Uint8Array, p?: Participant, _kind?: unknown, topic?: string) => {
-      if (!p || (topic !== CHAT_TOPIC && topic !== HAND_TOPIC)) return;
+      if (!p || (topic !== CHAT_TOPIC && topic !== HAND_TOPIC && topic !== HOST_TOPIC)) return;
       try {
-        const v = JSON.parse(decoder.decode(payload)) as { text?: unknown; up?: unknown };
+        const v = JSON.parse(decoder.decode(payload)) as { text?: unknown; up?: unknown; lower?: unknown; spot?: unknown };
+        if (topic === HOST_TOPIC) {
+          // Who leads is in the token the server signed, so nobody can claim it.
+          if (!isLeader(p)) return;
+          if (v.lower === true) {
+            mine.current = false;
+            setHands(new Set());
+          }
+          if ("spot" in v) setSpot(typeof v.spot === "string" ? { id: v.spot, by: p.identity } : null);
+          return;
+        }
         if (topic === HAND_TOPIC) return mark(p.identity, v.up === true);
         if (typeof v.text !== "string" || !v.text.trim()) return;
         setSaid((l) => [...l.slice(-199), { id: ++seq.current, name: p.name || "Member", mine: false, text: (v.text as string).slice(0, 1000) }]);
@@ -422,9 +461,15 @@ function useTalk(room: Room) {
         /* not ours */
       }
     };
-    const onGone = (p: Participant) => mark(p.identity, false);
-    // Someone new does not know your hand is up.
-    const onNew = () => mine.current && void post(HAND_TOPIC, { up: true });
+    const onGone = (p: Participant) => {
+      mark(p.identity, false);
+      setSpot((s) => (s && (s.id === p.identity || s.by === p.identity) ? null : s));
+    };
+    // Someone new does not know your hand is up, or whom you put in the spotlight.
+    const onNew = () => {
+      if (mine.current) void post(HAND_TOPIC, { up: true });
+      if (spotRef.current?.by === room.localParticipant.identity) void post(HOST_TOPIC, { spot: spotRef.current.id });
+    };
     room.on(RoomEvent.DataReceived, onData);
     room.on(RoomEvent.ParticipantDisconnected, onGone);
     room.on(RoomEvent.ParticipantConnected, onNew);
@@ -438,6 +483,18 @@ function useTalk(room: Room) {
     said,
     unread,
     hands,
+    spot: spot?.id ?? null,
+    lowerAll: () => {
+      if (!leads) return;
+      mine.current = false;
+      setHands(new Set());
+      void post(HOST_TOPIC, { lower: true });
+    },
+    spotlight: (id: string | null) => {
+      if (!leads) return;
+      setSpot(id ? { id, by: room.localParticipant.identity } : null);
+      void post(HOST_TOPIC, { spot: id });
+    },
     raise: () => {
       mine.current = !mine.current;
       const up = mine.current;
@@ -533,6 +590,38 @@ function PeopleSheet({ people, hands, canMute, onMute, onClose }: { people: Pers
   );
 }
 
+// ---- The door ----
+
+const OPEN: CallDoorDto = { locked: false, waiting: [] };
+
+/** For leaders: whether the call is locked and who is waiting outside. */
+function useDoor(callId: string, leads: boolean, say: (t: string) => void) {
+  const [door, setDoor] = useState(OPEN);
+  const seen = useRef(0);
+  const take = useCallback((d: CallDoorDto) => {
+    if (d.waiting.length > seen.current) messageSound();
+    seen.current = d.waiting.length;
+    setDoor(d);
+  }, []);
+  const load = useCallback(() => {
+    if (leads) void api<CallDoorDto>(`/calls/${callId}/door`).then(take, () => {});
+  }, [callId, leads, take]);
+  useEffect(load, [load]);
+  useRealtimeEvent((e) => e.type === "call.door" && e.callId === callId && load());
+  // People who gave up waiting drop off the list without an event.
+  useEffect(() => {
+    if (!door.locked) return;
+    const t = setInterval(load, 10_000);
+    return () => clearInterval(t);
+  }, [door.locked, load]);
+  const post = (path: string, body: object, failed: string) => void api<CallDoorDto>(`/calls/${callId}/${path}`, { method: "POST", body }).then(take, () => say(failed));
+  return {
+    door,
+    lock: (locked: boolean) => post("lock", { locked }, `Could not ${locked ? "lock" : "unlock"} the room just now. Try again.`),
+    admit: (admit: boolean, personId?: string) => post("admit", { admit, personId }, "That did not work just now. Try again."),
+  };
+}
+
 // ---- The screen ----
 
 export default function CallScreen({ call, min, setMin, onLeave }: { call: ActiveCall; min: boolean; setMin: (v: boolean) => void; onLeave: () => void }) {
@@ -545,7 +634,12 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   const [tray, setTray] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { floating, send } = useReactions(room);
-  const talk = useTalk(room);
+  const talk = useTalk(room, call.canModerate);
+  const [mixing, setMixing] = useState(false);
+  const [tab, setTab] = useState<MixerTab>("audio");
+  const [look, setLook] = useState<Look>(LOOK);
+  const door = useDoor(call.callId, call.canModerate, setNotice);
+  const lastSpeaker = useRef<string | null>(null);
   const [sheet, setSheet] = useState<"chat" | "people" | null>(null);
   const show = (v: "chat" | "people" | null) => {
     talk.show(v === "chat");
@@ -557,9 +651,13 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   const remotes = [...room.remoteParticipants.values()];
   const people: Person[] = [{ p: local, local: true }, ...remotes.map((p) => ({ p, local: false }))];
   const share = people.map(({ p }) => ({ p, pub: p.getTrackPublication(Track.Source.ScreenShare) })).find((x) => x.pub?.track && !x.pub.isMuted);
-  const audio = remotes.flatMap((p) => [...p.audioTrackPublications.values()].map((pub) => pub.track).filter((t): t is RemoteTrack => !!t));
+  const audio = remotes.flatMap((p) => [...p.audioTrackPublications.values()].flatMap((pub) => (pub.track ? [{ id: p.identity, track: pub.track as RemoteTrack }] : [])));
+  const mixer = useMixer(room, audio, new Set(remotes.filter(isLeader).map((p) => p.identity)));
+  const mic = useMic(room);
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
   const pinnedPerson = pinned ? people.find((x) => x.p.identity === pinned) : undefined;
+  // Your own choice comes before the leader's.
+  const spotted = pinnedPerson ?? (talk.spot ? people.find((x) => x.p.identity === talk.spot) : undefined);
 
   // Tell people when a leader muted them (rather than leaving them wondering).
   useEffect(() => {
@@ -605,10 +703,12 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
       selectLabel={pinned === x.p.identity ? "Back to everyone" : `Enlarge ${x.local ? "yourself" : x.p.name || "this person"}`}
       onMute={call.canModerate ? () => mute(x.p.identity) : undefined}
       hand={talk.hands.has(x.p.identity)}
+      bare={!look.names}
+      mirror={look.mirror}
     />
   );
 
-  const audioEls = audio.map((t) => <AudioTrack key={t.sid} track={t} />);
+  const audioEls = audio.map(({ track }) => <AudioTrack key={track.sid} track={track} silent={mixer.playing} />);
 
   if (min) {
     return (
@@ -631,26 +731,42 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   }
 
   const visible = hideSelf ? people.filter((x) => !x.local) : people;
+  const large = (main: Person) => (
+    <Spotlight main={tileFor(main, { initials: 112 })} strip={visible.filter((x) => x !== main).map((x) => tileFor(x, { initials: 40, compact: true, fit: "cover" }))} />
+  );
+  // Whoever is talking. Someone stays up until they stop, so two people talking at once do not flicker.
+  const talkers = people.filter((x) => !x.local).sort(bySpeaking);
+  const still = talkers.find((x) => x.p.identity === lastSpeaker.current && x.p.isSpeaking);
+  const speaker = still ?? talkers[0] ?? people[0]!;
+  lastSpeaker.current = speaker.p.identity;
+
   let stage: ReactNode;
-  if (share) {
-    stage = (
-      <Spotlight
-        main={
-          <div className="relative h-full overflow-hidden rounded-2xl bg-black">
-            <VideoTrack track={share.pub!.track!} />
-            <span className="absolute left-2 top-2 rounded-lg bg-black/60 px-2 py-1 text-[13px] font-semibold">{share.p === local ? "You are sharing your screen" : `${share.p.name}'s screen`}</span>
-          </div>
-        }
-        strip={visible.map((x) => tileFor(x, { initials: 40, compact: true, fit: "cover" }))}
-      />
+  if (share && look.scene !== "camera") {
+    const slides = (
+      <div className="relative h-full overflow-hidden rounded-2xl bg-black">
+        <VideoTrack track={share.pub!.track!} />
+        <span className="absolute left-2 top-2 rounded-lg bg-black/60 px-2 py-1 text-[13px] font-semibold">{share.p === local ? "You are sharing your screen" : `${share.p.name}'s screen`}</span>
+      </div>
     );
-  } else if (pinnedPerson) {
-    stage = (
-      <Spotlight
-        main={tileFor(pinnedPerson, { initials: 112 })}
-        strip={visible.filter((x) => x !== pinnedPerson).map((x) => tileFor(x, { initials: 40, compact: true, fit: "cover" }))}
-      />
-    );
+    stage =
+      look.scene === "slides" ? (
+        slides
+      ) : look.layout === "side" ? (
+        <Halves first={slides} second={tileFor(spotted ?? speaker, { initials: 96 })} />
+      ) : (
+        <Spotlight main={slides} strip={visible.map((x) => tileFor(x, { initials: 40, compact: true, fit: "cover" }))} />
+      );
+  } else if (spotted) {
+    stage = large(spotted);
+  } else if (remotes.length && look.layout === "grid") {
+    stage = <Gallery people={visible} tile={(x, s) => tileFor(x, { initials: s.initials })} />;
+  } else if (remotes.length && look.layout === "speaker") {
+    stage = large(speaker);
+  } else if (remotes.length && look.layout === "solo") {
+    stage = tileFor(speaker, { initials: 112 });
+  } else if (remotes.length && look.layout === "side") {
+    const second = talkers.find((x) => x !== speaker) ?? people[0]!;
+    stage = <Halves first={tileFor(speaker, { initials: 96 })} second={tileFor(second, { initials: 96 })} />;
   } else if (call.direct && !remotes.length) {
     stage = (
       <div className="flex h-full flex-col items-center justify-center gap-4 rounded-[22px] border border-white/10 bg-[#0E1424] text-center">
@@ -662,7 +778,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
     stage = (
       <div className="relative h-full w-full">
         {tileFor({ p: remotes[0]!, local: false }, { initials: 112 })}
-        {!hideSelf && <SelfWindow me={local} onHide={() => setHideSelf(true)} />}
+        {!hideSelf && <SelfWindow me={local} bare={!look.names} mirror={look.mirror} onHide={() => setHideSelf(true)} />}
       </div>
     );
   } else {
@@ -670,6 +786,8 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   }
 
   const muted = !local.isMicrophoneEnabled;
+  const flipMic = () => void toggle(() => local.setMicrophoneEnabled(muted));
+  const waiting = door.door.waiting;
   return (
     <div className="sp sp-host" style={{ zIndex: 65 }}>
       <div className="sp-call-v" role="dialog" aria-label={`Call: ${call.title}`}>
@@ -687,28 +805,71 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
         <HeadButton n="thread" label="Chat" onClick={() => show("chat")} count={talk.unread} />
       </header>
 
-      {!room.canPlaybackAudio && (
-        <button onClick={() => void room.startAudio()} className="mx-auto mb-2 rounded-xl bg-warn-soft px-4 py-2 text-[14px] font-semibold text-warn">
+      {waiting.length > 0 && (
+        <div className="mx-door" role="status">
+          <b>{waiting.length === 1 ? `${waiting[0]!.fullName} is waiting` : waiting.length === 2 ? `${waiting[0]!.fullName.split(" ")[0]} and ${waiting[1]!.fullName.split(" ")[0]} are waiting` : `${waiting.length} people are waiting`}</b>
+          {waiting.length === 1 ? (
+            <button type="button" onClick={() => door.admit(false, waiting[0]!.personId)}>Turn away</button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                mixer.open();
+                setTab("host");
+                setMixing(true);
+              }}
+            >
+              Review
+            </button>
+          )}
+          <button type="button" className="pr" onClick={() => door.admit(true, waiting.length === 1 ? waiting[0]!.personId : undefined)}>{waiting.length === 1 ? "Let in" : "Let all in"}</button>
+        </div>
+      )}
+
+      {(!room.canPlaybackAudio || mixer.stuck) && (
+        <button onClick={() => (mixer.wake(), void room.startAudio())} className="mx-auto mb-2 rounded-xl bg-warn-soft px-4 py-2 text-[14px] font-semibold text-warn">
           Tap to turn on call sound
         </button>
       )}
 
-      <main className="relative min-h-0 flex-1 px-3 pb-1 md:px-8">
-        {stage}
-        {pinnedPerson && !share && (
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-            <button onClick={() => setPinned(null)} className="pointer-events-auto rounded-full bg-black/60 px-3 py-1.5 text-[13px] font-semibold hover:bg-black/80">
-              Back to everyone
-            </button>
-          </div>
+      {/* The mixer sits under the pictures on a phone, beside them on a wide screen. */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <main className="relative min-h-0 min-w-0 flex-1 px-3 pb-1 md:px-8">
+          {stage}
+          {pinnedPerson && !(share && look.scene !== "camera") && (
+            <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+              <button onClick={() => setPinned(null)} className="pointer-events-auto rounded-full bg-black/60 px-3 py-1.5 text-[13px] font-semibold hover:bg-black/80">
+                Back to everyone
+              </button>
+            </div>
+          )}
+          <ReactionLayer floating={floating} />
+          {notice && (
+            <div role="status" className="absolute inset-x-0 bottom-3 z-30 mx-auto w-fit max-w-[90%] rounded-xl bg-black/80 px-4 py-2.5 text-center text-[14px] font-semibold shadow-xl">
+              {notice}
+            </div>
+          )}
+        </main>
+        {mixing && (
+          <MixerPanel
+            tab={tab}
+            setTab={setTab}
+            mixer={mixer}
+            mic={mic}
+            people={remotes.map((p) => ({ id: p.identity, name: p.name || "Member", leader: isLeader(p) }))}
+            me={{ id: local.identity, leader: call.canModerate, muted, toggle: flipMic }}
+            look={look}
+            setLook={(l) => setLook((x) => ({ ...x, ...l }))}
+            sharing={!!share}
+            host={
+              call.canModerate
+                ? { door: door.door, lock: door.lock, admit: door.admit, muteAll: () => mute(), lowerHands: talk.lowerAll, hands: talk.hands.size, spotlight: talk.spot, setSpotlight: talk.spotlight }
+                : null
+            }
+            onClose={() => setMixing(false)}
+          />
         )}
-        <ReactionLayer floating={floating} />
-        {notice && (
-          <div role="status" className="absolute inset-x-0 bottom-3 z-30 mx-auto w-fit max-w-[90%] rounded-xl bg-black/80 px-4 py-2.5 text-center text-[14px] font-semibold shadow-xl">
-            {notice}
-          </div>
-        )}
-      </main>
+      </div>
 
       {tray && (
         <div className="mx-auto mb-1 flex max-w-[95%] flex-wrap justify-center gap-1 rounded-2xl bg-white/10 p-1.5" role="group" aria-label="Send a reaction">
@@ -720,12 +881,21 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
         </div>
       )}
 
-      <footer className="sp-ctl">
-        <Control n={muted ? "micOff" : "mic"} label={muted ? "Unmute" : "Mute"} on={muted} disabled={busy} onClick={() => toggle(() => local.setMicrophoneEnabled(muted))} />
+      <footer className="sp-ctl mx-ctl">
+        <Control n={muted ? "micOff" : "mic"} label={muted ? "Unmute" : "Mute"} on={muted} disabled={busy} onClick={flipMic} />
         <Control n={local.isCameraEnabled ? "video" : "videoOff"} label={local.isCameraEnabled ? "Turn camera off" : "Turn camera on"} on={!local.isCameraEnabled} disabled={busy} onClick={() => toggle(() => local.setCameraEnabled(!local.isCameraEnabled))} />
         {canShare && <Control n="share" label={local.isScreenShareEnabled ? "Stop sharing" : "Share screen"} on={local.isScreenShareEnabled} disabled={busy} onClick={() => toggle(() => local.setScreenShareEnabled(!local.isScreenShareEnabled))} />}
         {!call.direct && <Control n="hand" label={talk.hands.has(local.identity) ? "Lower hand" : "Raise hand"} on={talk.hands.has(local.identity)} onClick={talk.raise} />}
         <Control n="smile" label="Reactions" on={tray} onClick={() => setTray((v) => !v)} />
+        <Control
+          n="sliders"
+          label={mixing ? "Close mixer" : "Open mixer"}
+          on={mixing}
+          onClick={() => {
+            mixer.open();
+            setMixing(!mixing);
+          }}
+        />
         <button type="button" className="end" onClick={onLeave} aria-label="End call" title="Leave the call">
           <Ic n="phone" s={24} style={{ transform: "rotate(135deg)" }} />
         </button>
