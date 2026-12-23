@@ -357,6 +357,7 @@ Voice and video calls in any conversation, through [LiveKit](https://livekit.io)
 - A group call carries on until everyone has left. The API checks LiveKit every 30 seconds, so a call ends even if someone just closes the tab.
 - **Mixer** (the sliders button in a call). *Audio*: a fader, mute, solo and left/right for each person, a channel that moves everyone except leaders, a master, live meters, and what your microphone sends (speech or music). *Video*: five layouts, what to show while a screen is shared, names and mirroring. Both change only your own call. *Host*, for leaders of a group call: mute all, lower hands, spotlight someone for everyone, and lock the room.
 - **Locked calls.** New people wait until a leader lets them in or turns them away. Leaders, and anyone who was already in the call, can always come back. The API holds the door: nobody waiting is given a LiveKit token.
+- **Background blur** (*Video* in the mixer, "Ready to join?", and online event meetings). It is done in the browser with LiveKit's track processor and MediaPipe (`apps/web/components/call/blur.ts`), and the choice is kept on that device. Someone who chose blur is never sent out unblurred: the blur starts before the camera is published, and if it can't start the camera stays off. The files come from this site, not a third party: `next.config.mjs` copies the engine from `node_modules` to `public/vision/<version>/` (ignored by git), and Google's selfie segmentation model (Apache 2.0) is in `public/vision/`. Browsers without WebGL 2, `VideoFrame` or SIMD can't blur, and most of them don't see the switch.
 - Call sound plays as usual until someone moves a mixer control. It then goes through Web Audio (`apps/web/components/call/desk.ts`), which is the only way to change levels on an iPhone.
 - The API signs a short-lived LiveKit token per person (no LiveKit SDK on the server). The browser downloads the LiveKit client only when a call starts.
 
@@ -699,10 +700,10 @@ Checked against the code in December 2026.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
 - **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
-- **Other member features:** family circle, stories, Storehouse and a Bible reader. (Journal sermon notes, Academy courses and Support are built.)
+- **Other member features:** family circle, stories and Storehouse. (Journal sermon notes, Academy courses, the Bible reader and Support are built.)
 - **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.
-- **Infrastructure:** CI, a deploy setup for the web app (the API has `apps/api/railway.json`), backups and monitoring.
+- **Infrastructure:** CI, backups and monitoring.
 
 ## Conventions
 

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { Room } from "livekit-client";
 import type { CallDoorDto } from "@daveup/shared";
 import { Av, Btn, Ic, Row, Set as Card, Toggle } from "../spaces/kit";
+import type { useBlur } from "./blur";
 import { anySolo, channel, dbOf, EVERYONE, panOf, UNITY, type Channel, type Mixer, type useMic } from "./desk";
 
 export type Layout = "auto" | "grid" | "speaker" | "solo" | "side";
@@ -30,6 +31,7 @@ interface Props {
   setTab: (t: MixerTab) => void;
   mixer: Mixer;
   mic: ReturnType<typeof useMic>;
+  blur: ReturnType<typeof useBlur>;
   /** Everyone else in the call. */
   people: Who[];
   me: { id: string; leader: boolean; muted: boolean; toggle: () => void };
@@ -389,7 +391,7 @@ const ABOUT: Record<Layout, string> = {
   side: "Two at a time: the last two people to talk, or the shared screen and whoever is talking.",
 };
 
-function VideoTab({ look, setLook, sharing }: Props) {
+function VideoTab({ look, setLook, sharing, blur }: Props) {
   return (
     <>
       <Label>Layout</Label>
@@ -408,7 +410,9 @@ function VideoTab({ look, setLook, sharing }: Props) {
       <Card style={{ margin: "14px 16px 0" }}>
         <Toggle title="Show names" sub="On every picture" on={look.names} onChange={(names) => setLook({ names })} />
         <Toggle title="Mirror my video" sub="Changes only how you see yourself" on={look.mirror} onChange={(mirror) => setLook({ mirror })} />
+        {blur.can && <Toggle title="Blur my background" sub={blur.busy ? "One moment…" : blur.on ? "Everyone sees you with it blurred" : "Off. Everyone can see your background"} on={blur.on} onChange={(v) => !blur.busy && void blur.set(v)} />}
       </Card>
+      {blur.failed && <p className="mx-warn" role="alert">{blur.on ? "Blur could not be turned off, so it is still on." : "Blur could not start, so your background is not blurred."}</p>}
     </>
   );
 }

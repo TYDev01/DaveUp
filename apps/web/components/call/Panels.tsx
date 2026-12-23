@@ -6,7 +6,8 @@ import type { CallMedia } from "@daveup/shared";
 import { api, useAction } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { duration } from "../chat/kit";
-import { Av, Btn, Err, Ic, Lbl, Li, Panel, Set } from "../spaces/kit";
+import { Av, Btn, Err, Ic, Lbl, Li, Panel, Set, Toggle } from "../spaces/kit";
+import { BlurFailed, canBlur, keepBlur, openCamera, wantsBlur } from "./blur";
 
 export interface Wanted {
   title: string;
@@ -26,25 +27,30 @@ export function PreJoin({ w, busy, onJoin, onClose }: { w: Wanted; busy: boolean
   const { me } = useSession();
   const [mic, setMic] = useState(true);
   const [cam, setCam] = useState(w.media === "video" && !w.callId);
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState<"camera" | "blur" | null>(null);
+  const [blur, setBlur] = useState(wantsBlur);
+  const [ready, setReady] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (!cam) return;
     let gone = false;
-    let stream: MediaStream | null = null;
-    setBlocked(false);
-    (navigator.mediaDevices?.getUserMedia({ video: { facingMode: "user" } }) ?? Promise.reject(new Error("none")))
-      .then((s) => {
-        stream = s;
-        if (gone) return s.getTracks().forEach((t) => t.stop());
-        if (video.current) video.current.srcObject = s;
+    let track: Awaited<ReturnType<typeof openCamera>> | null = null;
+    setBlocked(null);
+    setReady(false);
+    openCamera(blur)
+      .then((t) => {
+        track = t;
+        if (gone) return t.stop();
+        if (video.current) t.attach(video.current);
+        setReady(true);
       })
-      .catch(() => !gone && setBlocked(true));
+      .catch((e) => !gone && setBlocked(e instanceof BlurFailed ? "blur" : "camera"));
     return () => {
       gone = true;
-      stream?.getTracks().forEach((t) => t.stop());
+      track?.detach();
+      track?.stop();
     };
-  }, [cam]);
+  }, [cam, blur]);
   const off = { background: "var(--s2)", color: "var(--tx)" };
   return (
     <div className="sp sp-host" style={{ zIndex: 70 }}>
@@ -56,7 +62,7 @@ export function PreJoin({ w, busy, onJoin, onClose }: { w: Wanted; busy: boolean
             {cam && !blocked ? (
               <video ref={video} autoPlay playsInline muted aria-label="Camera preview" style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scaleX(-1)" }} />
             ) : blocked && cam ? (
-              <p style={{ margin: 0, padding: 24, textAlign: "center", fontSize: 14, color: "#9FB6F5" }}>The camera is off. Allow it in your browser&apos;s settings to be seen.</p>
+              <p style={{ margin: 0, padding: 24, textAlign: "center", fontSize: 14, color: "#9FB6F5" }}>{blocked === "blur" ? "Blur could not start, so your camera is off. Try again, or turn blur off." : "The camera is off. Allow it in your browser's settings to be seen."}</p>
             ) : (
               <Av id={me?.person.id} name={me?.person.fullName ?? "You"} s={96} dot={false} />
             )}
@@ -73,6 +79,19 @@ export function PreJoin({ w, busy, onJoin, onClose }: { w: Wanted; busy: boolean
               <Ic n={cam ? "video" : "videoOff"} s={24} />
             </button>
           </div>
+          {cam && canBlur() && (
+            <Set style={{ margin: "0 0 14px" }}>
+              <Toggle
+                title="Blur my background"
+                sub={blur && !ready && !blocked ? "Getting ready…" : "Done on this device. The first time downloads about 3 MB"}
+                on={blur}
+                onChange={(v) => {
+                  keepBlur(v);
+                  setBlur(v);
+                }}
+              />
+            </Set>
+          )}
           <Btn disabled={busy} onClick={() => void onJoin(mic, cam && !blocked)}>{busy ? "Connecting…" : "Join now"}</Btn>
         </div>
       </Panel>
