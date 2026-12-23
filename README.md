@@ -405,11 +405,19 @@ A new Pro plan starts with 5 leaders; more can be added in groups of 5 once it i
 - **Saved code:** an administrator can save a code in **Plan and billing**. It comes off the next payment, whether that is a checkout or an automatic renewal, and is then cleared. A typed code that doesn't apply stops the checkout with the reason. A saved code that doesn't apply is skipped with a note, so it never blocks a payment.
 - **Billed or Complimentary:** when staff set a plan by hand, they mark it **Billed** (paid outside the app under an agreement, such as Campus or Network) or **Complimentary** (free from DaveUp, such as a pilot). Grants made before 0032 count as Complimentary. There is no revenue report yet; the flag is there for one.
 
-"Members" are people in a current discipleship relationship as the disciple; "leaders" are approved disciplers. Departments and cells are unlimited on every plan. Owners and admins who only manage settings do not use a seat. Storage limits, AI drafts and the other add-ons on the pricing page are not enforced or sold yet. Prices and limits are in `packages/shared/src/billing.ts`.
+"Members" are people in a current discipleship relationship as the disciple; "leaders" are approved disciplers. Departments and cells are unlimited on every plan. Owners and admins who only manage settings do not use a seat. AI drafts are not sold yet. Prices and limits are in `packages/shared/src/billing.ts`.
 
-- **Limits** only stop new additions: approving a discipler (a leader) and accepting a disciple (a member). Nobody already in loses access.
+**Storage (migration 0040).** Basic includes 1 GB, Pro and Network 5 GB per leader, and Campus 2 GB per leader. A Network without a seat limit has no storage limit.
+
+- **What counts:** files in the organization's chats and spaces, and its own Library and Academy files while something uses them. Journal files, and event materials uploaded from a person's own files, belong to that person, who has 1 GB of their own.
+- **When it is full** (`STORAGE_FULL`): no new files can be shared. Messages still work and nothing is deleted. `assertStorage` in `lib/limits.ts` checks each upload under a per-organization lock, and holds the room for an hour while the upload runs.
+- **Extra storage:** packs of 30 GB for ₦3,000 a month (₦30,000 a year), on every plan including Basic. Packs are part of the subscription: more start now with credit for unused time, fewer start at renewal. Coupons do not apply to storage on Basic. For arranged plans (Campus, Network) staff set the packs. In a Network, packs go to the owner's own organization.
+- **Manage storage** (`/admin/storage`): how much each space uses, the total for private chats, and the largest files in spaces the administrator is in, which they can delete.
+- Administrators are told at 90%, at most once in 30 days.
+
+- **Limits** only stop new additions: approving a discipler (a leader), accepting a disciple (a member) and sharing a file. Nobody already in loses access.
 - **Checkout:** the administrator chooses a plan under **Billing** in the church console and pays on Paystack's own page by card, bank transfer or USSD. A payment is applied once, after Paystack confirms the exact amount. Confirmation comes when the administrator returns to `/admin/billing/return`, or through the webhook, whichever is first.
-- **Changes:** anything that adds leaders, member packs or a bigger plan, or moves to yearly, is paid now, with credit for the unused part of the current period. Smaller plans and cancellations take effect when the paid period ends.
+- **Changes:** anything that adds leaders, member packs, storage or a bigger plan, or moves to yearly, is paid now, with credit for the unused part of the current period. Smaller plans and cancellations take effect when the paid period ends.
 - **Renewals:** a background job in the API (every 5 minutes) charges the saved card when a period ends. Churches without a card get an email 3 days before. A failed or unpaid renewal starts 14 days of grace, with a daily retry; after that the church returns to Basic. Staff grants with an end date also return to Basic when they end.
 - **Emails:** receipts, payment problems and the end of a plan go to church administrators even if they turned notifications off. "Talk to us" enquiries go to DaveUp staff.
 
@@ -606,6 +614,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Celebrations | `GET /celebrations`, `GET/PUT /celebrations/settings`, `POST /celebrations/greet` |
 | Calendar | `GET /calendar?from=&to=` |
 | Leader insight | `GET /insight` |
+| Storage | `GET /admin/storage` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |

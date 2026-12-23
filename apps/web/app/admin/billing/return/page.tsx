@@ -49,7 +49,7 @@ export default function PaymentReturn() {
     <ConsoleScreen narrow>
       <H1>{ok ? "Thank you" : waiting ? "Waiting for confirmation" : "Payment not completed"}</H1>
       <Card className="mb-6">
-        {ok && <p className="mb-2 text-[20px] font-extrabold text-ok">You are on {PLAN_NAME[result!.plan]}</p>}
+        {ok && <p className="mb-2 text-[20px] font-extrabold text-ok">{result!.plan === "basic" ? "Extra storage added" : `You are on ${PLAN_NAME[result!.plan]}`}</p>}
         <p className="text-[16px] text-ink">{error ?? result!.message}</p>
         {waiting && <p className="mt-2 text-[14px] text-ink-muted">This page checks again by itself. You can also leave it; we will email you when it is confirmed.</p>}
       </Card>

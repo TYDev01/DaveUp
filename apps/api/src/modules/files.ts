@@ -13,6 +13,7 @@ import { withTenant } from "../db/pool";
 import { fileUrl, loadMessage, postMessage, requireConversationMember, requireNotBlocked, requirePostable } from "../lib/chat";
 import { requireThread, tellThread } from "../lib/send";
 import { requireMember } from "../lib/context";
+import { assertStorage, UPLOAD_HOLD_MS, warnStorage } from "../lib/limits";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { contentDisposition, getStorage, isInlineSafe, isS3, LocalStorage, storageKey } from "../lib/storage";
 
@@ -50,6 +51,7 @@ export async function fileRoutes(app: FastifyInstance) {
       requirePostable(place, place.root.admins_only && !place.manages);
       const { conv } = place;
       await requireNotBlocked(tx, conv, ctx.personId);
+      await assertStorage(tx, churchId, body.size);
       const fileId = crypto.randomUUID();
       const key = storageKey(churchId, id, fileId);
       const mime = cleanMime(body.mime);
@@ -113,11 +115,14 @@ export async function fileRoutes(app: FastifyInstance) {
       const { conv } = place;
       if (threadId) await requireThread(tx, conv.id, threadId);
       await requireNotBlocked(tx, conv, ctx.personId);
+      // Its room was held for an hour; after that it has to fit again.
+      if (Date.now() - f.created_at.getTime() > UPLOAD_HOLD_MS) await assertStorage(tx, churchId, Number(f.size_bytes));
       await tx.updateTable("shared_file").set({ status: "ready", ready_at: new Date() }).where("id", "=", id).execute();
       const m = await postMessage(tx, { churchId, conversationId: f.conversation_id, senderId: ctx.personId, kind: "file", fileId: id, body: caption || null, threadId, data: voiceSeconds ? { voice: voiceSeconds } : {} });
       if (threadId) await tellThread(tx, place, ctx.personId, threadId);
       return (await loadMessage(tx, m.id, ctx.personId))!;
     });
+    await warnStorage(churchId).catch((err) => req.log.warn({ err }, "could not check how full storage is"));
     reply.code(201);
     return out;
   });

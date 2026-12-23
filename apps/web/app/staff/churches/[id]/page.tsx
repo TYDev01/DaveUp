@@ -1,6 +1,6 @@
 "use client";
 import { use, useState } from "react";
-import { PLAN_INFO, PLAN_NAME, naira, staffCan, type BillingDto, type ChurchPlan, type ChurchStatus, type StaffChurchDetailDto } from "@daveup/shared";
+import { PLAN_INFO, PLAN_NAME, STORAGE_PACK_GB, naira, staffCan, storageSize, type BillingDto, type ChurchPlan, type ChurchStatus, type StaffChurchDetailDto } from "@daveup/shared";
 import { fmtDate as fmtLongDate, planTitle, standing } from "@/components/console/billing";
 import { actionLabel, fmtDate, fmtDateTime, planLabel, StaffScreen, statusLabel, statusTone } from "@/components/staff/StaffShell";
 import { Button, Card, ErrorText, Field, Loading, Pill, Segmented, TopBar, inputClass } from "@/components/ui";
@@ -25,6 +25,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
   const [plan, setPlanChoice] = useState<ChurchPlan | null>(null);
   const [seats, setSeats] = useState(5);
   const [packs, setPacks] = useState(0);
+  const [storage, setStorage] = useState(0);
   const [until, setUntil] = useState("");
   const [note, setNote] = useState("");
   const [grantKind, setGrantKind] = useState<"complimentary" | "billed">("complimentary");
@@ -53,7 +54,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
     });
   const savePlan = () =>
     run(async () => {
-      billing.setData(await api<BillingDto>(`/staff/churches/${id}/plan`, { method: "POST", body: { plan: plan ?? c.plan, seats, memberPacks: packs, until, note, billing: grantKind } }));
+      billing.setData(await api<BillingDto>(`/staff/churches/${id}/plan`, { method: "POST", body: { plan: plan ?? c.plan, seats, memberPacks: packs, storagePacks: storage, until, note, billing: grantKind } }));
       setPlanChoice(null);
       await church.reload();
     });
@@ -196,11 +197,11 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
             {b && (
               <div className="mb-4">
                 <p className="text-[15px] font-semibold text-ink">
-                  {planTitle(b.plan, b.seats, b.memberPacks)} <span className="font-normal text-ink-muted">· {standing(b).pill}</span>
+                  {planTitle(b.plan, b.seats, b.memberPacks, b.storagePacks)} <span className="font-normal text-ink-muted">· {standing(b).pill}</span>
                 </p>
                 <p className="text-[14px] text-ink-muted">{standing(b).line}</p>
                 <p className="mt-1 text-[13px] text-ink-muted">
-                  Using {b.usage.disciplers} leaders, {b.usage.disciples} members in discipleship, {b.usage.cells} cells
+                  Using {b.usage.disciplers} leaders, {b.usage.disciples} members in discipleship, {b.usage.cells} cells, {storageSize(b.storage.usedBytes)}{b.storage.limitBytes === null ? "" : ` of ${storageSize(b.storage.limitBytes)}`} storage
                 </p>
               </div>
             )}
@@ -213,6 +214,7 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                     setPlanChoice(p);
                     setSeats(b && b.plan === p ? b.seats : p === "network" ? 0 : PLAN_INFO[p].minLeaders);
                     setPacks(b && b.plan === p ? b.memberPacks : 0);
+                    setStorage(b && b.plan === p ? b.storagePacks : 0);
                     setGrantKind(b && b.status === "granted" && b.grantedBilled ? "billed" : "complimentary");
                   }}
                   className={`rounded-xl border px-3 py-2.5 text-[14px] font-semibold ${(plan ?? c.plan) === p ? "border-brand bg-brand-soft text-brand" : "border-surface-line hover:bg-surface"}`}
@@ -230,6 +232,9 @@ export default function StaffChurch({ params }: { params: Promise<{ id: string }
                     </Field>
                     <Field label="Extra member packs" hint="Each adds 12 members.">
                       <input className={inputClass} type="number" min={0} max={100000} value={packs} onChange={(e) => setPacks(Math.max(0, Number(e.target.value) || 0))} />
+                    </Field>
+                    <Field label="Extra storage packs" hint={`Each adds ${STORAGE_PACK_GB} GB. This plan includes ${PLAN_INFO[plan].storageGb} GB per leader.${plan === "network" ? " In a network, packs go to the owner's own organization." : ""}`}>
+                      <input className={inputClass} type="number" min={0} max={100000} value={storage} onChange={(e) => setStorage(Math.max(0, Number(e.target.value) || 0))} />
                     </Field>
                   </>
                 )}
