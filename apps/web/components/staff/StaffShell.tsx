@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { staffCan, type StaffPermission } from "@daveup/shared";
 import { useSession } from "@/lib/session";
 import { useSignOut } from "../ConsoleShell";
 import { Icon } from "../nav";
 import { Logo } from "../Shell";
+import { Sheet } from "../ui";
 
 /** DaveUp staff console: a separate product for platform staff (design guide: "staff console"). */
 const icons = {
@@ -16,6 +17,7 @@ const icons = {
   activity: <path d="M22 12h-4l-3 9L9 3l-3 9H2" />,
   back: <path d="M15 18l-6-6 6-6" />,
   signOut: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
+  more: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
 };
 
 const ORG: StaffPermission[] = ["acct", "plans", "billing", "safety", "verify"];
@@ -39,6 +41,18 @@ const NAV: { href: string; label: string; icon: ReactNode; need: StaffPermission
   { href: "/resources/teach/library", label: "Library", icon: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />, need: ["learn"] },
 ];
 
+/** The menu shows a few sections, these first, and the rest under More. */
+const FIRST = ["/staff", "/staff/churches", "/staff/people", "/staff/support", "/staff/announcements", "/staff/reports"];
+const ON_PHONE = 4;
+const ON_RAIL = 6;
+const SHORT: Record<string, string> = { "/staff/churches": "Orgs", "/staff/people": "People", "/staff/support": "Support", "/staff/announcements": "Updates", "/staff/marketing": "Marketing", "/staff/leads": "Leads" };
+
+const rank = (href: string) => (FIRST.includes(href) ? FIRST.indexOf(href) : FIRST.length);
+const split = (nav: typeof NAV, count: number) => {
+  const shown = [...nav].sort((a, b) => rank(a.href) - rank(b.href)).slice(0, count);
+  return { shown, rest: nav.filter((n) => !shown.includes(n)) };
+};
+
 const isOn = (path: string, href: string) => path === href || (href !== "/staff" && path.startsWith(href + "/"));
 
 export function StaffScreen({ children, title }: { children: ReactNode; title?: string }) {
@@ -47,6 +61,10 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
   const signOut = useSignOut();
   const item = "flex h-[52px] items-center justify-center rounded-xl transition-colors";
   const nav = NAV.filter((n) => staffCan(me?.person.staff, ...n.need));
+  const rail = split(nav, ON_RAIL);
+  const [more, setMore] = useState(false);
+  const railMore = rail.rest.some((n) => isOn(path, n.href));
+  const railTone = (on: boolean) => `${item} ${on ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"}`;
   const current = title ?? NAV.find((n) => isOn(path, n.href))?.label ?? "Staff console";
   return (
     <div className="min-h-dvh md:flex">
@@ -54,12 +72,17 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
         <Link href="/staff" className="flex justify-center" aria-label="Staff console" title="DaveUp staff console">
           <Logo size={40} markOnly light />
         </Link>
-        <nav className="mt-10 flex flex-col gap-3" aria-label="Staff console">
-          {nav.map((it) => (
-            <Link key={it.href} href={it.href} title={it.label} aria-label={it.label} aria-current={isOn(path, it.href) ? "page" : undefined} className={`${item} ${isOn(path, it.href) ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10 hover:text-white"}`}>
+        <nav className="mt-10 flex flex-col gap-2" aria-label="Staff console">
+          {rail.shown.map((it) => (
+            <Link key={it.href} href={it.href} title={it.label} aria-label={it.label} aria-current={isOn(path, it.href) ? "page" : undefined} className={railTone(isOn(path, it.href))}>
               <Icon size={24}>{it.icon}</Icon>
             </Link>
           ))}
+          {rail.rest.length > 0 && (
+            <button type="button" onClick={() => setMore(true)} title="More" aria-label="More" aria-haspopup="dialog" aria-expanded={more} className={railTone(railMore)}>
+              <Icon size={24}>{icons.more}</Icon>
+            </button>
+          )}
         </nav>
         <div className="mt-auto flex flex-col gap-2 border-t border-white/15 pt-4">
           {me?.membership?.status === "approved" && (
@@ -89,17 +112,65 @@ export function StaffScreen({ children, title }: { children: ReactNode; title?: 
         </header>
         <main className="mx-auto w-full max-w-md px-4 pb-28 pt-6 md:max-w-none md:px-8 md:pb-12 md:pt-8 lg:max-w-[80vw]">{children}</main>
       </div>
-      <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-surface-line bg-page/95 backdrop-blur md:hidden">
+      {more && <MorePanel items={rail.rest} path={path} onClose={() => setMore(false)} />}
+      <StaffBottomNav nav={nav} path={path} onSignOut={() => void signOut()} />
+    </div>
+  );
+}
+
+/** The sections that don't fit in the menu. Phones have no other Sign out. */
+function MorePanel({ items, path, onClose, onSignOut }: { items: typeof NAV; path: string; onClose: () => void; onSignOut?: () => void }) {
+  return (
+    <Sheet title="More" onClose={onClose}>
+      <nav className="grid grid-cols-2 gap-2.5 min-[360px]:grid-cols-3" aria-label="More sections">
+        {items.map((it) => (
+          <Link
+            key={it.href}
+            href={it.href}
+            onClick={onClose}
+            aria-current={isOn(path, it.href) ? "page" : undefined}
+            className={`glass-card glass-hover flex min-h-[92px] min-w-0 flex-col items-center justify-center gap-2 rounded-card px-1 py-3 text-center text-[11px] font-semibold leading-tight min-[375px]:text-[12px] md:text-[14px] ${isOn(path, it.href) ? "!border-brand/45 text-brand" : "text-ink"}`}
+          >
+            <Icon size={22}>{it.icon}</Icon>
+            <span>{it.label}</span>
+          </Link>
+        ))}
+      </nav>
+      {onSignOut && (
+        <button type="button" onClick={onSignOut} className="glass-hover mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-card border border-surface-line text-[15px] font-semibold text-ink-muted">
+          <Icon size={20}>{icons.signOut}</Icon>
+          Sign out
+        </button>
+      )}
+    </Sheet>
+  );
+}
+
+/** Phones: four sections with their names, and More for the others. */
+function StaffBottomNav({ nav, path, onSignOut }: { nav: typeof NAV; path: string; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { shown, rest } = split(nav, ON_PHONE);
+  const inRest = rest.some((n) => isOn(path, n.href));
+  const tab = (on: boolean) => `mx-0.5 flex min-h-[48px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 transition-colors ${on ? "nav-active" : "text-ink-faint hover:text-ink-muted"}`;
+  const name = (on: boolean) => `text-[11px] leading-none min-[360px]:text-[12px] ${on ? "font-bold" : "font-medium"}`;
+  return (
+    <>
+      <nav className="frost-nav fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 md:hidden" aria-label="Staff console">
         <div className="mx-auto flex max-w-md">
-          {nav.map((it) => (
-            <Link key={it.href} href={it.href} aria-label={it.label} title={it.label} className={`flex flex-1 flex-col items-center gap-1.5 pb-4 pt-2.5 ${isOn(path, it.href) ? "text-brand" : "text-ink-muted"}`}>
-              <span className={`mb-0.5 h-[3px] w-8 rounded-full ${isOn(path, it.href) ? "bg-brand" : "bg-transparent"}`} />
-              <Icon size={24}>{it.icon}</Icon>
+          {shown.map((it) => (
+            <Link key={it.href} href={it.href} aria-label={it.label} aria-current={isOn(path, it.href) ? "page" : undefined} className={tab(isOn(path, it.href))}>
+              <Icon size={20}>{it.icon}</Icon>
+              <span className={name(isOn(path, it.href))}>{SHORT[it.href] ?? it.label}</span>
             </Link>
           ))}
+          <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className={tab(inRest)}>
+            <Icon size={20}>{icons.more}</Icon>
+            <span className={name(inRest)}>More</span>
+          </button>
         </div>
       </nav>
-    </div>
+      {open && <MorePanel items={rest} path={path} onClose={() => setOpen(false)} onSignOut={onSignOut} />}
+    </>
   );
 }
 
