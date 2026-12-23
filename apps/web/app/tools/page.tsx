@@ -7,6 +7,7 @@ import { Loading, Screen } from "@/components/ui";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Ic, Li, Sec, Set, useLayers, type IcName } from "@/components/spaces/kit";
 import { NotifySettings, PrivacySettings } from "@/components/spaces/Settings";
+import { useSpaces } from "@/components/spaces/live";
 import { useGuard } from "@/lib/session";
 
 const T = ({ i, t, s, href, onClick }: { i: IcName; t: string; s: string; href?: string; onClick?: () => void }) => <Li icon={i} title={t} sub={s} href={href} onClick={onClick} end={<Ic n="chev" s={18} />} />;
@@ -14,6 +15,7 @@ const T = ({ i, t, s, href, onClick }: { i: IcName; t: string; s: string; href?:
 export default function Tools() {
   const { me, ready } = useGuard("library");
   const { open } = useLayers();
+  const { can } = useSpaces();
   const member = ready && me?.membership?.status === "approved" && me.membership.churchStatus !== "suspended";
   const rels = useApi<RelationshipDto[]>(member ? "/relationships" : null);
   const asked = useApi<QuestionDto[]>(member ? "/questions" : null);
@@ -21,7 +23,7 @@ export default function Tools() {
 
   const mine = (rels.data ?? []).find((r) => r.myRole === "disciple" && r.status === "active");
   const admin = !!member && !!me.membership?.isAdmin;
-  const leads = admin || me.disciplerStatus === "approved";
+  const leads = admin || can.lead || me.disciplerStatus === "approved";
   const waiting = (asked.data ?? []).filter((q) => !q.closed && !q.mine && !q.canManage).length;
   const year = new Date().getFullYear() - (new Date().getMonth() === 0 ? 1 : 0);
 
@@ -43,6 +45,7 @@ export default function Tools() {
                 <>
                   <Sec>Care and community</Sec>
                   <Set>
+                    {leads && <T i="pulse" t="Leader insight" s="Who has gone quiet, and what is waiting for you" href="/insight" />}
                     <T i="cake" t="Celebrations" s="Birthdays and anniversaries" href="/celebrations" />
                     <T i="heart" t="Check-ins" s={waiting ? `${waiting} waiting for your answer` : leads ? "Ask members how they are" : "Answer when a leader asks"} href="/messages/check-ins" />
                   </Set>

@@ -19,7 +19,7 @@ const DAY = 86_400_000;
 function groupOf(kind: string): ActivityItemDto["group"] {
   if (/^(relationship\.(requested|invited|suggested)|admin\.|together\.(task|edit_request)$|space\.request|event\.(invited|request)$)/.test(kind)) return "requests";
   if (/^(relationship|growth|plan|meeting|check|discipler|course|certificate)\./.test(kind)) return "growth";
-  if (/^(member|church|cell|billing|event)\./.test(kind)) return "organization";
+  if (/^(member|church|cell|billing|event|leader)\./.test(kind)) return "organization";
   return "other";
 }
 

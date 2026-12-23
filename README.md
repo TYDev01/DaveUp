@@ -157,7 +157,7 @@ cp apps/web/.env.example apps/web/.env.local
 | `EMAIL_FROM` | `no-reply@daveup.local` | Required in production. Must be a sender verified in Brevo. |
 | `EMAIL_FROM_NAME` | `DaveUp` | |
 | `APP_URL` | `http://localhost:3000` | Required in production. Public web address, used for links in emails. |
-| `APP_TIMEZONE` | `Africa/Lagos` | Time zone for dates written in emails |
+| `APP_TIMEZONE` | `Africa/Lagos` | Time zone for dates written in emails, and for the Monday brief |
 | `EMAIL_PROVIDER` | `brevo` if a key is set, else `smtp` if `SMTP_HOST` is set, else `console` | `brevo`, `smtp` (Nodemailer) or `console`. `console` is refused in production. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | (unset), `587` | Any SMTP server through Nodemailer, for example Gmail with an app password (`smtp.gmail.com`, port `465`). With no host in development, a free Ethereal test mailbox is used and the API terminal prints a link to view each email. |
 | `NOTIFICATION_WORKER` | `on` | `off` when a separate worker process sends the email queue |
@@ -333,6 +333,17 @@ Spaces is the chat side of the member app, at `/messages` (migration 0027). Ever
 - their own one-to-ones, without the agenda or record, and celebrations people chose to share
 
 Leaders can schedule a meeting from the day they are looking at. It does not sync with Google or phone calendars.
+
+**Leader insight** (`/insight`, from Tools): for disciplers, leaders of cells and departments, and administrators, on every plan but Basic. It shows:
+
+- **Gone quiet:** people they disciple or lead with no sign for 14 days. Signs in a space are messages, meeting check-ins and answers to check-ins; signs from a disciple are practice, reflections, one-to-ones, assessments and messages to the discipler. When a whole space is silent, the space is listed instead of each member.
+- **Late monthly checks** of the people they disciple, and who has not finished.
+- **Waiting for an answer:** discipleship and join requests, and approvals for administrators.
+- **The next 7 days** of meetings and one-to-ones.
+
+It uses only what that leader could already open. It leaves out private channels they are not in, what a person does in other spaces, online status, scores and anything written.
+
+**Weekly leader brief:** the same as counts, without names, by email, push and in Activity. See Clock jobs.
 
 **Celebrations** (`/celebrations`): birthdays and wedding anniversaries that members choose to share. An administrator can let DaveUp send greetings on the morning of the day, in that administrator's name.
 
@@ -516,6 +527,7 @@ Events queue a row in the `notification` table **in the same transaction** as th
 | Meeting scheduled, monthly check open | The other person / both |
 | Monthly check 3 or 7 days late | Whoever has not finished it |
 | Monthly check 14 days late (end of grace) | The other person |
+| Weekly leader brief, Monday morning | Disciplers, space leaders and administrators with something to look at |
 | Relationship ended | The other person (never the reason or a concern) |
 
 Emails contain names and a link only. They never include scores, answers, reflections or meeting notes. People switch them off under Account settings.
@@ -526,6 +538,7 @@ Emails contain names and a link only. They never include scores, answers, reflec
 - **Reminders:** each reminder step is recorded on the cycle (`assessment_cycle.reminder_step`, migration 0029) and claimed before sending, so it goes out once even with several API servers.
 - **Catching up:** a check several steps behind sends only the latest step.
 - **Skipped:** paused and ended relationships get nothing.
+- **Weekly leader brief** (`sendBriefs` in `modules/insight.ts`): on Mondays from 07:00 in `APP_TIMEZONE`. Each leader is claimed once a week per organization (`leader_brief`, migration 0039). Nobody gets one with nothing in it, and a leader can turn it off under Tools, Notifications.
 - **Where it runs:** in every API process. There is no switch to turn it off; `NOTIFICATION_WORKER=off` stops only the email sender.
 
 ## Install as an app and push notifications
@@ -592,6 +605,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Settings and presence | `GET/PATCH /me/chat-prefs`, `GET /presence` |
 | Celebrations | `GET /celebrations`, `GET/PUT /celebrations/settings`, `POST /celebrations/greet` |
 | Calendar | `GET /calendar?from=&to=` |
+| Leader insight | `GET /insight` |
 | Cells | `GET/POST /cells` (admins), `PATCH /cells/:id`, `POST /cells/:id/{archive,unarchive}`, `POST /cells/:id/members`, `PATCH/DELETE /cells/:id/members/:personId` |
 | Files | `POST /conversations/:id/files` (upload ticket), `PUT /files/:id/content` (local storage only), `POST /files/:id/complete`, `GET /files/:id/download?inline=1`, `GET /conversations/:id/files`, `GET /files/recent` |
 | Calls | `POST /conversations/:id/calls` (start or join), `GET /conversations/:id/call`, `POST /calls/:id/{join,mute,leave,decline}` |
@@ -646,7 +660,6 @@ Light or dark follows the site theme (`html[data-site-theme]`), otherwise the de
 Checked against the code in December 2026.
 
 - **Before real users:** set `BREVO_API_KEY` and a verified `EMAIL_FROM`. SMS codes for phone sign-in still need a Termii account.
-- **Weekly brief:** a weekly summary email. What it should contain is not decided yet.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
 - **Notifications:** email digests of unread messages.
 - **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).

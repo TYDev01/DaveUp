@@ -21,6 +21,7 @@ function Prefs({ items }: { items: readonly (readonly [keyof ChatPrefs, string, 
 }
 
 export function NotifySettings() {
+  const { can } = useSpaces();
   return (
     <Sheet title="Notifications">
       <Set>
@@ -31,6 +32,7 @@ export function NotifySettings() {
             ["direct", "Direct messages", "Messages sent only to me"],
             ["meetings", "Meeting reminders", "20 minutes before a meeting starts"],
             ["quiet", "Quiet hours", "Pause alerts from 10 PM to 6 AM"],
+            ...(can.lead || can.admin ? [["brief", "Weekly leader brief", "Monday morning, on plans with leader insight"] as const] : []),
           ]}
         />
       </Set>

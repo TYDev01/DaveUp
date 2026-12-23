@@ -310,9 +310,11 @@ export const ChatPrefsSchema = z.object({
   quiet: z.boolean(),
   online: z.boolean(),
   receipts: z.boolean(),
+  /** Leaders: the weekly brief on Monday morning. */
+  brief: z.boolean(),
 });
 export type ChatPrefs = z.infer<typeof ChatPrefsSchema>;
-export const CHAT_PREFS_DEFAULT: ChatPrefs = { sounds: true, mentions: true, direct: true, meetings: true, quiet: false, online: true, receipts: true };
+export const CHAT_PREFS_DEFAULT: ChatPrefs = { sounds: true, mentions: true, direct: true, meetings: true, quiet: false, online: true, receipts: true, brief: true };
 export const chatPrefs = (v: unknown): ChatPrefs => ({ ...CHAT_PREFS_DEFAULT, ...ChatPrefsSchema.partial().catch({}).parse(v ?? {}) });
 export const ChatPrefsPatchSchema = ChatPrefsSchema.partial();
 /** Quiet hours: 10 at night to 6 in the morning, on this device's clock. */
