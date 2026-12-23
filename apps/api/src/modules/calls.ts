@@ -3,11 +3,12 @@
 // Starting a call posts a call message in the conversation and rings the other
 // members. Anyone in the conversation can join while it is live. A call ends
 // when everyone has left (checked against LiveKit, so closed tabs count as
-// gone), or when a direct call is declined or not answered in time.
+// gone), or when a direct call is declined or not answered in time. A leader can
+// lock a group call; people who come after that wait to be let in.
 import type { FastifyInstance } from "fastify";
 import { sql } from "kysely";
 import { z } from "zod";
-import { CALL_MAX_PARTICIPANTS, CALL_RING_SECONDS, CallMuteSchema, StartCallSchema, type ActiveCallDto, type CallJoinDto } from "@daveup/shared";
+import { CALL_MAX_PARTICIPANTS, CALL_RING_SECONDS, CALL_WAIT_SECONDS, CallAdmitSchema, CallLockSchema, CallMuteSchema, StartCallSchema, type ActiveCallDto, type CallDoorDto, type CallJoinDto, type CallWaitDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb, withTenant, type Tx } from "../db/pool";
 import { activeCalls, isCallLeader, personName, postMessage, requireConversationMember, requireNotBlocked, titleOf } from "../lib/chat";
@@ -23,10 +24,33 @@ function requireCalls() {
   if (!livekitEnabled()) throw new AppError(503, "CALLS_UNAVAILABLE", "Calls are not set up on this server yet");
 }
 
-type CallRow = { id: string; church_id: string; conversation_id: string; room_name: string; started_by: string; answered_at: Date | null; ended_at: Date | null; media: "audio" | "video" };
+type CallRow = { id: string; church_id: string; conversation_id: string; room_name: string; started_by: string; answered_at: Date | null; ended_at: Date | null; locked_at: Date | null; media: "audio" | "video" };
+
+const doorChanged = (tx: Tx, call: CallRow) => publish(tx, { churchId: call.church_id, conversationId: call.conversation_id, event: { type: "call.door", callId: call.id, conversationId: call.conversation_id } });
+
+/**
+ * A locked call: leaders, anyone already in it, and people who were let in go
+ * straight through. Everyone else waits. Returns null when they may join.
+ */
+async function waitAtDoor(tx: Tx, call: CallRow, personId: string, leader: boolean): Promise<CallWaitDto | null> {
+  if (!call.locked_at || leader) return null;
+  const been = await tx.selectFrom("call_participant").select("person_id").where("call_id", "=", call.id).where("person_id", "=", personId).executeTakeFirst();
+  if (been) return null;
+  const asked = await tx.selectFrom("call_waiting").select("let_in").where("call_id", "=", call.id).where("person_id", "=", personId).executeTakeFirst();
+  if (asked?.let_in) return null;
+  if (asked?.let_in === false) throw forbidden("A leader of this call did not let you in");
+  if (asked) await tx.updateTable("call_waiting").set({ seen_at: new Date() }).where("call_id", "=", call.id).where("person_id", "=", personId).execute();
+  else {
+    await tx.insertInto("call_waiting").values({ call_id: call.id, church_id: call.church_id, person_id: personId }).onConflict((oc) => oc.doNothing()).execute();
+    await doorChanged(tx, call);
+  }
+  return { waiting: true, callId: call.id };
+}
 
 /** Add (or re-add) a person to a live call and sign their LiveKit token. */
-async function joinCall(tx: Tx, call: CallRow, personId: string, role: { leader: boolean; group: boolean }): Promise<CallJoinDto> {
+async function joinCall(tx: Tx, call: CallRow, personId: string, role: { leader: boolean; group: boolean }): Promise<CallJoinDto | CallWaitDto> {
+  const wait = role.group ? await waitAtDoor(tx, call, personId, role.leader) : null;
+  if (wait) return wait;
   const live = await tx.selectFrom("call_participant").select((e) => e.fn.countAll<string>().as("n")).where("call_id", "=", call.id).where("left_at", "is", null).where("person_id", "!=", personId).executeTakeFirst();
   if (Number(live?.n ?? 0) >= CALL_MAX_PARTICIPANTS) throw conflict("CALL_FULL", `This call is full (${CALL_MAX_PARTICIPANTS} people)`);
   await tx
@@ -50,6 +74,30 @@ async function joinCall(tx: Tx, call: CallRow, personId: string, role: { leader:
     url: config.livekit.url,
     token: joinToken(call.room_name, personId, name, { leader: moderator }),
   };
+}
+
+/** A live group call this person leads. */
+async function callToLead(tx: Tx, id: string, ctx: { personId: string; membership: { isAdmin: boolean } }, refusal: string): Promise<CallRow> {
+  const c = await tx.selectFrom("call_session").selectAll().where("id", "=", id).forUpdate().executeTakeFirst();
+  if (!c) throw notFound("Call not found");
+  const { conv, member } = await requireConversationMember(tx, c.conversation_id, ctx.personId);
+  if (c.ended_at) throw conflict("CALL_ENDED", "This call has ended");
+  if (conv.kind === "direct" || !(await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin))) throw forbidden(refusal);
+  return c;
+}
+
+async function doorOf(tx: Tx, call: CallRow): Promise<CallDoorDto> {
+  const rows = await tx
+    .selectFrom("call_waiting as w")
+    .innerJoin("person as p", "p.id", "w.person_id")
+    .select(["p.id", "p.full_name"])
+    .where("w.call_id", "=", call.id)
+    .where("w.let_in", "is", null)
+    // Someone who closed the tab has stopped asking.
+    .where("w.seen_at", ">", new Date(Date.now() - 4 * CALL_WAIT_SECONDS * 1000))
+    .orderBy("w.asked_at")
+    .execute();
+  return { locked: !!call.locked_at, waiting: rows.map((r) => ({ personId: r.id, fullName: r.full_name ?? "Member" })) };
 }
 
 async function publishMessageChanged(db: Tx, call: CallRow) {
@@ -89,7 +137,7 @@ async function endIfEmpty(call: { id: string; room_name: string }, ignore?: stri
 
 export async function callRoutes(app: FastifyInstance) {
   /** Start a call in a conversation, or join the one already running there. */
-  app.post("/conversations/:id/calls", async (req, reply): Promise<CallJoinDto> => {
+  app.post("/conversations/:id/calls", async (req, reply): Promise<CallJoinDto | CallWaitDto> => {
     const ctx = await requireMember(req);
     requireCalls();
     const { id } = parse(IdParam, req.params);
@@ -135,7 +183,7 @@ export async function callRoutes(app: FastifyInstance) {
     });
   });
 
-  app.post("/calls/:id/join", async (req): Promise<CallJoinDto> => {
+  app.post("/calls/:id/join", async (req): Promise<CallJoinDto | CallWaitDto> => {
     const ctx = await requireMember(req);
     requireCalls();
     const { id } = parse(IdParam, req.params);
@@ -158,20 +206,50 @@ export async function callRoutes(app: FastifyInstance) {
     requireCalls();
     const { id } = parse(IdParam, req.params);
     const target = req.body && typeof req.body === "object" && "personId" in req.body ? parse(CallMuteSchema, req.body).personId : null;
-    const call = await withTenant(ctx.membership.churchId, async (tx) => {
-      const c = await tx.selectFrom("call_session").selectAll().where("id", "=", id).executeTakeFirst();
-      if (!c) throw notFound("Call not found");
-      const { conv, member } = await requireConversationMember(tx, c.conversation_id, ctx.personId);
-      if (c.ended_at) throw conflict("CALL_ENDED", "This call has ended");
-      if (conv.kind === "direct" || !(await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin))) {
-        throw forbidden("Only the call's leaders can mute other people");
-      }
-      return c;
-    });
+    const call = await withTenant(ctx.membership.churchId, (tx) => callToLead(tx, id, ctx, "Only the call's leaders can mute other people"));
     const everyone = target ? [target] : (await roomParticipants(call.room_name)).filter((p) => p !== ctx.personId);
     let muted = 0;
     for (const who of everyone) if (await muteMicrophone(call.room_name, who)) muted++;
     return { muted };
+  });
+
+  /** Is the call locked, and who is waiting? For its leaders. */
+  app.get("/calls/:id/door", async (req): Promise<CallDoorDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    return withTenant(ctx.membership.churchId, async (tx) => doorOf(tx, await callToLead(tx, id, ctx, "Only the call's leaders can see who is waiting")));
+  });
+
+  /** Lock or unlock a group call. Unlocking lets everyone in, including people turned away before. */
+  app.post("/calls/:id/lock", async (req): Promise<CallDoorDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    const { locked } = parse(CallLockSchema, req.body);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const call = await callToLead(tx, id, ctx, "Only the call's leaders can lock it");
+      if (!!call.locked_at !== locked) {
+        call.locked_at = locked ? new Date() : null;
+        await tx.updateTable("call_session").set({ locked_at: call.locked_at }).where("id", "=", id).execute();
+        if (!locked) await tx.deleteFrom("call_waiting").where("call_id", "=", id).execute();
+        await doorChanged(tx, call);
+      }
+      return doorOf(tx, call);
+    });
+  });
+
+  /** Let someone in, or turn them away. Without a personId: everyone waiting. */
+  app.post("/calls/:id/admit", async (req): Promise<CallDoorDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    const { personId, admit } = parse(CallAdmitSchema, req.body);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const call = await callToLead(tx, id, ctx, "Only the call's leaders can let people in");
+      let q = tx.updateTable("call_waiting").set({ let_in: admit }).where("call_id", "=", id).where("let_in", "is", null);
+      if (personId) q = q.where("person_id", "=", personId);
+      const done = await q.executeTakeFirst();
+      if (Number(done.numUpdatedRows)) await doorChanged(tx, call);
+      return doorOf(tx, call);
+    });
   });
 
   /** Leave a call. The call ends when nobody is left. */

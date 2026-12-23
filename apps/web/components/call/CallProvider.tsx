@@ -5,14 +5,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { Room } from "livekit-client";
-import { CALL_RING_SECONDS, type CallJoinDto, type CallMedia } from "@daveup/shared";
+import { CALL_RING_SECONDS, CALL_WAIT_SECONDS, type CallJoinDto, type CallMedia, type CallWaitDto } from "@daveup/shared";
 import { api, ApiError } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { useSession } from "@/lib/session";
 import { connectedSound, endedSound, startRing, stopRing } from "@/lib/sounds";
 import { Av, Ic } from "../spaces/kit";
 import type { ActiveCall } from "./CallScreen";
-import { EndedPanel, PreJoin, type Ended, type Wanted } from "./Panels";
+import { EndedPanel, PreJoin, WaitingPanel, type Ended, type Wanted } from "./Panels";
 import { CallIcon } from "./icons";
 
 export { CallIcon };
@@ -29,6 +29,8 @@ interface Incoming {
 }
 
 type Active = ActiveCall;
+type Join = { direct: boolean; mic: boolean; cam: boolean; calling?: boolean };
+type Got = CallJoinDto | CallWaitDto;
 
 interface CallValue {
   active: { callId: string; conversationId: string } | null;
@@ -49,6 +51,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [ended, setEnded] = useState<string | null>(null);
   const [wanted, setWanted] = useState<Wanted | null>(null);
+  /** Outside a locked call, until a leader lets us in. */
+  const [waiting, setWaiting] = useState<{ callId: string; title: string; o: Join } | null>(null);
   const [over, setOver] = useState<Ended | null>(null);
   const [min, setMin] = useState(false);
   const activeRef = useRef<Active | null>(null);
@@ -100,6 +104,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
     if (e.type === "call.ended") {
       setIncoming((i) => (i?.callId === e.callId ? null : i));
+      if (waiting?.callId === e.callId) {
+        setWaiting(null);
+        setError("The call ended before you were let in.");
+      }
       if (activeRef.current?.callId === e.callId) finish("Call ended");
     }
   });
@@ -115,7 +123,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const connect = useCallback(
-    async (getJoin: () => Promise<CallJoinDto>, title: string, o: { direct: boolean; mic: boolean; cam: boolean; calling?: boolean }) => {
+    async (getJoin: () => Promise<Got>, title: string, o: Join) => {
       if (activeRef.current || connecting) return;
       setError(null);
       setConnecting(true);
@@ -123,6 +131,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       try {
         // Load the LiveKit client only now, alongside the join request.
         const [j, lk] = await Promise.all([getJoin(), import("livekit-client")]);
+        if ("waiting" in j) {
+          setIncoming(null);
+          return setWaiting({ callId: j.callId, title, o });
+        }
+        setWaiting(null);
         room = new lk.Room({ adaptiveStream: true, dynacast: true });
         room.on(lk.RoomEvent.Disconnected, () => {
           if (activeRef.current?.room === room) finish("Call ended");
@@ -160,10 +173,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(
     (conversationId: string, media: CallMedia, title: string, o: { direct: boolean; mic: boolean; cam: boolean }) =>
-      connect(() => api<CallJoinDto>(`/conversations/${conversationId}/calls`, { method: "POST", body: { media } }), title, { ...o, calling: true }),
+      connect(() => api<Got>(`/conversations/${conversationId}/calls`, { method: "POST", body: { media } }), title, { ...o, calling: true }),
     [connect],
   );
-  const enter = useCallback((callId: string, title: string, o: { direct: boolean; mic: boolean; cam: boolean }) => connect(() => api<CallJoinDto>(`/calls/${callId}/join`, { method: "POST" }), title, o), [connect]);
+  const enter = useCallback((callId: string, title: string, o: { direct: boolean; mic: boolean; cam: boolean }) => connect(() => api<Got>(`/calls/${callId}/join`, { method: "POST" }), title, o), [connect]);
   const request = useCallback(
     (conversationId: string, media: CallMedia, title: string, direct: boolean) => {
       if (activeRef.current) return setMin(false);
@@ -176,6 +189,33 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (activeRef.current) return setMin(false);
     setWanted({ title, media: "video", callId });
   }, []);
+
+  // Ask again every few seconds, and as soon as a leader answers.
+  const asking = useRef(false);
+  const ask = useCallback(async () => {
+    if (!waiting || asking.current || activeRef.current) return;
+    asking.current = true;
+    try {
+      const j = await api<Got>(`/calls/${waiting.callId}/join`, { method: "POST" });
+      if (!("waiting" in j) && waitingRef.current === waiting) await connect(async () => j, waiting.title, waiting.o);
+    } catch (err) {
+      // Turned away, or the call is over. Anything else (a lost connection) is worth another try.
+      if (err instanceof ApiError && [403, 404, 409].includes(err.status) && waitingRef.current === waiting) {
+        setWaiting(null);
+        setError(err.message);
+      }
+    } finally {
+      asking.current = false;
+    }
+  }, [waiting, connect]);
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => void ask(), CALL_WAIT_SECONDS * 1000);
+    return () => clearInterval(t);
+  }, [waiting, ask]);
+  useRealtimeEvent((e) => e.type === "call.door" && e.callId === waiting?.callId && void ask());
 
   const accept = async () => {
     const i = incoming;
@@ -209,8 +249,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
           }}
         />
       )}
+      {waiting && !active && <WaitingPanel title={waiting.title} onClose={() => setWaiting(null)} />}
       {over && !active && <EndedPanel e={over} onClose={() => setOver(null)} />}
-      {connecting && !active && !wanted && (
+      {connecting && !active && !wanted && !waiting && (
         <Toast>
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Connecting the call…
         </Toast>

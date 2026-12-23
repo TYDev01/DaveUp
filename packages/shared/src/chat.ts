@@ -15,6 +15,8 @@ export const CALL_MAX_PARTICIPANTS = 100;
 export const CALL_REACTIONS = ["👍", "❤️", "😂", "🙏", "👏", "🎉", "🙌", "😮"] as const;
 /** An unanswered direct call stops ringing after this long. */
 export const CALL_RING_SECONDS = 45;
+/** Someone waiting to be let in to a locked call asks again this often, which keeps them on the list. */
+export const CALL_WAIT_SECONDS = 8;
 
 /** Spaces are "general", "dept" and "cell"; channels belong to a space, topics to a channel. */
 export type ConversationKind = "direct" | "group" | "cell" | "dept" | "general" | "channel" | "topic";
@@ -29,6 +31,9 @@ export type ChurchPlan = "basic" | "standard" | "pro" | "campus" | "network";
 const Uuid = z.string().uuid();
 
 export const CallMuteSchema = z.object({ personId: Uuid });
+export const CallLockSchema = z.object({ locked: z.boolean() });
+/** Let one person in, or everyone waiting when nobody is named. */
+export const CallAdmitSchema = z.object({ personId: Uuid.optional(), admit: z.boolean() });
 
 export const DirectChatSchema = z.object({ personId: Uuid });
 
@@ -248,11 +253,21 @@ export interface UploadTicketDto {
 
 export interface CallJoinDto {
   call: ActiveCallDto & { conversationId: string };
-  /** A leader in a group call: may mute other people. */
+  /** A leader in a group call: may mute other people, lock the call and let people in. */
   canModerate: boolean;
   /** LiveKit server address (wss://...). */
   url: string;
   token: string;
+}
+/** The call is locked: ask again until a leader lets you in. */
+export interface CallWaitDto {
+  waiting: true;
+  callId: string;
+}
+/** For the call's leaders: is it locked, and who is waiting. */
+export interface CallDoorDto {
+  locked: boolean;
+  waiting: { personId: string; fullName: string }[];
 }
 
 export interface CellAdminDto {
@@ -280,6 +295,8 @@ export type RealtimeEvent =
   | { type: "call.ring"; callId: string; conversationId: string; media: CallMedia; fromId: string; fromName: string; title: string }
   | { type: "call.update"; callId: string; conversationId: string }
   | { type: "call.ended"; callId: string; conversationId: string }
+  /** Locked or unlocked, someone is waiting, or someone was let in or turned away. */
+  | { type: "call.door"; callId: string; conversationId: string }
   /** Something new in Notifications. */
   | { type: "activity" }
   /** DaveUp Support replied: refetch GET /support. */
