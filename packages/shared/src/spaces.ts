@@ -214,13 +214,31 @@ export interface ScheduledDto {
 
 // ---- Meetings ----
 
+export const MEETING_REPEATS = ["daily", "weekly", "monthly", "yearly"] as const;
+export type MeetingRepeat = (typeof MEETING_REPEATS)[number];
+export const REPEAT_LABEL: Record<MeetingRepeat, string> = { daily: "Every day", weekly: "Every week", monthly: "Every month", yearly: "Every year" };
+/** Minutes before the start that a reminder can come. 0 is at the start. */
+export const REMIND_MINUTES = [0, 10, 60, 1440] as const;
+export type RemindMinutes = (typeof REMIND_MINUTES)[number];
+export const REMIND_LABEL: Record<RemindMinutes, string> = { 0: "At the start", 10: "10 minutes before", 60: "1 hour before", 1440: "1 day before" };
+const remindMinutes = z.union([z.literal(0), z.literal(10), z.literal(60), z.literal(1440)]);
+
 export const MeetingSchema = z.object({
   spaceId: uuid,
   title: z.string().trim().min(1, "Give the meeting a title").max(80),
   startsAt: z.string().datetime({ offset: true }),
   minutes: z.number().int().min(5).max(720),
   checkin: z.boolean().default(true),
+  /** Null: it happens once. */
+  repeat: z.enum(MEETING_REPEATS).nullable().default(null),
+  /** How many dates in all. Null: until someone cancels it. */
+  endsAfter: z.number().int().min(2).max(366).nullable().default(null),
+  /** When everyone is reminded, unless they choose for themselves. Null: no reminder. */
+  remind: remindMinutes.nullable().default(10),
 });
+/** Your own reminder times for a meeting, or for every date if it repeats. */
+export const MeetingRemindersSchema = z.object({ minutes: z.array(remindMinutes).max(4).transform((m) => [...new Set(m)].sort((a, b) => a - b)) });
+export const CancelMeetingSchema = z.object({ series: z.boolean().default(false) });
 export const AgendaSchema = z.object({
   items: z.array(z.object({ title: z.string().trim().min(1).max(60), minutes: z.number().int().min(1).max(240), personId: uuid.nullable().default(null) })).max(20),
 });
@@ -255,6 +273,17 @@ export interface SpaceMeetingDto {
   present: boolean;
   presentCount: number;
   agenda: AgendaItemDto[];
+  /** Set when it repeats. */
+  series: { id: string; repeat: MeetingRepeat; endsAfter: number | null; /** This is date number… */ no: number; cancelled: boolean } | null;
+  /** When you are reminded: your own choice, or the host's. */
+  reminders: RemindMinutes[];
+}
+/** The coming dates of a meeting that repeats. */
+export interface MeetingDateDto {
+  id: string;
+  startsAt: string;
+  cancelled: boolean;
+  answer: MeetingAnswer | null;
 }
 export interface InvitationDto {
   personId: string;

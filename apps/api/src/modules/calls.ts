@@ -4,16 +4,18 @@
 // members. Anyone in the conversation can join while it is live. A call ends
 // when everyone has left (checked against LiveKit, so closed tabs count as
 // gone), or when a direct call is declined or not answered in time. A leader can
-// lock a group call; people who come after that wait to be let in.
+// lock a group call; people who come after that wait to be let in. A leader can
+// also split a group call into breakout rooms: each is a LiveKit room of its
+// own, while the people in them still count as being in the one call.
 import type { FastifyInstance } from "fastify";
 import { sql } from "kysely";
 import { z } from "zod";
-import { CALL_MAX_PARTICIPANTS, CALL_RING_SECONDS, CALL_WAIT_SECONDS, CallAdmitSchema, CallLockSchema, CallMuteSchema, StartCallSchema, type ActiveCallDto, type CallDoorDto, type CallJoinDto, type CallWaitDto } from "@daveup/shared";
+import { BreakoutEnterSchema, BreakoutMoveSchema, BreakoutStartSchema, CALL_MAX_PARTICIPANTS, CALL_RING_SECONDS, CALL_WAIT_SECONDS, CallAdmitSchema, CallLockSchema, CallMuteSchema, StartCallSchema, type ActiveCallDto, type BreakoutEnterDto, type BreakoutsDto, type CallDoorDto, type CallJoinDto, type CallWaitDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb, withTenant, type Tx } from "../db/pool";
 import { activeCalls, isCallLeader, personName, postMessage, requireConversationMember, requireNotBlocked, titleOf } from "../lib/chat";
 import { requireMember } from "../lib/context";
-import { AppError, conflict, forbidden, notFound, parse } from "../lib/errors";
+import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { closeRoom, joinToken, livekitEnabled, muteMicrophone, roomParticipants } from "../lib/livekit";
 import { publish } from "../lib/realtime";
 import { getStorage } from "../lib/storage";
@@ -24,7 +26,13 @@ function requireCalls() {
   if (!livekitEnabled()) throw new AppError(503, "CALLS_UNAVAILABLE", "Calls are not set up on this server yet");
 }
 
-type CallRow = { id: string; church_id: string; conversation_id: string; room_name: string; started_by: string; answered_at: Date | null; ended_at: Date | null; locked_at: Date | null; media: "audio" | "video" };
+type CallRow = { id: string; church_id: string; conversation_id: string; room_name: string; started_by: string; answered_at: Date | null; ended_at: Date | null; locked_at: Date | null; media: "audio" | "video"; breakout_rooms: number; breakout_round: number };
+
+/** The LiveKit room for a breakout room; 0 is the call itself. */
+const roomOf = (c: Pick<CallRow, "room_name" | "breakout_round">, n: number) => (n ? `${c.room_name}-${c.breakout_round}-${n}` : c.room_name);
+const allRooms = (c: Pick<CallRow, "room_name" | "breakout_round" | "breakout_rooms">) => Array.from({ length: c.breakout_rooms + 1 }, (_, n) => roomOf(c, n));
+const roomsChanged = (tx: Tx, c: CallRow) => publish(tx, { churchId: c.church_id, conversationId: c.conversation_id, event: { type: "call.rooms", callId: c.id, conversationId: c.conversation_id } });
+const closeRooms = (names: string[]) => Promise.all(names.map((n) => closeRoom(n).catch((err) => console.warn("[calls] could not close room:", err instanceof Error ? err.message : err))));
 
 const doorChanged = (tx: Tx, call: CallRow) => publish(tx, { churchId: call.church_id, conversationId: call.conversation_id, event: { type: "call.door", callId: call.id, conversationId: call.conversation_id } });
 
@@ -86,6 +94,37 @@ async function callToLead(tx: Tx, id: string, ctx: { personId: string; membershi
   return c;
 }
 
+/** A live group call this person is in now. Being in it means the door is behind them. */
+async function callIAmIn(tx: Tx, id: string, ctx: { personId: string; membership: { isAdmin: boolean } }): Promise<{ call: CallRow; leader: boolean }> {
+  const call = await tx.selectFrom("call_session").selectAll().where("id", "=", id).forUpdate().executeTakeFirst();
+  if (!call) throw notFound("Call not found");
+  const { conv, member } = await requireConversationMember(tx, call.conversation_id, ctx.personId);
+  if (call.ended_at) throw conflict("CALL_ENDED", "This call has ended");
+  const here = await tx.selectFrom("call_participant").select("person_id").where("call_id", "=", id).where("person_id", "=", ctx.personId).where("left_at", "is", null).executeTakeFirst();
+  if (conv.kind === "direct" || !here) throw forbidden("Join the call first");
+  return { call, leader: await isCallLeader(tx, conv, member, ctx.personId, ctx.membership.isAdmin) };
+}
+
+async function breakoutsOf(tx: Tx, call: CallRow, me: string, leader: boolean): Promise<BreakoutsDto> {
+  if (!call.breakout_rooms) return { rooms: 0, round: call.breakout_round, mine: 0, people: [] };
+  const rows = await tx
+    .selectFrom("call_participant as cp")
+    .innerJoin("person as p", "p.id", "cp.person_id")
+    .leftJoin("call_breakout as b", (j) => j.onRef("b.call_id", "=", "cp.call_id").onRef("b.person_id", "=", "cp.person_id"))
+    .select(["p.id", "p.full_name", "b.room"])
+    .where("cp.call_id", "=", call.id)
+    .where("cp.left_at", "is", null)
+    .orderBy("p.full_name")
+    .execute();
+  const mine = rows.find((r) => r.id === me)?.room ?? 0;
+  return {
+    rooms: call.breakout_rooms,
+    round: call.breakout_round,
+    mine,
+    people: rows.filter((r) => leader || (mine > 0 && r.room === mine)).map((r) => ({ personId: r.id, fullName: r.full_name ?? "Member", room: r.room ?? 0 })),
+  };
+}
+
 async function doorOf(tx: Tx, call: CallRow): Promise<CallDoorDto> {
   const rows = await tx
     .selectFrom("call_waiting as w")
@@ -111,22 +150,23 @@ export async function endCall(callId: string): Promise<boolean> {
     const c = await tx.selectFrom("call_session").selectAll().where("id", "=", callId).forUpdate().executeTakeFirst();
     if (!c || c.ended_at) return null;
     const now = new Date();
-    await tx.updateTable("call_session").set({ ended_at: now }).where("id", "=", callId).execute();
+    await tx.updateTable("call_session").set({ ended_at: now, breakout_rooms: 0 }).where("id", "=", callId).execute();
+    await tx.deleteFrom("call_breakout").where("call_id", "=", callId).execute();
     await tx.updateTable("call_participant").set({ left_at: now }).where("call_id", "=", callId).where("left_at", "is", null).execute();
     await publish(tx, { churchId: c.church_id, conversationId: c.conversation_id, event: { type: "call.ended", callId, conversationId: c.conversation_id } });
     await publishMessageChanged(tx, c);
     return c;
   });
   if (!call) return false;
-  await closeRoom(call.room_name).catch((err) => console.warn("[calls] could not close room:", err instanceof Error ? err.message : err));
+  await closeRooms(allRooms(call));
   return true;
 }
 
 /** End the call if nobody is left in it (asking LiveKit, which knows about closed tabs). */
-async function endIfEmpty(call: { id: string; room_name: string }, ignore?: string): Promise<boolean> {
+async function endIfEmpty(call: Pick<CallRow, "id" | "room_name" | "breakout_rooms" | "breakout_round">, ignore?: string): Promise<boolean> {
   let inRoom: string[];
   try {
-    inRoom = await roomParticipants(call.room_name);
+    inRoom = (await Promise.all(allRooms(call).map(roomParticipants))).flat();
   } catch (err) {
     console.warn("[calls] could not list participants:", err instanceof Error ? err.message : err);
     return false;
@@ -198,19 +238,110 @@ export async function callRoutes(app: FastifyInstance) {
   });
 
   /**
-   * A leader mutes someone's microphone (body: personId), or everyone else's
-   * (no body). Group calls only. People can unmute themselves afterwards.
+   * A leader mutes someone's microphone (personId), or everyone else's in that
+   * room (no personId). Group calls only. People can unmute themselves afterwards.
    */
   app.post("/calls/:id/mute", async (req): Promise<{ muted: number }> => {
     const ctx = await requireMember(req);
     requireCalls();
     const { id } = parse(IdParam, req.params);
-    const target = req.body && typeof req.body === "object" && "personId" in req.body ? parse(CallMuteSchema, req.body).personId : null;
+    const { personId: target, room } = parse(CallMuteSchema, req.body ?? {});
     const call = await withTenant(ctx.membership.churchId, (tx) => callToLead(tx, id, ctx, "Only the call's leaders can mute other people"));
-    const everyone = target ? [target] : (await roomParticipants(call.room_name)).filter((p) => p !== ctx.personId);
+    if (room > call.breakout_rooms) throw conflict("ROOMS_CLOSED", "The breakout rooms are closed");
+    const name = roomOf(call, room);
+    const everyone = target ? [target] : (await roomParticipants(name)).filter((p) => p !== ctx.personId);
     let muted = 0;
-    for (const who of everyone) if (await muteMicrophone(call.room_name, who)) muted++;
+    for (const who of everyone) if (await muteMicrophone(name, who)) muted++;
     return { muted };
+  });
+
+  // ---- Breakout rooms ----
+
+  /** Are breakout rooms open, and which one is yours? */
+  app.get("/calls/:id/breakouts", async (req): Promise<BreakoutsDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const { call, leader } = await callIAmIn(tx, id, ctx);
+      return breakoutsOf(tx, call, ctx.personId, leader);
+    });
+  });
+
+  /** Open the rooms. People who left in the meantime are passed over; anyone not named stays in the call. */
+  app.post("/calls/:id/breakouts", async (req): Promise<BreakoutsDto> => {
+    const ctx = await requireMember(req);
+    requireCalls();
+    const { id } = parse(IdParam, req.params);
+    const { rooms, people } = parse(BreakoutStartSchema, req.body);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const call = await callToLead(tx, id, ctx, "Only the call's leaders can open breakout rooms");
+      if (call.breakout_rooms) throw conflict("ROOMS_OPEN", "Breakout rooms are already open");
+      if (people.some((p) => p.room > rooms)) throw badRequest("NO_SUCH_ROOM", "Choose one of the rooms");
+      const room = new Map(people.map((p) => [p.personId, p.room]));
+      const here = await tx.selectFrom("call_participant").select("person_id").where("call_id", "=", id).where("left_at", "is", null).where("person_id", "in", [...room.keys()]).execute();
+      if (!here.length) throw badRequest("NOBODY", "Put someone who is in the call in a room first");
+      call.breakout_rooms = rooms;
+      call.breakout_round += 1;
+      await tx.updateTable("call_session").set({ breakout_rooms: rooms, breakout_round: call.breakout_round }).where("id", "=", id).execute();
+      await tx.deleteFrom("call_breakout").where("call_id", "=", id).execute();
+      await tx.insertInto("call_breakout").values(here.map((h) => ({ call_id: id, church_id: call.church_id, person_id: h.person_id, room: room.get(h.person_id)! }))).execute();
+      await roomsChanged(tx, call);
+      return breakoutsOf(tx, call, ctx.personId, true);
+    });
+  });
+
+  /** Put someone in another room, or back in the call. */
+  app.post("/calls/:id/breakouts/move", async (req): Promise<BreakoutsDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    const { personId, room } = parse(BreakoutMoveSchema, req.body);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const call = await callToLead(tx, id, ctx, "Only the call's leaders can move people");
+      if (!call.breakout_rooms) throw conflict("ROOMS_CLOSED", "The breakout rooms are closed");
+      if (room > call.breakout_rooms) throw badRequest("NO_SUCH_ROOM", "Choose one of the rooms");
+      const here = await tx.selectFrom("call_participant").select("person_id").where("call_id", "=", id).where("person_id", "=", personId).where("left_at", "is", null).executeTakeFirst();
+      if (!here) throw notFound("They are no longer in the call");
+      if (room) await tx.insertInto("call_breakout").values({ call_id: id, church_id: call.church_id, person_id: personId, room }).onConflict((oc) => oc.columns(["call_id", "person_id"]).doUpdateSet({ room })).execute();
+      else await tx.deleteFrom("call_breakout").where("call_id", "=", id).where("person_id", "=", personId).execute();
+      await roomsChanged(tx, call);
+      return breakoutsOf(tx, call, ctx.personId, true);
+    });
+  });
+
+  /** A token for a room. Members may enter their own room; leaders any. Everyone may go back to the call (0). */
+  app.post("/calls/:id/breakouts/enter", async (req): Promise<BreakoutEnterDto> => {
+    const ctx = await requireMember(req);
+    requireCalls();
+    const { id } = parse(IdParam, req.params);
+    const { room } = parse(BreakoutEnterSchema, req.body);
+    return withTenant(ctx.membership.churchId, async (tx) => {
+      const { call, leader } = await callIAmIn(tx, id, ctx);
+      if (room > call.breakout_rooms) throw conflict("ROOMS_CLOSED", "The breakout rooms are closed");
+      if (room && !leader) {
+        const mine = await tx.selectFrom("call_breakout").select("room").where("call_id", "=", id).where("person_id", "=", ctx.personId).executeTakeFirst();
+        if (mine?.room !== room) throw forbidden("A leader has not put you in this room");
+      }
+      return { room, url: config.livekit.url, token: joinToken(roomOf(call, room), ctx.personId, await personName(tx, ctx.personId), { leader }) };
+    });
+  });
+
+  /** Close the rooms. Closing them on LiveKit also brings back anyone who missed the event. */
+  app.post("/calls/:id/breakouts/close", async (req): Promise<BreakoutsDto> => {
+    const ctx = await requireMember(req);
+    const { id } = parse(IdParam, req.params);
+    const { names, dto } = await withTenant(ctx.membership.churchId, async (tx) => {
+      const call = await callToLead(tx, id, ctx, "Only the call's leaders can close the rooms");
+      const names = allRooms(call).slice(1);
+      if (names.length) {
+        call.breakout_rooms = 0;
+        await tx.updateTable("call_session").set({ breakout_rooms: 0 }).where("id", "=", id).execute();
+        await tx.deleteFrom("call_breakout").where("call_id", "=", id).execute();
+        await roomsChanged(tx, call);
+      }
+      return { names, dto: await breakoutsOf(tx, call, ctx.personId, true) };
+    });
+    await closeRooms(names);
+    return dto;
   });
 
   /** Is the call locked, and who is waiting? For its leaders. */
@@ -331,7 +462,7 @@ async function sweepLiveCalls(): Promise<number> {
 
   const live = await ownerDb
     .selectFrom("call_session")
-    .select(["id", "room_name"])
+    .select(["id", "room_name", "breakout_rooms", "breakout_round"])
     .where("ended_at", "is", null)
     .where("started_at", "<", sql<Date>`now() - interval '60 seconds'`)
     .execute();

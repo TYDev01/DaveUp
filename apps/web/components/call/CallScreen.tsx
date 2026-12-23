@@ -10,14 +10,15 @@
 // people, lock the call and spotlight someone for everyone. Anyone can send
 // reactions.
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { RoomEvent, Track, type Participant, type RemoteTrack, type Room } from "livekit-client";
+import { ConnectionState, RoomEvent, Track, type Participant, type RemoteTrack, type Room } from "livekit-client";
 import { CALL_REACTIONS, type CallDoorDto } from "@daveup/shared";
 import { api } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 import { messageSound } from "@/lib/sounds";
 import { Av, Btn, Ic, Row, Sheet, type IcName } from "../spaces/kit";
 import { BLUR_FAILED, BlurFailed, setCamera, useBlur } from "./blur";
-import { useMic, useMixer } from "./desk";
+import { RoomsBar, type Rooms } from "./Breakouts";
+import { useMic, useMixer, type MicSettings } from "./desk";
 import { CallIcon } from "./icons";
 import { LOOK, MixerPanel, type Look, type MixerTab } from "./Mixer";
 
@@ -34,6 +35,10 @@ export interface ActiveCall {
   direct: boolean;
   /** Everyone else who has been in it while you were. */
   met: Set<string>;
+  /** The breakout room you are in. 0: the call itself. */
+  roomNo: number;
+  /** What stays the same when you move to another room, where this screen starts again. */
+  keep: { mic: boolean; cam: boolean; look?: Look; sound?: MicSettings; said: Map<number, Said[]> };
 }
 
 type Person = { p: Participant; local: boolean };
@@ -414,22 +419,23 @@ function ReactionLayer({ floating }: { floating: Floating[] }) {
 // ---- Chat and raised hands ----
 // Both travel through the call itself and are gone when it ends.
 
-interface Said { id: number; name: string; mine: boolean; text: string }
+export interface Said { id: number; name: string; mine: boolean; text: string }
 const CHAT_TOPIC = "chat";
 const HAND_TOPIC = "hand";
 /** From a leader: lower every hand, or make someone large for everyone. */
 const HOST_TOPIC = "host";
 
-function useTalk(room: Room, leads: boolean) {
+function useTalk({ room, canModerate: leads, keep, roomNo }: ActiveCall) {
   const [spot, setSpot] = useState<{ id: string; by: string } | null>(null);
   const spotRef = useRef(spot);
   spotRef.current = spot;
-  const [said, setSaid] = useState<Said[]>([]);
+  const [said, setSaid] = useState<Said[]>(() => keep.said.get(roomNo) ?? []);
+  useEffect(() => void keep.said.set(roomNo, said), [keep, roomNo, said]);
   const [unread, setUnread] = useState(0);
   const [hands, setHands] = useState<Set<string>>(new Set());
   const open = useRef(false);
   const mine = useRef(false);
-  const seq = useRef(0);
+  const seq = useRef(said.at(-1)?.id ?? 0);
   const post = useCallback((topic: string, v: object) => room.localParticipant.publishData(encoder.encode(JSON.stringify(v)), { reliable: true, topic }).catch(() => {}), [room]);
   useEffect(() => {
     const mark = (id: string, up: boolean) =>
@@ -625,7 +631,7 @@ function useDoor(callId: string, leads: boolean, say: (t: string) => void) {
 
 // ---- The screen ----
 
-export default function CallScreen({ call, min, setMin, onLeave }: { call: ActiveCall; min: boolean; setMin: (v: boolean) => void; onLeave: () => void }) {
+export default function CallScreen({ call, rooms, min, setMin, onLeave }: { call: ActiveCall; rooms: Rooms; min: boolean; setMin: (v: boolean) => void; onLeave: () => void }) {
   const { room } = call;
   useRoomVersion(room);
   const clock = useClock(call.startedAt);
@@ -635,10 +641,10 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   const [tray, setTray] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const { floating, send } = useReactions(room);
-  const talk = useTalk(room, call.canModerate);
+  const talk = useTalk(call);
   const [mixing, setMixing] = useState(false);
   const [tab, setTab] = useState<MixerTab>("audio");
-  const [look, setLook] = useState<Look>(LOOK);
+  const [look, setLook] = useState<Look>(call.keep.look ?? LOOK);
   const door = useDoor(call.callId, call.canModerate, setNotice);
   const lastSpeaker = useRef<string | null>(null);
   const [sheet, setSheet] = useState<"chat" | "people" | null>(null);
@@ -654,7 +660,15 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   const share = people.map(({ p }) => ({ p, pub: p.getTrackPublication(Track.Source.ScreenShare) })).find((x) => x.pub?.track && !x.pub.isMuted);
   const audio = remotes.flatMap((p) => [...p.audioTrackPublications.values()].flatMap((pub) => (pub.track ? [{ id: p.identity, track: pub.track as RemoteTrack }] : [])));
   const mixer = useMixer(room, audio, new Set(remotes.filter(isLeader).map((p) => p.identity)));
-  const mic = useMic(room);
+  const mic = useMic(room, call.keep.sound);
+  useEffect(() => {
+    call.keep.look = look;
+    call.keep.sound = mic.settings;
+    // Not after the connection drops: everything counts as off then.
+    if (room.state !== ConnectionState.Connected) return;
+    call.keep.mic = local.isMicrophoneEnabled;
+    call.keep.cam = local.isCameraEnabled;
+  });
   const blur = useBlur(room);
   const canShare = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
   const pinnedPerson = pinned ? people.find((x) => x.p.identity === pinned) : undefined;
@@ -691,7 +705,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
   };
 
   const mute = (personId?: string) =>
-    void api<{ muted: number }>(`/calls/${call.callId}/mute`, { method: "POST", body: personId ? { personId } : {} })
+    void api<{ muted: number }>(`/calls/${call.callId}/mute`, { method: "POST", body: { personId, room: call.roomNo } })
       .then((r) => !personId && setNotice(r.muted ? `Muted ${r.muted} ${r.muted === 1 ? "person" : "people"}.` : "Everyone else is already muted."))
       .catch(() => setNotice("Could not mute just now. Try again."));
 
@@ -801,13 +815,14 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
         </button>
         <div className="min-w-0 flex-1">
           <b className="truncate">{call.title}</b>
-          <small style={{ fontVariantNumeric: "tabular-nums" }}>{remotes.length === 0 ? (call.direct ? "Ringing…" : "Waiting for others to join…") : `${clock} · ${people.length} in call`}</small>
+          <small style={{ fontVariantNumeric: "tabular-nums" }}>{call.roomNo > 0 && `Room ${call.roomNo} · `}{remotes.length === 0 ? (call.direct ? "Ringing…" : "Waiting for others to join…") : `${clock} · ${people.length} in ${call.roomNo ? "this room" : "call"}`}</small>
         </div>
         {hideSelf && <HeadButton n="eye" label="Show me" onClick={() => setHideSelf(false)} />}
         <HeadButton n="users" label="People" onClick={() => show("people")} count={talk.hands.size} />
         <HeadButton n="thread" label="Chat" onClick={() => show("chat")} count={talk.unread} />
       </header>
 
+      <RoomsBar r={rooms} leads={call.canModerate} />
       {waiting.length > 0 && (
         <div className="mx-door" role="status">
           <b>{waiting.length === 1 ? `${waiting[0]!.fullName} is waiting` : waiting.length === 2 ? `${waiting[0]!.fullName.split(" ")[0]} and ${waiting[1]!.fullName.split(" ")[0]} are waiting` : `${waiting.length} people are waiting`}</b>
@@ -865,6 +880,7 @@ export default function CallScreen({ call, min, setMin, onLeave }: { call: Activ
             look={look}
             setLook={(l) => setLook((x) => ({ ...x, ...l }))}
             sharing={!!share}
+            rooms={rooms}
             host={
               call.canModerate
                 ? { door: door.door, lock: door.lock, admit: door.admit, muteAll: () => mute(), lowerHands: talk.lowerAll, hands: talk.hands.size, spotlight: talk.spot, setSpotlight: talk.spotlight }

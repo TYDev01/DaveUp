@@ -286,15 +286,16 @@ describe("meetings", () => {
     expect((await ok(cat, "GET", `/conversations/${choir}/messages`)).messages.at(-1).card).toEqual({ type: "agenda", id });
   });
 
-  it("nudges once, then reminds 20 minutes before", async () => {
+  it("nudges once, then reminds 10 minutes before", async () => {
     expect((await ok(ben, "POST", `/space-meetings/${id}/nudge`)).told).toBeGreaterThanOrEqual(1);
     expect((await req(ben, "POST", `/space-meetings/${id}/nudge`)).status).toBe(409);
     expect(await remindMeetings()).toBe(0);
     await ok(cat, "PATCH", "/me/chat-prefs", { meetings: false });
-    await remindMeetings(new Date(Date.now() + 45 * 60_000));
+    expect(await remindMeetings(new Date(Date.now() + 45 * 60_000))).toBe(0);
+    await remindMeetings(new Date(Date.now() + 51 * 60_000));
     expect(await told(ben, "space.meeting_soon")).toHaveLength(1);
     expect(await told(cat, "space.meeting_soon")).toHaveLength(0);
-    expect(await remindMeetings(new Date(Date.now() + 46 * 60_000))).toBe(0);
+    expect(await remindMeetings(new Date(Date.now() + 52 * 60_000))).toBe(0);
   });
 
   it("checks people in with the changing code, when it is time", async () => {

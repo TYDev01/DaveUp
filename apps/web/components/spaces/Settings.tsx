@@ -30,7 +30,7 @@ export function NotifySettings() {
             ["sounds", "Sounds", "Message tones and call ringing"],
             ["mentions", "Mentions", "Always tell me when I am mentioned"],
             ["direct", "Direct messages", "Messages sent only to me"],
-            ["meetings", "Meeting reminders", "20 minutes before a meeting starts"],
+            ["meetings", "Meeting reminders", "At the times set for each meeting"],
             ["quiet", "Quiet hours", "Pause alerts from 10 PM to 6 AM"],
             ...(can.lead || can.admin ? [["brief", "Weekly leader brief", "Monday morning, on plans with leader insight"] as const] : []),
           ]}

@@ -6,6 +6,7 @@ import "./mixer.css";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Room } from "livekit-client";
 import type { CallDoorDto } from "@daveup/shared";
+import { RoomsHost, type Rooms } from "./Breakouts";
 import { Av, Btn, Ic, Row, Set as Card, Toggle } from "../spaces/kit";
 import type { useBlur } from "./blur";
 import { anySolo, channel, dbOf, EVERYONE, panOf, UNITY, type Channel, type Mixer, type useMic } from "./desk";
@@ -38,6 +39,8 @@ interface Props {
   look: Look;
   setLook: (l: Partial<Look>) => void;
   sharing: boolean;
+  /** Breakout rooms, for leaders. */
+  rooms: Rooms;
   host: null | {
     door: CallDoorDto;
     muteAll: () => void;
@@ -419,7 +422,7 @@ function VideoTab({ look, setLook, sharing, blur }: Props) {
 
 // ---- Host ----
 
-function HostTab({ host, people, me }: Props & { host: NonNullable<Props["host"]> }) {
+function HostTab({ host, rooms, people, me }: Props & { host: NonNullable<Props["host"]> }) {
   const n = host.door.waiting.length;
   return (
     <>
@@ -455,6 +458,8 @@ function HostTab({ host, people, me }: Props & { host: NonNullable<Props["host"]
       <Label>Spotlight for everyone</Label>
       <Picks label="Spotlight for everyone" items={[["", "Nobody"], [me.id, "You"], ...people.map((x) => [x.id, x.name] as [string, string])]} value={host.spotlight ?? ""} onPick={(id) => host.setSpotlight(id || null)} />
       <p className="mx-h">Makes one person large on every screen. People can still choose someone else for themselves.</p>
+      <Label>Breakout rooms</Label>
+      <RoomsHost r={rooms} people={people} me={{ id: me.id, name: "You", leader: me.leader }} />
     </>
   );
 }

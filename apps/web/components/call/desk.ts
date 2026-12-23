@@ -293,15 +293,18 @@ const capture = ({ sound, echo }: MicSettings) => {
   return { noiseSuppression: clean, voiceIsolation: clean, autoGainControl: clean, echoCancellation: echo };
 };
 
+/** What a microphone starts with. */
+const AS_OPENED: MicSettings = { sound: "speech", echo: true };
+
 /**
  * Voice clean-up on or off. The browser only takes new settings when the
  * microphone is opened again, so a muted microphone gets them when you unmute.
  */
-export function useMic(room: Room) {
-  const [settings, setSettings] = useState<MicSettings>({ sound: "speech", echo: true });
+export function useMic(room: Room, start: MicSettings = AS_OPENED) {
+  const [settings, setSettings] = useState(start);
   const [failed, setFailed] = useState(false);
   const want = useRef(settings);
-  const have = useRef(settings);
+  const have = useRef(AS_OPENED);
   const busy = useRef(false);
   const apply = useCallback(async () => {
     const track = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack;

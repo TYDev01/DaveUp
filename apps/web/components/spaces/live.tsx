@@ -12,7 +12,16 @@ import { messageSound, setSounds, wakeSound } from "@/lib/sounds";
 import { hasOrganization } from "../nav";
 import { shortWhen, time } from "../chat/kit";
 import { ConvAv } from "./faces";
-import { PresenceProvider } from "./kit";
+import { Btn, Ic, IconBtn, PresenceProvider } from "./kit";
+
+export interface Reminder {
+  meetingId: string;
+  title: string;
+  startsAt: string;
+  minutes: number;
+  /** Only to see what one looks like. */
+  preview?: boolean;
+}
 
 interface Live {
   list: ConversationSummaryDto[];
@@ -23,13 +32,15 @@ interface Live {
   patch: (id: string, p: Partial<ConversationSummaryDto>) => void;
   can: { lead: boolean; admin: boolean };
   prefs: ChatPrefs;
+  /** Show the meeting reminder banner. */
+  showReminder: (r: Reminder) => void;
   setPrefs: (p: Partial<ChatPrefs>) => Promise<void>;
   seen: OnlineDto;
   online: boolean;
   /** The conversation on screen says so, so its messages raise no banner. */
   setCurrent: (id: string | null) => void;
 }
-const Ctx = createContext<Live>({ list: [], loaded: false, failed: false, reload: async () => [], patch: () => {}, can: { lead: false, admin: false }, prefs: CHAT_PREFS_DEFAULT, setPrefs: async () => {}, seen: {}, online: true, setCurrent: () => {} });
+const Ctx = createContext<Live>({ list: [], loaded: false, failed: false, reload: async () => [], patch: () => {}, can: { lead: false, admin: false }, prefs: CHAT_PREFS_DEFAULT, showReminder: () => {}, setPrefs: async () => {}, seen: {}, online: true, setCurrent: () => {} });
 export const useSpaces = () => useContext(Ctx);
 
 const IDLE = 5 * 60_000;
@@ -121,6 +132,19 @@ export function SpacesProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [banner]);
 
+  // ---- Meeting reminders ----
+  const [reminder, showReminder] = useState<Reminder | null>(null);
+  useRealtimeEvent((e) => {
+    if (e.type !== "meeting.soon" || isQuiet(prefsNow.current)) return;
+    messageSound();
+    showReminder({ meetingId: e.meetingId, title: e.title, startsAt: e.startsAt, minutes: e.minutes });
+  });
+  useEffect(() => {
+    if (!reminder) return;
+    const t = setTimeout(() => showReminder(null), 14_000);
+    return () => clearTimeout(t);
+  }, [reminder]);
+
   // ---- Online and away ----
   useEffect(() => {
     if (!church || !epoch) return;
@@ -187,12 +211,22 @@ export function SpacesProvider({ children }: { children: ReactNode }) {
     setBanner((b) => (b && b.conv.id === id ? null : b));
   }, []);
   const stateOf = useCallback((id: string) => (id === myId ? null : (seen[id]?.state ?? null)), [seen, myId]);
-  const value = useMemo(() => ({ list, loaded, failed, reload, patch, can, prefs, setPrefs, seen, online, setCurrent }), [list, loaded, failed, reload, patch, can, prefs, setPrefs, seen, online, setCurrent]);
+  const value = useMemo(() => ({ list, loaded, failed, reload, patch, can, prefs, showReminder, setPrefs, seen, online, setCurrent }), [list, loaded, failed, reload, patch, can, prefs, setPrefs, seen, online, setCurrent]);
 
   return (
     <Ctx.Provider value={value}>
       <PresenceProvider value={stateOf}>
         {children}
+        {reminder && (
+          <ReminderBanner
+            r={reminder}
+            onClose={() => showReminder(null)}
+            onOpen={() => {
+              showReminder(null);
+              if (!reminder.preview) router.push(`/messages/meetings/${reminder.meetingId}`);
+            }}
+          />
+        )}
         {banner && (
             <div className="sp" style={{ position: "fixed", inset: "0 0 auto", height: 0, width: "auto", overflow: "visible", zIndex: 75, background: "transparent" }}>
               <button
@@ -214,6 +248,27 @@ export function SpacesProvider({ children }: { children: ReactNode }) {
         )}
       </PresenceProvider>
     </Ctx.Provider>
+  );
+}
+
+function ReminderBanner({ r, onOpen, onClose }: { r: Reminder; onOpen: () => void; onClose: () => void }) {
+  const left = r.minutes === 0 ? "Starting now" : r.minutes === 1440 ? "In 1 day" : `In ${r.minutes === 60 ? "1 hour" : `${r.minutes} minutes`}`;
+  return (
+    <div className="sp" style={{ position: "fixed", inset: "0 0 auto", height: 0, width: "auto", overflow: "visible", zIndex: 90, background: "transparent" }}>
+      <div className="sp-ban" role="status" style={{ maxWidth: 480, margin: "0 auto" }}>
+        <span className="sp-av" style={{ width: 40, height: 40, background: "var(--br)", color: "#fff" }}>
+          <Ic n="bell" s={20} />
+        </span>
+        <span className="mid">
+          <b>{r.title}</b>
+          <small>
+            {left} · {time(r.startsAt)}
+          </small>
+        </span>
+        <Btn small onClick={onOpen}>{r.preview ? "OK" : "Open"}</Btn>
+        <IconBtn n="x" s={18} label="Close reminder" onClick={onClose} />
+      </div>
+    </div>
   );
 }
 
