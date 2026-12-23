@@ -28,6 +28,15 @@ export function rememberNetworkInvite(token: string) {
   } catch {}
 }
 
+const INVITE_KEY = "daveup.memberInvite";
+
+/** Keep an emailed invitation's token until the person is signed in. */
+export function rememberMemberInvite(token: string) {
+  try {
+    localStorage.setItem(INVITE_KEY, token);
+  } catch {}
+}
+
 /** Where to go after signing in when an invite link is waiting, or null. Clears it. */
 export function takeJoinRedirect(me: MeDto | null): string | null {
   if (!me?.person.fullName) return null;
@@ -36,6 +45,11 @@ export function takeJoinRedirect(me: MeDto | null): string | null {
     if (token) {
       localStorage.removeItem(NETWORK_KEY);
       return `/network/join?token=${encodeURIComponent(token)}`;
+    }
+    const invite = localStorage.getItem(INVITE_KEY);
+    if (invite) {
+      localStorage.removeItem(INVITE_KEY);
+      return `/join/invite?token=${encodeURIComponent(invite)}`;
     }
     const code = localStorage.getItem(JOIN_KEY);
     if (!code) return null;

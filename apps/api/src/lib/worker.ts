@@ -1,11 +1,12 @@
 // Work that runs by the clock: messages sent later, meeting reminders,
 // greetings on the day, push alerts for critical announcements, opening and
-// reminding about monthly checks, the weekly leader brief, and deleting the
-// accounts whose waiting period is over. Each job is safe to run on several instances.
+// reminding about monthly checks, the weekly leader brief, invitations to join
+// an organization, and deleting the accounts whose waiting period is over. Each job is safe to run on several instances.
 import { deleteDue } from "../modules/account";
 import { pushDueAnnouncements } from "../modules/announcements";
 import { greetToday } from "../modules/celebrations";
 import { remindChecks } from "../modules/cycles";
+import { clearOldInvites, sendInvites } from "../modules/member-invites";
 import { sendBriefs } from "../modules/insight";
 import { sendDue } from "../modules/outbox";
 import { remindMeetings } from "../modules/space-meetings";
@@ -24,12 +25,14 @@ export function startClockWorker(intervalMs = 15_000): () => Promise<void> {
     if (running) return; // never overlap
     running = (async () => {
       await safe("scheduled messages", sendDue);
+      await safe("member invitations", sendInvites);
       await safe("meeting reminders", remindMeetings);
       await safe("celebrations", greetToday);
       await safe("critical announcements", pushDueAnnouncements);
       await every(10 * 60_000, "monthly checks", remindChecks);
       await every(10 * 60_000, "leader brief", sendBriefs);
       await every(10 * 60_000, "account deletions", deleteDue);
+      await every(6 * 3_600_000, "old invitations", clearOldInvites);
     })().finally(() => (running = null));
   };
   const timer = setInterval(tick, intervalMs);

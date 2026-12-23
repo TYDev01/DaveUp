@@ -41,7 +41,7 @@ const NAV = [
 
 const NETWORK_ITEM = { href: "/admin/network", label: "Network", icon: <path d="M12 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM5 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 5v6M12 11l-7 8M12 11l7 8" /> };
 
-const TITLES: Record<string, string> = { "/admin/network": "Network", "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/reports": "Reports", "/admin/reports/received": "Reports", "/admin/billing": "Plan and billing", "/admin/storage": "Storage", "/admin/access": "Paid access", "/admin/access/payments": "Payments", "/admin/settings": "Settings", "/admin/setup": "Setup" };
+const TITLES: Record<string, string> = { "/admin/network": "Network", "/admin": "Overview", "/admin/approvals": "Approvals", "/admin/members": "Members", "/admin/cells": "Cells", "/admin/invites": "Invite people", "/admin/log": "Activity log", "/admin/reports": "Reports", "/admin/reports/received": "Reports", "/admin/billing": "Plan and billing", "/admin/storage": "Storage", "/admin/access": "Paid access", "/admin/access/payments": "Payments", "/admin/settings": "Settings", "/admin/setup": "Setup" };
 
 function initialsOf(name: string | null | undefined) {
   return (

@@ -455,6 +455,16 @@ The same organizations can sell their own courses and Library items, paid into t
 - **Protecting buyers:** something with current buyers can't be deleted or unpublished (`HAS_BUYERS`). Close or archive the course, or take the Library item off sale (`PUT /resources/:id/off-sale`), which hides it from everyone but its buyers.
 - **When the plan or verification ends,** nothing new can be bought. Buyers keep what they have, and paid items stay locked to everyone else.
 
+### Organization admin tools (migration 0045)
+
+- **Invite people from a list** (`/admin/invites`): upload a CSV (or type people in) with emails and, if you like, names and departments. The console shows who will be invited and who is left out before anything is sent.
+  - Everyone gets an email with a link that works for 30 days. Nobody is a member until they accept. With the invited email address, verified, they are approved straight away; with any other account (a forwarded link) it is a normal request. A fee to join still applies.
+  - Someone invited who joins with the organization code instead is approved too.
+  - "No thanks" works without an account, and stops that organization inviting the address again. Only a hash is kept for this. Addresses are cleared once an invitation is answered or cancelled, and 30 days after it expires.
+  - Limits: 500 people in a list, and 50 invitations in 24 hours (1,000 once DaveUp has verified the organization). Emails go out in the background, up to about 100 a minute, and are tried again if they fail. Check your email provider's daily limit before a large import.
+- **Activity log** (`/admin/log`, from Settings): who changed what, newest first, by group. Only the actions listed in `packages/shared/src/org-log.ts` are shown, so **add new audit actions there** if administrators should see them. Assessments, plans, discipleship meetings and DaveUp's own notes never appear. DaveUp staff are shown as "DaveUp staff".
+- **Change the organization code** (Settings): the old code, and links and QR codes made with it, stop at once. Members, requests and email invitations stay.
+
 ### Two-factor sign-in (migration 0044)
 
 Anyone can add a second step to their sign-in at `/account/two-factor`: a 6-digit code from an authenticator app (TOTP, RFC 6238), after the email code, phone or Google. Recovery codes (10, each works once) replace a lost phone.
@@ -650,6 +660,7 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 |---|---|
 | Health | `GET /health`, `GET /ready` |
 | Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/two-factor`, `POST /auth/logout` |
+| Organization admin tools | `GET/POST /admin/invites` (`check: true` only says what would happen), `POST /admin/invites/:id/resend`, `DELETE /admin/invites/:id`, `GET /invites/lookup?token=`, `POST /invites/{accept,decline}`, `GET /admin/log?group=&before=`, `POST /admin/organization/code` |
 | Two-factor | `GET /me/two-factor`, `POST /me/two-factor/{setup,enable,recovery-codes,disable}`, `GET/PUT /admin/two-factor`, `POST /staff/people/:id/two-factor/reset` |
 | Me and church | `GET/PATCH /me` (name, `notifyEmail`), `POST /me/email/request`, `POST /me/email/verify`, `PATCH /me/participation`, `POST /churches`, `GET /church`, `GET /churches/lookup?code=`, `POST /churches/join`, `GET /members/search?q=` |
 | Your data | `GET /me/data`, `GET /me/export`, `POST /me/deletion/code`, `POST/DELETE /me/deletion` |
@@ -686,7 +697,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | Route | Screen |
 |---|---|
 | `/` | Welcome |
-| `/signin`, `/profile`, `/start`, `/join`, `/register-church`, `/pending` | Sign-in and onboarding |
+| `/signin`, `/profile`, `/start`, `/join`, `/join/invite`, `/register-church`, `/pending` | Sign-in and onboarding |
 | `/home` | Member home ("Me" and "My disciples") |
 | `/disciplers`, `/invite`, `/discipler-request` | Choose a discipler, invite someone, ask for discipler status |
 | `/relationships/[id]` | Request, baseline, then the Results, Growth plan and Meetings tabs (`#plan`, `#meetings`) |
@@ -697,7 +708,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
 | `/calendar` | The team calendar |
 | `/celebrations` | Birthdays and anniversaries coming up |
-| `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/settings` | Church console |
+| `/admin`, `/admin/approvals`, `/admin/members`, `/admin/members/[id]`, `/admin/cells`, `/admin/cells/[id]`, `/admin/invites`, `/admin/log`, `/admin/settings` | Church console |
 | `/announcements` | Announcements from DaveUp |
 | `/community`, `/community/ideas/[id]`, `/community/help/[id]` | DaveUp Community |
 | `/staff`, `/staff/churches`, `/staff/churches/[id]`, `/staff/people`, `/staff/roles`, `/staff/announcements`, `/staff/community`, `/staff/activity` | DaveUp staff console |
@@ -728,7 +739,7 @@ Checked against the code in December 2026.
 - **Before real users:** set `BREVO_API_KEY` and a verified `EMAIL_FROM`. SMS codes for phone sign-in still need a Termii account.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
 - **Notifications:** email digests of unread messages.
-- **Church console:** member import, an audit log screen for the organization (the staff console has one), and departments as structures in the console (today a department is a Space).
+- **Church console:** departments as structures in the console (today a department is a Space).
 - **Other member features:** family circle, stories and Storehouse. (Journal sermon notes, Academy courses, the Bible reader and Support are built.)
 - **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MAX_ACTIVE_DISCIPLES, type ChurchMemberDto } from "@daveup/shared";
 import { DisciplerPicker, suggestSummary } from "@/components/console/DisciplerPicker";
 import { ConsoleScreen } from "@/components/ConsoleShell";
-import { Button, Card, ErrorText, H1, Initials, Loading, Pill, inputClass } from "@/components/ui";
+import { Button, Card, ErrorText, H1, Initials, LinkButton, Loading, Pill, inputClass } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { contactOf, formatPhone } from "@/lib/labels";
 import { useGuard } from "@/lib/session";
@@ -72,6 +72,9 @@ export default function Members() {
     <ConsoleScreen>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <H1 sub={`${counts.all} ${counts.all === 1 ? "person" : "people"} registered in ${me!.membership!.churchName}. Open someone to change their role or department, or tick members without a discipler to suggest one.`}>Members</H1>
+        <LinkButton href="/admin/invites" variant="secondary">
+          Invite people
+        </LinkButton>
       </div>
       <ErrorText>{list.error?.message}</ErrorText>
       {notice && <p className="mb-4 rounded-xl bg-ok-soft px-4 py-3 text-[14px] text-ok">{notice}</p>}
@@ -249,7 +252,7 @@ function Roles({ m }: { m: ChurchMemberDto }) {
     <span className="flex flex-wrap gap-1.5">
       {m.status === "pending" && <Pill tone="amber">Waiting for approval</Pill>}
       {m.isAdmin && (
-        <span className="inline-flex items-center rounded-full bg-ink px-3 py-1 text-[13px] font-semibold text-white">Administrator</span>
+        <span className="inline-flex items-center rounded-full bg-ink px-3 py-1 text-[13px] font-semibold text-page">Administrator</span>
       )}
       {m.disciplerStatus === "approved" && <Pill tone="red">Discipler</Pill>}
       {m.disciplerStatus === "requested" && <Pill tone="amber">Discipler requested</Pill>}

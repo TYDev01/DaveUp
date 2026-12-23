@@ -1354,6 +1354,23 @@ export interface NetworkInviteTable {
   answered_at: Date | null;
 }
 
+export interface MemberInviteTable {
+  id: Generated<string>;
+  church_id: string;
+  email: string | null;
+  full_name: string | null;
+  department: string | null;
+  email_hash: string;
+  status: Generated<"pending" | "accepted" | "declined" | "cancelled">;
+  delivery: Generated<"queued" | "sent" | "failed">;
+  attempts: Generated<number>;
+  next_attempt_at: Generated<Date>;
+  queued_at: Generated<Date>;
+  created_by: string;
+  created_at: Generated<Date>;
+  expires_at: Date;
+}
+
 export interface NetworkLogTable {
   id: Generated<string>;
   network_id: string;
@@ -1570,6 +1587,7 @@ export interface DB {
   sales_lead_note: SalesLeadNoteTable;
   network_member: NetworkMemberTable;
   network_invite: NetworkInviteTable;
+  member_invite: MemberInviteTable;
   network_log: NetworkLogTable;
   staff_role: StaffRoleTable;
   announcement: AnnouncementTable;

@@ -750,7 +750,7 @@ export async function academyRoutes(app: FastifyInstance) {
       if (full && c.review === "pending" && c.created_by !== v.personId && (action === "publish" || action === "return"))
         await notify(tx, c.church_id, [c.created_by], "course.reviewed", { courseId: id, courseTitle: c.title, approved: action === "publish" });
     });
-    await audit(ownerDb, { churchId: c.church_id, actorId: v.personId, action: `course.${action}`, targetType: "course", targetId: id, data: { title: c.title } }).catch(() => {});
+    await audit(ownerDb, { churchId: c.church_id, actorId: v.personId, action: action === "publish" && !full ? "course.submitted" : `course.${action}`, targetType: "course", targetId: id, data: { title: c.title } }).catch(() => {});
     return loadCourse(v, id);
   });
 

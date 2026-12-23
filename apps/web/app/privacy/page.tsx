@@ -47,6 +47,7 @@ const SECTIONS: LegalSection[] = [
         <ul>
           <li>Your name, email address and phone number, and whether you have confirmed them.</li>
           <li>If you sign in with Google: your Google account ID, name and email address.</li>
+          <li>If an organization invites you by email: your email address and, if they add them, your name and department. We delete these when you answer, or within 60 days of the last invitation if you don&apos;t.</li>
           <li>The organizations you join or ask to join, your department and how you want to take part.</li>
           <li>Discipleship: your relationships, assessment answers and scores, monthly checks, growth plans, practice logs, meetings and meeting notes.</li>
           <li>Your journal entries, and which ones you share with your discipler.</li>

@@ -92,6 +92,54 @@ function OrgName({ name, city, onRenamed }: { name: string; city: string; onRena
   );
 }
 
+/** The code people join with, and a new one when the old code has spread too far. */
+function OrgCode({ code, onChanged }: { code: string; onChanged: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const { busy, error, setError, run } = useAction();
+  const change = () =>
+    run(async () => {
+      await api("/admin/organization/code", { method: "POST" });
+      await onChanged();
+      setAsking(false);
+      setChanged(true);
+    });
+  return (
+    <div className="py-3">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-[16px] font-semibold text-ink">Organization code</p>
+          <p className="font-mono text-[14px] font-bold tracking-[0.2em] text-ink">{code}</p>
+        </div>
+        {!asking && (
+          <button onClick={() => (setError(null), setChanged(false), setAsking(true))} className="shrink-0 rounded-full border border-surface-line px-4 py-2 text-[14px] font-semibold text-brand hover:border-brand">
+            Change
+          </button>
+        )}
+      </div>
+      {changed && (
+        <p role="status" className="mt-2 text-[14px] font-semibold text-ok">
+          This is your new code. Share it, and replace any printed QR codes.
+        </p>
+      )}
+      {asking && (
+        <div className="mt-3">
+          <p className="mb-3 text-[14px] text-ink-muted">The old code stops working straight away, and so do links and printed QR codes made with it. Members stay, and so do requests to join and email invitations.</p>
+          {error && <p className="mb-2 text-[14px] text-danger">{error}</p>}
+          <div className="flex gap-2">
+            <Button disabled={busy} onClick={() => void change()} className="!w-auto px-6">
+              {busy ? "Changing…" : "Get a new code"}
+            </Button>
+            <Button variant="secondary" disabled={busy} onClick={() => setAsking(false)} className="!w-auto px-6">
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Settings() {
   const { me, ready } = useGuard("admin");
   const ov = useApi<AdminOverviewDto>(ready ? "/admin/overview" : null);
@@ -113,7 +161,7 @@ export default function Settings() {
             <OrgName name={c.name} city={c.city} onRenamed={ov.reload} />
             <Row href="/admin/setup/profile" title="Organization profile" sub="City, email and type" />
             <Row href="/admin/setup" title="Organization setup" sub="Departments, cells, administrators and invites" />
-            <Row title="Organization code" sub={<span className="font-mono font-bold tracking-[0.2em] text-ink">{c.joinCode}</span>} />
+            <OrgCode code={c.joinCode} onChanged={ov.reload} />
             <Row title="Verification" sub={c.status === "verified" ? "Verified by DaveUp" : c.status === "suspended" ? "Suspended" : "Waiting for DaveUp verification"} />
             <Row href="/admin/billing" title="Plan and billing" sub={<span className="capitalize">{c.plan}</span>} />
             <Row href="/admin/access" title="Paid access" sub="Payout account, fee to join and payments" />
@@ -123,6 +171,10 @@ export default function Settings() {
       )}
 
       <AdminTwoFactor me={me!} />
+
+      <Card className="mb-4 !py-2">
+        <Row href="/admin/log" title="Activity log" sub="Who changed what in your organization" />
+      </Card>
 
       <Card className="mb-4">
         <Eyebrow className="mb-1">Your account</Eyebrow>

@@ -28,6 +28,8 @@ import { celebrationRoutes } from "./modules/celebrations";
 import { fileRoutes } from "./modules/files";
 import { callRoutes } from "./modules/calls";
 import { twoFactorRoutes } from "./modules/two-factor";
+import { memberInviteRoutes } from "./modules/member-invites";
+import { orgLogRoutes } from "./modules/org-log";
 import { staffRoutes } from "./modules/staff";
 import { supportRoutes } from "./modules/support";
 import { analyticsRoutes } from "./modules/analytics";
@@ -100,6 +102,8 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   await app.register(authRoutes);
   await app.register(twoFactorRoutes);
+  await app.register(memberInviteRoutes);
+  await app.register(orgLogRoutes);
   await app.register(churchRoutes);
   await app.register(accountRoutes);
   await app.register(disciplerRoutes);

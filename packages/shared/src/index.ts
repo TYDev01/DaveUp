@@ -29,3 +29,5 @@ export * from "./insight";
 export * from "./access";
 export * from "./account";
 export * from "./two-factor";
+export * from "./member-invites";
+export * from "./org-log";
