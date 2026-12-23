@@ -91,6 +91,11 @@ type Data = {
   "billing.renew_due": { churchName: string; planName: string; graceUntil: string };
   "billing.failed": { churchName: string; planName: string; graceUntil: string };
   "billing.ended": { churchName: string; planName: string; reason: "grace" | "canceling" | "granted" };
+  /** To the person whose account it is. */
+  "account.delete_requested": { dueAt: string };
+  "account.delete_soon": { dueAt: string };
+  "account.delete_postponed": { dueAt: string };
+  "account.kept": Record<string, never>;
   "support.replied": Record<string, never>;
   "staff.support_message": { fromName: string; personId: string };
   /** To the network owner's administrators. */
@@ -387,6 +392,29 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         ],
         cta: d.waiting ? { label: "Review approvals", path: "/admin/approvals" } : { label: "See payments", path: "/admin/access/payments" },
       };
+    case "account.delete_requested":
+    case "account.delete_soon": {
+      const soon = kind === "account.delete_soon";
+      return {
+        subject: `Your DaveUp account will be deleted on ${date(d.dueAt)}`,
+        title: soon ? "Your account will be deleted soon" : "We will delete your account",
+        lines: [
+          hi,
+          `Your account and personal data will be deleted on ${date(d.dueAt)}. Until then it works as usual, and you can download a copy of your data.`,
+          soon ? "If you want to stay, keep your account before that day. It cannot be undone after." : "Changed your mind, or was this not you? Keep your account before that day. It cannot be undone after.",
+        ],
+        cta: { label: "Keep my account", path: "/account/data" },
+      };
+    }
+    case "account.delete_postponed":
+      return {
+        subject: "Your DaveUp account has not been deleted yet",
+        title: "We could not delete your account yet",
+        lines: [hi, `Something has to be settled first, such as handing over an organization you are the only administrator of. We will try again on ${date(d.dueAt)}.`],
+        cta: { label: "See what is needed", path: "/account/data" },
+      };
+    case "account.kept":
+      return { subject: "Your DaveUp account stays", title: "You kept your account", lines: [hi, "Your account will not be deleted. Nothing was removed."], cta: { label: "Open DaveUp", path: "/home" } };
     case "billing.payout_changed":
       return {
         subject: `${d.first ? "Payout account added" : "Payout account changed"} for ${d.churchName}`,
@@ -591,7 +619,7 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
 }
 
 /** Receipts, payment problems, staff enquiries and support replies are sent even when someone turned notification emails off. */
-const essential = (kind: string) => kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied" || kind === "community.warned";
+const essential = (kind: string) => kind.startsWith("account.") || kind.startsWith("billing.") || kind.startsWith("network.") || kind.startsWith("staff.") || kind === "support.replied" || kind === "community.warned";
 
 /** Shown in Activity only: an email for every comment would be noise. */
 const IN_APP_ONLY = new Set(["member.item_sold", "growth.done", "growth.idea", "growth.answer", "growth.task", "growth.update", "together.comment", "together.task_answer", "space.mention", "space.thread", "space.meeting_soon", "space.meeting_nudge", "space.question", "space.birthday"]);

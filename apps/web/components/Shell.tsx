@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useSession } from "@/lib/session";
 import { BottomNav } from "./BottomNav";
+import { DeletionNotice } from "./DeletionNotice";
 import { IntroSlides } from "./IntroSlides";
 import { SITE_IMAGES } from "@/lib/site-images";
 import { Icon, accountItem, adminNav, hasOrganization, isActive, mainNav, soloNav, staffNav, titleFor } from "./nav";
@@ -142,6 +143,7 @@ export function AppShell({ children, nav = false, aside, narrow = false, fill = 
       <div className="app-ambient flex h-dvh md:flex">
         <SideRail />
         <div className="flex min-w-0 flex-1 flex-col">
+          <DeletionNotice />
           <header className="hidden h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-8 backdrop-blur-xl md:flex">
             <p className="font-display text-[17px] font-bold text-ink">{titleFor(path)}</p>
             <HeaderOrg />
@@ -156,6 +158,7 @@ export function AppShell({ children, nav = false, aside, narrow = false, fill = 
     <div className="app-ambient min-h-dvh md:flex">
       <SideRail />
       <div className="min-w-0 flex-1">
+        <DeletionNotice />
         <header className="sticky top-0 z-10 hidden h-16 items-center justify-between gap-4 border-b border-[var(--glass-line)] bg-[var(--nav-bg)] px-8 backdrop-blur-xl md:flex">
           <p className="font-display text-[17px] font-bold text-ink">{titleFor(path)}</p>
           <HeaderOrg />
@@ -220,6 +223,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
         <div className="mb-10 hidden md:block">
           <Logo />
         </div>
+        <DeletionNotice />
         <div className="w-full md:my-auto md:max-w-[440px]">{children}</div>
       </main>
       <BrandPanel className="sticky top-0 hidden h-dvh md:block" />

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Card, ErrorText, Field, H1, Loading, AuthScreen, inputClass } from "@/components/ui";
 import { nextStep, useSession } from "@/lib/session";
@@ -10,7 +11,12 @@ import { naira, type AccessPayDto, type AccessStatusDto, type MeDto } from "@dav
 /** Other organizations the person belongs to, to carry on there meanwhile. */
 function Elsewhere({ me }: { me: MeDto }) {
   const others = me.memberships.filter((m) => m.churchId !== me.membership?.churchId && m.status === "approved" && !m.suspended);
-  if (!others.length) return null;
+  const data = (
+    <Link href="/account/data" className="mt-8 inline-block text-[15px] font-semibold text-brand hover:underline">
+      Your data: download or delete
+    </Link>
+  );
+  if (!others.length) return data;
   return (
     <div className="mt-8">
       <p className="mb-2 text-[14px] font-semibold text-ink-muted">Meanwhile, go to</p>
@@ -25,6 +31,7 @@ function Elsewhere({ me }: { me: MeDto }) {
           </button>
         ))}
       </div>
+      {data}
     </div>
   );
 }

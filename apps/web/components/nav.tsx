@@ -75,7 +75,8 @@ export function adminNav(me: MeDto | null): NavItem[] {
 
 /** Mobile bottom bar: the five sections. Account and the console are in the top bar. */
 export function bottomNav(me: MeDto | null): NavItem[] {
-  if (!hasOrganization(me)) return soloNav(me);
+  // Without the Tools tab, the account needs a place of its own.
+  if (!hasOrganization(me)) return [...soloNav(me), accountItem];
   return mainNav();
 }
 
@@ -115,6 +116,7 @@ export function titleFor(path: string): string {
   if (path.startsWith("/disciplers")) return "Choose a discipler";
   if (path.startsWith("/invite")) return "Invite someone";
   if (path.startsWith("/discipler-request")) return "Discipler status";
+  if (path.startsWith("/account/data")) return "Your data";
   if (path.startsWith("/account")) return "Account settings";
   if (path.startsWith("/messages")) return "Spaces";
   if (path.startsWith("/support")) return "Support";

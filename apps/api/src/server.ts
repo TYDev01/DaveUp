@@ -3,6 +3,7 @@ import cookie from "@fastify/cookie";
 import websocket from "@fastify/websocket";
 import { AppError } from "./lib/errors";
 import { resolveAuth } from "./lib/context";
+import { accountRoutes } from "./modules/account";
 import { authRoutes } from "./modules/auth";
 import { churchRoutes } from "./modules/church";
 import { setupRoutes } from "./modules/setup";
@@ -97,6 +98,7 @@ export async function buildServer(): Promise<FastifyInstance> {
 
   await app.register(authRoutes);
   await app.register(churchRoutes);
+  await app.register(accountRoutes);
   await app.register(disciplerRoutes);
   await app.register(relationshipRoutes);
   await app.register(lineRoutes);

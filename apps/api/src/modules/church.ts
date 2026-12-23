@@ -30,6 +30,7 @@ import { avatarVersionOf } from "./avatars";
 
 async function loadMe(personId: string, activeChurchId: string | null, personal = false): Promise<MeDto> {
   const person = await ownerDb.selectFrom("person").select(["id", "full_name", "phone", "email", "email_verified_at", "notify_email", "birth_month", "birth_day", "birthday_visible", "preferred_name", "title", "wedding_on"]).where("id", "=", personId).executeTakeFirstOrThrow();
+  const deletion = await ownerDb.selectFrom("account_deletion").select("due_at").where("person_id", "=", personId).executeTakeFirst();
   const all = await memberships(personId);
   const staff = await staffAccess(personId);
   const m = await currentMembership(personId, activeChurchId, personal);
@@ -79,6 +80,7 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
       weddingOn: person.wedding_on,
       preferredName: person.preferred_name,
       title: person.title,
+      deletionDueAt: deletion?.due_at.toISOString() ?? null,
     },
     membership,
     disciplerStatus,

@@ -6,7 +6,7 @@ import { sql } from "kysely";
 import { EmailRequestSchema, EmailVerifySchema, OtpRequestSchema, OtpVerifySchema, type AuthMethodsDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb, type Tx } from "../db/pool";
-import { consumeCode, issueCode } from "../lib/codes";
+import { consumeCode, issueCode, type Purpose } from "../lib/codes";
 import { randomBytes } from "node:crypto";
 import { hmac, newSessionToken, safeEqualHex } from "../lib/crypto";
 import { getGoogle, pkcePair, type GoogleProfile } from "../lib/google";
@@ -100,7 +100,7 @@ function finishSignIn(reply: FastifyReply, token: string, result: Awaited<Return
   return { ...result, token };
 }
 
-export async function sendEmailCode(email: string, code: string, ttlSeconds: number, purpose: "signin" | "change_email") {
+export async function sendEmailCode(email: string, code: string, ttlSeconds: number, purpose: Purpose) {
   const minutes = Math.round(ttlSeconds / 60);
   try {
     await sendCodeEmail(email, code, minutes, purpose);
@@ -111,15 +111,22 @@ export async function sendEmailCode(email: string, code: string, ttlSeconds: num
   }
 }
 
-async function sendCodeEmail(email: string, code: string, minutes: number, purpose: "signin" | "change_email") {
+const CODE_WORDS: Record<Purpose, { subject: string; title: string; line: string }> = {
+  signin: { subject: "Your DaveUp code", title: "Your sign-in code", line: "Enter this code in DaveUp to sign in." },
+  change_email: { subject: "Confirm your new email", title: "Confirm your new email address", line: "Enter this code in DaveUp to use this address for your account." },
+  delete_account: { subject: "Confirm deleting your account", title: "Confirm deleting your account", line: "Enter this code in DaveUp to ask for your account to be deleted." },
+};
+
+async function sendCodeEmail(email: string, code: string, minutes: number, purpose: Purpose) {
+  const w = CODE_WORDS[purpose];
   await getEmailSender().send({
     to: email,
     ...renderEmail({
-      subject: purpose === "signin" ? `Your DaveUp code: ${code}` : `Confirm your new email: ${code}`,
-      title: purpose === "signin" ? "Your sign-in code" : "Confirm your new email address",
+      subject: `${w.subject}: ${code}`,
+      title: w.title,
       lines: [
-        purpose === "signin" ? "Enter this code in DaveUp to sign in." : "Enter this code in DaveUp to use this address for your account.",
-        `It expires in ${minutes} minutes. If you did not ask for it, you can ignore this email.`,
+        w.line,
+        `It expires in ${minutes} minutes. ${purpose === "delete_account" ? "If you did not ask for it, someone may be using your account. Do not share the code, and write to support@daveup.app." : "If you did not ask for it, you can ignore this email."}`,
       ],
       code,
       footer: "Never share this code. DaveUp and your organization will never ask you for it.",

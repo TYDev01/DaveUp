@@ -18,7 +18,7 @@ const SECTIONS: LegalSection[] = [
           <li>Your journal is private unless you share an entry, one at a time.</li>
           <li>Leaders and administrators do not read your private chats or your journal.</li>
           <li>We do not sell your data and DaveUp shows no advertising.</li>
-          <li>You can ask us for a copy of your data, to correct it, or to delete it.</li>
+          <li>You can download a copy of your data or delete your account yourself, at any time.</li>
         </ul>
       </>
     ),
@@ -159,7 +159,7 @@ const SECTIONS: LegalSection[] = [
         <li>Sign-in sessions end after 30 days, or when you sign out.</li>
         <li>Payment records: as long as tax and accounting law requires.</li>
         <li>Security records of important actions: as long as needed to keep DaveUp safe and resolve disputes.</li>
-        <li>When you ask us to delete your account, we delete or anonymise your data within 30 days, except what we must keep by law.</li>
+        <li>When you delete your account, there are 14 days in which you can change your mind. Then we delete your profile, journal, files, goals, assessments, course work and sign-in details, and you leave every organization. Messages and files you shared in chats, what you made for an organization, attendance, safety reports and payment records stay without your name, because they belong to other people or the law requires them.</li>
       </ul>
     ),
   },
@@ -175,16 +175,16 @@ const SECTIONS: LegalSection[] = [
     title: "Your rights",
     body: (
       <>
-        <p>Under the Nigeria Data Protection Act 2023 you can ask us to:</p>
+        <p>Under the Nigeria Data Protection Act 2023 you can:</p>
         <ul>
-          <li>tell you what data we hold about you and give you a copy;</li>
-          <li>correct data that is wrong (you can change your name and contact details yourself in your profile);</li>
-          <li>delete your data, or limit how we use it;</li>
-          <li>move your data to another service in a common format;</li>
-          <li>stop using your data where we rely on your consent.</li>
+          <li>know what data we hold about you and get a copy (Account settings, Your data, Download my data);</li>
+          <li>correct data that is wrong (change your name and contact details in your profile);</li>
+          <li>delete your data (Account settings, Your data, Delete my account), or ask us to limit how we use it;</li>
+          <li>move your data to another service: the download includes a common format (JSON);</li>
+          <li>ask us to stop using your data where we rely on your consent.</li>
         </ul>
         <p>
-          Email support@daveup.app from the address on your account. We reply within 30 days. If you are unhappy with our answer, you can complain to the Nigeria Data Protection Commission.
+          For anything you cannot do yourself, email support@daveup.app from the address on your account. We reply within 30 days. If you are unhappy with our answer, you can complain to the Nigeria Data Protection Commission.
         </p>
       </>
     ),
@@ -215,7 +215,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="28 November 2026"
+      updated="23 December 2026"
       summary={[
         "Leaders see only what you choose to share.",
         "We never sell your data and show no ads.",

@@ -27,3 +27,4 @@ export * from "./reports";
 export * from "./calendar";
 export * from "./insight";
 export * from "./access";
+export * from "./account";

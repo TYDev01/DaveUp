@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { DeletionNotice } from "./DeletionNotice";
 import { AvatarPhoto } from "@/lib/avatars";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -138,6 +139,7 @@ export function ConsoleScreen({ children, narrow = false }: { children: ReactNod
     <div className="min-h-dvh md:flex">
       <ConsoleRail />
       <div className="min-w-0 flex-1">
+        <DeletionNotice />
         {/* Mobile header: says clearly this is the console, not the member app. */}
         <header className="flex items-center justify-between border-b border-surface-line bg-card px-4 py-3 md:hidden">
           <span className="flex items-center gap-2">

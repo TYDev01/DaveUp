@@ -25,6 +25,8 @@ export interface PersonTable {
   activity_seen_at: NullableTimestamp;
   wedding_on: ColumnType<string | null, string | null | undefined, string | null>;
   chat_prefs: Json;
+  /** Erased (migration 0043): no name or contact details are left. */
+  deleted_at: NullableTimestamp;
   journal_week_goal: Generated<number>;
   journal_week_start: Generated<number>;
   verse_named: Generated<boolean>;
@@ -45,7 +47,7 @@ export interface OtpChallengeTable {
   id: Generated<string>;
   phone: string | null;
   email: string | null;
-  purpose: Generated<"signin" | "change_email">;
+  purpose: Generated<"signin" | "change_email" | "delete_account">;
   person_id: string | null;
   code_hash: string;
   expires_at: Timestamp;
@@ -890,6 +892,14 @@ export interface LessonProgressTable {
   completed_at: Timestamp;
 }
 
+/** Accounts waiting to be deleted (migration 0043). */
+export interface AccountDeletionTable {
+  person_id: string;
+  requested_at: Timestamp;
+  due_at: ColumnType<Date, Date, Date>;
+  reminded_at: NullableTimestamp;
+}
+
 export interface PersonBlockTable {
   blocker_id: string;
   blocked_id: string;
@@ -1530,6 +1540,7 @@ export interface DB {
   certificate: CertificateTable;
   message_guide: MessageGuideTable;
   person_block: PersonBlockTable;
+  account_deletion: AccountDeletionTable;
   coupon: CouponTable;
   coupon_redemption: CouponRedemptionTable;
   sales_lead: SalesLeadTable;
