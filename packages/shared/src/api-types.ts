@@ -1,4 +1,5 @@
 // Response shapes returned by the API. Shared so web and mobile stay in sync.
+import type { AccessFeeDto } from "./access";
 import type { DisciplerStatus, MembershipStatus, Participation, RelationshipStatus } from "./domain";
 import type { TestVersion } from "./questions";
 import type { Comparison, DomainScores, Progress } from "./scoring";
@@ -97,6 +98,8 @@ export interface OrganizationSearchDto {
   members: number;
   /** The searcher already belongs, or has asked to join. */
   mine: boolean;
+  /** What this person would pay to join; null when it is free for them. */
+  accessFee: AccessFeeDto | null;
 }
 
 export interface BlockedPersonDto {
@@ -111,6 +114,8 @@ export interface ChurchLookupDto {
   city: string;
   /** The organization's departments, offered when joining. */
   departments?: string[];
+  /** What this person would pay to join; null when it is free for them. */
+  accessFee: AccessFeeDto | null;
 }
 
 export interface DisciplerCardDto {
@@ -307,7 +312,7 @@ export interface ComparisonDto extends Comparison {
 }
 
 export interface ApprovalsDto {
-  members: { membershipId: string; personId: string; fullName: string | null; phone: string | null; email: string | null; participation: Participation; department: string | null; requestedAt: string }[];
+  members: { membershipId: string; personId: string; fullName: string | null; phone: string | null; email: string | null; participation: Participation; department: string | null; requestedAt: string; fee: { amountKobo: number; paid: boolean } | null }[];
   disciplerRequests: { id: string; personId: string; fullName: string | null; department: string | null; requestedAt: string }[];
 }
 

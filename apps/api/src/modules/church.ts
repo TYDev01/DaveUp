@@ -16,6 +16,7 @@ import {
   type Participation,
 } from "@daveup/shared";
 import { ownerDb, withTenant } from "../db/pool";
+import { feesToJoin } from "../lib/access-fee";
 import { audit } from "../lib/audit";
 import { newJoinCode } from "../lib/crypto";
 import { currentMembership, memberships, requireAdmin, requireAuth, requireMember, staffAccess } from "../lib/context";
@@ -112,22 +113,26 @@ async function ensureNotMember(personId: string, churchId: string): Promise<void
   if (m) throw conflict("ALREADY_MEMBER", m.status === "pending" ? "You have already asked to join this organization." : "You already belong to this organization.");
 }
 
-/** Ask to join an organization: pending until one of its administrators approves. */
+/**
+ * Ask to join an organization: pending until one of its administrators
+ * approves. Where a fee is due, administrators are told when it is paid.
+ */
 async function requestToJoin(personId: string, churchId: string, body: { participation: Participation; department?: string }) {
   await ensureNotMember(personId, churchId);
   const me = await ownerDb.selectFrom("person").select("full_name").where("id", "=", personId).executeTakeFirstOrThrow();
+  const fee = (await feesToJoin(personId, [churchId])).get(churchId);
   await withTenant(churchId, async (tx) => {
     try {
       await tx
         .insertInto("membership")
-        .values({ church_id: churchId, person_id: personId, status: "pending", participation: body.participation, department: body.department ?? null })
+        .values({ church_id: churchId, person_id: personId, status: "pending", participation: body.participation, department: body.department ?? null, access_fee_kobo: fee?.amountKobo ?? null })
         .execute();
     } catch (err) {
       if (isUniqueViolation(err, "membership_one_per_church")) throw conflict("ALREADY_MEMBER", "You have already asked to join this organization.");
       throw err;
     }
     await audit(tx, { churchId, actorId: personId, action: "membership.requested", targetType: "person", targetId: personId });
-    await notify(tx, churchId, await churchAdminIds(tx), "admin.member_waiting", { name: me.full_name ?? "Someone" });
+    if (!fee) await notify(tx, churchId, await churchAdminIds(tx), "admin.member_waiting", { name: me.full_name ?? "Someone" });
   });
 }
 
@@ -175,7 +180,8 @@ export async function churchRoutes(app: FastifyInstance) {
       .orderBy("c.name")
       .limit(30)
       .execute();
-    return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, verified: r.status === "verified", members: Number(r.members), mine: mine.has(r.id) }));
+    const fees = await feesToJoin(personId, rows.map((r) => r.id));
+    return rows.map((r) => ({ id: r.id, name: r.name, city: r.city, verified: r.status === "verified", members: Number(r.members), mine: mine.has(r.id), accessFee: fees.get(r.id) ?? null }));
   });
 
   /** Ask to join an organization found in the search. */
@@ -332,7 +338,7 @@ export async function churchRoutes(app: FastifyInstance) {
   });
 
   app.get("/churches/lookup", async (req): Promise<ChurchLookupDto> => {
-    requireAuth(req);
+    const { personId } = requireAuth(req);
     const { code } = parse(z.object({ code: z.string().trim().toUpperCase().min(4).max(16) }), req.query);
     const c = await ownerDb
       .selectFrom("church")
@@ -341,7 +347,7 @@ export async function churchRoutes(app: FastifyInstance) {
       .where("status", "!=", "suspended")
       .executeTakeFirst();
     if (!c) throw notFound("No organization found with that code. Check with your organization's office or administrator.");
-    return { ...c, departments: await departmentNames(c.id) };
+    return { ...c, departments: await departmentNames(c.id), accessFee: (await feesToJoin(personId, [c.id])).get(c.id) ?? null };
   });
 
   /** Join with a church code. Membership starts pending until an admin approves (PRD 30.4). */

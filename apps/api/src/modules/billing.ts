@@ -59,6 +59,7 @@ import { ownerDb } from "../db/pool";
 import type { ChurchBillingTable, DB } from "../db/types";
 import { audit } from "../lib/audit";
 import { requireAdmin, requireStaff, staffIdsWith } from "../lib/context";
+import { checkPendingAccess, settleAccess } from "./access";
 import { ensureNetwork } from "./network";
 import { AppError, badRequest, conflict, notFound, parse, tooMany } from "../lib/errors";
 import { churchUsage, storageUse } from "../lib/limits";
@@ -384,6 +385,7 @@ export async function settlePayment(reference: string, txn: PaystackTxn): Promis
 /** Run every few minutes. Safe on several servers at once: each church is claimed with SKIP LOCKED. */
 export async function runBilling(now = new Date()): Promise<void> {
   await checkPendingPayments(now);
+  await checkPendingAccess(now);
   await renewDue(now);
   await expire(now);
   await remind(now);
@@ -941,7 +943,7 @@ export async function billingRoutes(app: FastifyInstance) {
         const ps = getPaystack();
         // Ask Paystack for the transaction rather than trusting the event body alone.
         const txn = ps ? await ps.verify(reference) : null;
-        if (txn) await settlePayment(reference, txn);
+        if (txn && (await settlePayment(reference, txn)) === "unknown") await settleAccess(reference, txn);
       }
       return { ok: true };
     });

@@ -77,6 +77,13 @@ type Data = {
   "church.suspended": { churchName: string };
   "church.reinstated": { churchName: string };
   "billing.paid": { churchName: string; planName: string; amount: string; interval: "month" | "year"; periodEnd: string; reference: string; renewal: boolean };
+  /** To the person who paid to join. */
+  "billing.access_receipt": { churchName: string; amount: string; reference: string };
+  "billing.access_declined": { churchName: string; amount: string };
+  "billing.access_refunded": { churchName: string; amount: string; note: string };
+  /** To the organization's administrators. */
+  "member.access_paid": { name: string; amount: string; again: boolean; waiting: boolean };
+  "billing.payout_changed": { churchName: string; byName: string; bankName: string; accountName: string; last4: string; first: boolean };
   "billing.renew_soon": { churchName: string; planName: string; periodEnd: string };
   "billing.renew_due": { churchName: string; planName: string; graceUntil: string };
   "billing.failed": { churchName: string; planName: string; graceUntil: string };
@@ -324,6 +331,50 @@ export function contentFor(kind: string, d: Record<string, any>, recipientName: 
         title: "Your organization's access is restored",
         lines: [hi, `Access for ${d.churchName} is restored. Members can use DaveUp again.`],
         cta: { label: "Open DaveUp", path: "/admin" },
+      };
+    case "billing.access_receipt":
+      return {
+        subject: `Receipt: ${d.amount} to ${d.churchName}`,
+        title: "Payment received",
+        lines: [hi, `You paid ${d.amount} to join ${d.churchName}. Payment reference: ${d.reference}.`, "An administrator now reviews your request. If you have a question or need a refund, contact the organization: the money went to its own account."],
+        cta: { label: "See your receipts", path: "/purchases" },
+      };
+    case "billing.access_declined":
+      return {
+        subject: `About your request to join ${d.churchName}`,
+        title: "Your request was not approved",
+        lines: [hi, `${d.churchName} did not approve your request to join. You had paid ${d.amount}, which went to the organization's own account. Contact the organization about a refund.`],
+        cta: { label: "See your receipts", path: "/purchases" },
+      };
+    case "billing.access_refunded":
+      return {
+        subject: `Refund from ${d.churchName}`,
+        title: "Your payment was marked as refunded",
+        lines: [hi, `${d.churchName} says it has returned your ${d.amount}. Its note: "${d.note}"`, "If the money has not reached you, contact the organization."],
+        cta: { label: "See your receipts", path: "/purchases" },
+      };
+    case "member.access_paid":
+      return {
+        subject: `${d.name} paid ${d.amount} to join`,
+        title: d.waiting ? "A new member has paid and is waiting" : "A payment to join came in",
+        lines: [
+          hi,
+          `${d.name} paid ${d.amount} to join your organization.`,
+          ...(d.again ? ["They had already paid before, so you may owe them a refund."] : []),
+          d.waiting ? "Review their request to let them in." : "They are not waiting for approval now. See your payments for details.",
+        ],
+        cta: d.waiting ? { label: "Review approvals", path: "/admin/approvals" } : { label: "See payments", path: "/admin/access/payments" },
+      };
+    case "billing.payout_changed":
+      return {
+        subject: `${d.first ? "Payout account added" : "Payout account changed"} for ${d.churchName}`,
+        title: d.first ? "A payout account was added" : "Your payout account was changed",
+        lines: [
+          hi,
+          `${d.byName} set the bank account that receives what members pay to join ${d.churchName}: ${d.accountName}, ${d.bankName}, ending ${d.last4}.`,
+          "If you did not expect this, check it now and speak with your other administrators.",
+        ],
+        cta: { label: "Check the account", path: "/admin/access" },
       };
     case "billing.paid":
       return {

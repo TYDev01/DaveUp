@@ -1,11 +1,11 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, H1, Loading, AuthScreen } from "@/components/ui";
+import { Button, Card, ErrorText, Field, H1, Loading, AuthScreen, inputClass } from "@/components/ui";
 import { nextStep, useSession } from "@/lib/session";
-import { useAction } from "@/lib/api";
+import { api, useAction, useApi } from "@/lib/api";
 import { switchOrganization } from "@/components/OrgSwitcher";
-import type { MeDto } from "@daveup/shared";
+import { naira, type AccessPayDto, type AccessStatusDto, type MeDto } from "@daveup/shared";
 
 /** Other organizations the person belongs to, to carry on there meanwhile. */
 function Elsewhere({ me }: { me: MeDto }) {
@@ -29,11 +29,63 @@ function Elsewhere({ me }: { me: MeDto }) {
   );
 }
 
+/** The organization charges people to join: pay on Paystack's page. */
+function PayToJoin({ s, onChange }: { s: AccessStatusDto; onChange: () => Promise<unknown> }) {
+  const [email, setEmail] = useState("");
+  const { busy, error, run } = useAction();
+  const pay = () =>
+    run(async () => {
+      const r = await api<AccessPayDto>("/access/pay", { method: "POST", body: s.email ? {} : { email: email.trim() } });
+      if (r.mode === "pay" && r.authorizationUrl) {
+        window.location.assign(r.authorizationUrl);
+        await new Promise(() => {}); // stay busy while the browser leaves
+      }
+      await onChange();
+    });
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), void pay())}>
+      <Card className="mb-6">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-[15px] font-semibold text-ink">Total</p>
+          <p className="text-[24px] font-extrabold text-ink">{naira(s.amountKobo!)}</p>
+        </div>
+        <dl className="mt-3 divide-y divide-surface-line border-t border-surface-line text-[14px]">
+          <div className="flex justify-between gap-4 py-2.5">
+            <dt className="shrink-0 text-ink-muted">Paid to</dt>
+            <dd className="min-w-0 text-right font-semibold text-ink">{s.churchName}</dd>
+          </div>
+          {s.email && (
+            <div className="flex justify-between gap-4 py-2.5">
+              <dt className="shrink-0 text-ink-muted">Receipt sent to</dt>
+              <dd className="min-w-0 break-words text-right font-semibold text-ink">{s.email}</dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-2 whitespace-pre-line text-[14px] text-ink-muted">
+          <span className="font-semibold text-ink">Refunds, handled by {s.churchName}:</span> {s.refundTerms}
+        </p>
+      </Card>
+      {!s.email && (
+        <Field label="Email for your receipt">
+          <input className={inputClass} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Field>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <Button type="submit" disabled={busy || (!s.email && !email.trim())}>
+        {busy ? "Opening Paystack…" : `Pay ${naira(s.amountKobo!)}`}
+      </Button>
+      <p className="mt-3 text-[14px] text-ink-muted">You pay on Paystack's secure page by card, bank transfer or USSD.</p>
+    </form>
+  );
+}
+
 export default function Pending() {
   const { me, loading, reload } = useSession();
   const router = useRouter();
   const { busy, run } = useAction();
   const step = nextStep(me);
+  const waiting = !loading && step === "/pending" && !!me?.membership && me.membership.churchStatus !== "suspended";
+  const access = useApi<AccessStatusDto>(waiting ? "/access/status" : null);
 
   useEffect(() => {
     if (!loading && step !== "/pending") router.replace(step);
@@ -59,6 +111,17 @@ export default function Pending() {
     );
   }
 
+  if (access.loading && !access.data) return <Loading />;
+  if (access.data?.state === "due") {
+    return (
+      <AuthScreen>
+        <H1 sub={`${me.membership.churchName} charges a fee to join. An administrator reviews your request once it is paid.`}>Pay to join</H1>
+        <PayToJoin s={access.data} onChange={async () => Promise.all([access.reload(), reload()])} />
+        <Elsewhere me={me} />
+      </AuthScreen>
+    );
+  }
+
   return (
     <AuthScreen>
       <H1 sub="Your organization administrator needs to approve you before you can start.">Waiting for approval</H1>
@@ -66,8 +129,10 @@ export default function Pending() {
         <p className="text-[14px] text-ink-muted">Request sent to</p>
         <p className="mt-1 text-[20px] font-extrabold text-ink">{me.membership.churchName}</p>
         <p className="text-[15px] text-ink-muted">{me.membership.churchCity}</p>
+        {access.data?.state === "paid" && <p className="mt-3 text-[15px] font-semibold text-ok">Your payment is confirmed.</p>}
       </Card>
-      <Button variant="secondary" disabled={busy} onClick={() => run(reload)}>
+      <ErrorText>{access.error?.message}</ErrorText>
+      <Button variant="secondary" disabled={busy} onClick={() => run(async () => void (await Promise.all([access.reload(), reload()])))}>
         {busy ? "Checking…" : "Check again"}
       </Button>
       <Elsewhere me={me} />
