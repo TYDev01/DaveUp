@@ -34,7 +34,7 @@ import { fileLocked, filePaid } from "../lib/paid-items";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
 import { checkCode, currentCode } from "../lib/checkin";
-import { currentMembership, requireAdmin, requireAuth } from "../lib/context";
+import { currentMembership, memberships, requireAdmin, requireAuth } from "../lib/context";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { closeRoom, joinToken, livekitEnabled, muteMicrophone, removeParticipant } from "../lib/livekit";
 import { notify } from "../lib/notify";
@@ -66,7 +66,7 @@ async function eventFor(personId: string, id: string): Promise<{ e: EventRow; ro
   if (!e) throw notFound("Event not found");
   const m = await ownerDb.selectFrom("event_member").select(["role", "status"]).where("event_id", "=", id).where("person_id", "=", personId).executeTakeFirst();
   if (m?.role === "organizer" && m.status === "joined") return { e, role: "organizer", status: "joined" };
-  const admin = await ownerDb.selectFrom("membership").select("id").where("church_id", "=", e.church_id).where("person_id", "=", personId).where("status", "=", "approved").where("is_admin", "=", true).executeTakeFirst();
+  const admin = (await memberships(personId)).some((x) => x.churchId === e.church_id && x.status === "approved" && x.isAdmin);
   if (admin) return { e, role: "organizer", status: "joined" };
   if (!m || m.status === "declined" || m.status === "left") throw notFound("Event not found");
   return { e, role: m.role, status: m.status };

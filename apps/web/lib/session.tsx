@@ -46,13 +46,17 @@ export function setSolo(on: boolean) {
   } catch {}
 }
 
+const TWO_FACTOR = "/account/two-factor";
+/** DaveUp staff who must turn on two-factor sign-in first: the API gives them no permissions until then. */
+const staffLocked = (me: MeDto) => !!me.twoFactorNeeded && !!me.person.staff && me.person.staff.permissions.length === 0;
+
 /** Where a person belongs, given how far through onboarding they are. Admins land in the Church console. */
 export function nextStep(me: MeDto | null): string {
   if (!me) return "/signin";
   if (!me.person.fullName) return "/profile";
   // DaveUp staff who do not belong to a church go straight to the staff console.
   // "Personal use": the journal, with the organization sheet a tap away.
-  if (!me.membership) return me.personal ? "/journal" : me.person.staff ? "/staff" : "/start";
+  if (!me.membership) return me.personal ? "/journal" : me.person.staff && !staffLocked(me) ? "/staff" : "/start";
   if (me.membership.status === "pending" || me.membership.churchStatus === "suspended") return "/pending";
   return me.membership.isAdmin ? "/admin" : "/home";
 }
@@ -62,6 +66,8 @@ export function nextStep(me: MeDto | null): string {
  * when they also belong to an organization ("Back to my organization" is there).
  */
 export function afterSignIn(me: MeDto | null): string {
+  // Their administrator or staff tools are waiting for two-factor sign-in.
+  if (me?.twoFactorNeeded && me.person.fullName) return TWO_FACTOR;
   if (me?.person.staff && me.person.fullName) return "/staff";
   return nextStep(me);
 }
@@ -78,9 +84,10 @@ export function useStaffGuard(...need: StaffPermission[]) {
   const { me, loading } = useSession();
   const router = useRouter();
   const staff = me?.person.staff ?? null;
-  const ok = staffCan(staff, ...need);
+  const locked = !!me && staffLocked(me);
+  const ok = staffCan(staff, ...need) && !locked;
   useEffect(() => {
-    if (!loading && !ok) router.replace(staff ? "/staff" : nextStep(me));
+    if (!loading && !ok) router.replace(locked ? TWO_FACTOR : staff ? "/staff" : nextStep(me));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, ok, me, router]);
   return { me: ok ? me! : null, ready: !loading && ok };
@@ -106,7 +113,7 @@ export function useGuard(need: "member" | "admin" | "library" | "person" = "memb
         : isApprovedMember(me) && (need === "member" || !!me!.membership!.isAdmin);
   useEffect(() => {
     if (loading) return;
-    if (!ok) router.replace(isApprovedMember(me) ? "/home" : nextStep(me));
+    if (!ok) router.replace(need === "admin" && me?.twoFactorNeeded ? TWO_FACTOR : isApprovedMember(me) ? "/home" : nextStep(me));
   }, [loading, ok, me, router, path]);
   return { me: ok ? me! : null, ready: !loading && ok };
 }

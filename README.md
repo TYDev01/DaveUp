@@ -151,7 +151,7 @@ cp apps/web/.env.example apps/web/.env.local
 | `PORT` | `4000` | API port |
 | `OWNER_DATABASE_URL` | `postgres://daveup_owner:daveup_owner_dev@localhost:5434/daveup` | Required in production. Migrations, sign-in, church lookup. Bypasses RLS. |
 | `APP_DATABASE_URL` | `postgres://daveup_app:daveup_app_dev@localhost:5434/daveup` | Required in production. All church-scoped requests. Subject to RLS. |
-| `AUTH_SECRET` | `local-dev-secret-not-for-production` | Required in production. Hashes sign-in codes and session tokens. |
+| `AUTH_SECRET` | `local-dev-secret-not-for-production` | Required in production. Hashes sign-in codes and session tokens, and encrypts two-factor keys. Don't change it without reading [Two-factor sign-in](#two-factor-sign-in-migration-0044). |
 | `SESSION_DAYS` | `30` | Session lifetime |
 | `BREVO_API_KEY` | (unset) | Brevo transactional email. Production needs Brevo or an SMTP server. Without either, development prints emails (and sign-in codes) in the API terminal. |
 | `EMAIL_FROM` | `no-reply@daveup.local` | Required in production. Must be a sender verified in Brevo. |
@@ -169,6 +169,7 @@ cp apps/web/.env.example apps/web/.env.local
 | `ALLOW_PHONE_ONLY_SIGNIN` | (unset) | Must be `true` to run production without sign-in codes |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | (unset) | Sign in with Google. Set both or neither. See [Sign-in modes](#sign-in-modes). |
 | `SUPER_ADMIN_EMAILS` | (unset) | Comma-separated emails of DaveUp staff. A person whose **verified** email is listed can open the staff console. See [DaveUp staff console](#daveup-staff-console). |
+| `STAFF_TWO_FACTOR` | (unset) | `required`: DaveUp staff must turn on [two-factor sign-in](#two-factor-sign-in-migration-0044) before the staff console opens. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | (unset) | Push notifications to phones and browsers. Off until both are set. See [Install as an app and push notifications](#install-as-an-app-and-push-notifications). |
 | `VAPID_SUBJECT` | `APP_URL` (if https), else `mailto:support@daveup.app` | A contact for the push services: an `https://` address or `mailto:`. |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | (unset) | Audio and video calls. Calls are off (buttons hidden) until all three are set. See [Calls](#calls). |
@@ -454,6 +455,18 @@ The same organizations can sell their own courses and Library items, paid into t
 - **Protecting buyers:** something with current buyers can't be deleted or unpublished (`HAS_BUYERS`). Close or archive the course, or take the Library item off sale (`PUT /resources/:id/off-sale`), which hides it from everyone but its buyers.
 - **When the plan or verification ends,** nothing new can be bought. Buyers keep what they have, and paid items stay locked to everyone else.
 
+### Two-factor sign-in (migration 0044)
+
+Anyone can add a second step to their sign-in at `/account/two-factor`: a 6-digit code from an authenticator app (TOTP, RFC 6238), after the email code, phone or Google. Recovery codes (10, each works once) replace a lost phone.
+
+- **Signing in:** the first step opens a session marked `pending` for 10 minutes. It can do nothing but `POST /auth/two-factor`, which swaps it for a new, full session. Sign-in answers with `twoFactor: true` when this step is needed.
+- **Turning it on** signs out the person's other devices. New recovery codes and turning it off need a code. People are emailed when it is turned on or off, when a recovery code is used, and after 10 wrong codes.
+- **Wrong codes:** 10 in 15 minutes for each person, on all devices together. Recovery codes still work after that, so nobody can lock someone out.
+- **For administrators:** an organization can require it (`PUT /admin/two-factor`, in Settings, by an administrator who has it on). An administrator without it is treated as a member until they turn it on, and it can't be turned off while it is required.
+- **For DaveUp staff:** set `STAFF_TWO_FACTOR=required`. Staff without it can't use the staff console until they turn it on.
+- **Locked out** (no phone and no recovery codes): staff with account access reset it in People & staff after checking who the person is. The reason is in the audit log, and the person is signed out everywhere and emailed. Only a Super Admin can reset a Super Admin.
+- **`AUTH_SECRET` encrypts the app keys.** Changing it breaks everyone's authenticator and recovery codes, so clear the `two_factor` table when you do.
+
 ### Your data: download and delete (migration 0043)
 
 Anyone signed in can do both at `/account/data` (from Account settings, Tools or the console's Settings), also with no organization.
@@ -636,7 +649,8 @@ All routes return JSON. Errors look like `{ "error": { "code": "...", "message":
 | Area | Routes |
 |---|---|
 | Health | `GET /health`, `GET /ready` |
-| Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/logout` |
+| Auth | `GET /auth/methods`, `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/phone`, `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/two-factor`, `POST /auth/logout` |
+| Two-factor | `GET /me/two-factor`, `POST /me/two-factor/{setup,enable,recovery-codes,disable}`, `GET/PUT /admin/two-factor`, `POST /staff/people/:id/two-factor/reset` |
 | Me and church | `GET/PATCH /me` (name, `notifyEmail`), `POST /me/email/request`, `POST /me/email/verify`, `PATCH /me/participation`, `POST /churches`, `GET /church`, `GET /churches/lookup?code=`, `POST /churches/join`, `GET /members/search?q=` |
 | Your data | `GET /me/data`, `GET /me/export`, `POST /me/deletion/code`, `POST/DELETE /me/deletion` |
 | Disciplers | `POST /discipler-status/request`, `GET /disciplers` |
@@ -677,7 +691,7 @@ Request schemas and response types live in `packages/shared/src/domain.ts`, `pla
 | `/disciplers`, `/invite`, `/discipler-request` | Choose a discipler, invite someone, ask for discipler status |
 | `/relationships/[id]` | Request, baseline, then the Results, Growth plan and Meetings tabs (`#plan`, `#meetings`) |
 | `/assessments`, `/assessments/[id]` | Assessments hub and the question flow |
-| `/account`, `/account/data` | Account settings; download your data or delete your account |
+| `/account`, `/account/data`, `/account/two-factor` | Account settings; download your data or delete your account; two-factor sign-in |
 | `/messages`, `/messages/[id]`, `/messages/[id]/thread/[messageId]` | Spaces: the list beside the open conversation or thread (phones show one at a time) |
 | `/messages/spaces/[id]`, `/messages/channels/[id]`, `/messages/browse` | A space's home (with `/requests` for leaders), a channel's topics, and spaces to join |
 | `/messages/meetings`, `/messages/check-ins`, `/messages/search`, `/messages/files`, `/messages/saved`, `/messages/drafts`, `/messages/archived` | Meetings, check-ins, search, files, saved messages, drafts and scheduled, archived |
@@ -714,7 +728,7 @@ Checked against the code in December 2026.
 - **Before real users:** set `BREVO_API_KEY` and a verified `EMAIL_FROM`. SMS codes for phone sign-in still need a Termii account.
 - **AI features:** plan drafts, meeting preparation and summaries, and the meeting recording pipeline.
 - **Notifications:** email digests of unread messages.
-- **Church console:** member import, an audit log screen for the organization (the staff console has one), two-factor sign-in for admins, and departments as structures in the console (today a department is a Space).
+- **Church console:** member import, an audit log screen for the organization (the staff console has one), and departments as structures in the console (today a department is a Space).
 - **Other member features:** family circle, stories and Storehouse. (Journal sermon notes, Academy courses, the Bible reader and Support are built.)
 - **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.

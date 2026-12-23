@@ -353,6 +353,8 @@ export interface StaffPersonDto {
   superAdminFromConfig: boolean;
   /** Their staff role; null for people who are not staff. */
   staffRole: { id: string | null; name: string } | null;
+  /** Two-factor sign-in is on. */
+  twoFactor: boolean;
 }
 
 export interface StaffAuditDto {

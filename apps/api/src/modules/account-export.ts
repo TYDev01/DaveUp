@@ -169,7 +169,8 @@ const sections = (me: string): Section[] => [
   {
     file: "security", title: "Sign-ins, devices and blocked people", about: "Where you are signed in, and important actions on your account.",
     rows: sql`select x.* from (
-        select 'Signed in' as what, null::text as detail, created_at as at, coalesce(revoked_at, expires_at) as ended_at from session where person_id = ${me}
+        select 'Signed in' as what, null::text as detail, created_at as at, coalesce(revoked_at, expires_at) as ended_at from session where person_id = ${me} and not pending
+        union all select 'Two-factor sign-in turned on', null, enabled_at, null from two_factor where person_id = ${me} and enabled_at is not null
         union all select 'Notifications turned on', user_agent, created_at, null from push_subscription where person_id = ${me}
         union all select 'Blocked', p.full_name, b.created_at, null from person_block b join person p on p.id = b.blocked_id where b.blocker_id = ${me}
         union all select 'Action', action, created_at, null from audit_log where actor_id = ${me}) x order by x.at`,

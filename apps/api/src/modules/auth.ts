@@ -3,7 +3,7 @@
 // alternative (with SMS codes once a provider is configured).
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { sql } from "kysely";
-import { EmailRequestSchema, EmailVerifySchema, OtpRequestSchema, OtpVerifySchema, type AuthMethodsDto } from "@daveup/shared";
+import { EmailRequestSchema, EmailVerifySchema, OtpRequestSchema, OtpVerifySchema, type AuthMethodsDto, type SignedInDto } from "@daveup/shared";
 import { config } from "../config";
 import { ownerDb, type Tx } from "../db/pool";
 import { consumeCode, issueCode, type Purpose } from "../lib/codes";
@@ -17,12 +17,17 @@ import { clearSessionCookie, requireAuth, setSessionCookie } from "../lib/contex
 
 type Who = { id: string; full_name: string | null };
 
+/** How long someone has to enter the second code. */
+const SECOND_STEP_MS = 10 * 60_000;
+
+/** Sign in. With two-factor on, the session can only be used to enter the second code. */
 async function openSession(tx: Tx, person: Who, isNew: boolean, token: string) {
+  const twoFactor = !!(await tx.selectFrom("two_factor").select("person_id").where("person_id", "=", person.id).where("enabled_at", "is not", null).executeTakeFirst());
   await tx
     .insertInto("session")
-    .values({ person_id: person.id, token_hash: hmac(token), expires_at: new Date(Date.now() + config.sessionDays * 86_400_000) })
+    .values({ person_id: person.id, token_hash: hmac(token), pending: twoFactor, expires_at: new Date(Date.now() + (twoFactor ? SECOND_STEP_MS : config.sessionDays * 86_400_000)) })
     .execute();
-  return { personId: person.id, isNew, needsProfile: !person.full_name };
+  return { personId: person.id, isNew, needsProfile: !person.full_name, twoFactor };
 }
 
 /** Find or create the person for a phone number. */
@@ -94,7 +99,7 @@ function unpackFlow(value: string | undefined): { state: string; verifier: strin
 const googleFailed = (reply: FastifyReply, why: "cancelled" | "expired" | "unverified" | "failed" | "off") =>
   reply.redirect(`${config.appUrl}/signin?google=${why}`, 303);
 
-function finishSignIn(reply: FastifyReply, token: string, result: Awaited<ReturnType<typeof openSession>>) {
+function finishSignIn(reply: FastifyReply, token: string, result: Awaited<ReturnType<typeof openSession>>): SignedInDto {
   setSessionCookie(reply, token);
   // The token is also returned for the mobile app, which stores it in secure storage.
   return { ...result, token };
@@ -176,13 +181,13 @@ export async function authRoutes(app: FastifyInstance) {
     }
     if (!profile.emailVerified) return googleFailed(reply, "unverified");
     const token = newSessionToken();
-    await ownerDb.transaction().execute(async (tx) => {
+    const { twoFactor } = await ownerDb.transaction().execute(async (tx) => {
       const { person, isNew } = await personForGoogle(tx, profile);
       if (flow.terms) await tx.updateTable("person").set({ terms_accepted_at: sql<Date>`coalesce(terms_accepted_at, now())` }).where("id", "=", person.id).execute();
       return openSession(tx, person, isNew, token);
     });
     setSessionCookie(reply, token);
-    return reply.redirect(`${config.appUrl}/start?signedin=1`, 303);
+    return reply.redirect(`${config.appUrl}${twoFactor ? "/signin?step=2" : "/start?signedin=1"}`, 303);
   });
 
   // ---- Email (primary) ----

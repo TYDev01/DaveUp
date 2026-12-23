@@ -9,7 +9,7 @@ import { useStaffGuard } from "@/lib/session";
 
 type Roles = StaffRoleDto[] | null;
 
-function PersonRow({ p, meId, roles, mine, busy, onRole }: { p: StaffPersonDto; meId: string; roles: Roles; mine: string[]; busy: boolean; onRole: (p: StaffPersonDto, roleId: string | null) => void }) {
+function PersonRow({ p, meId, roles, mine, busy, onRole, onReset }: { p: StaffPersonDto; meId: string; roles: Roles; mine: string[]; busy: boolean; onRole: (p: StaffPersonDto, roleId: string | null) => void; onReset: ((p: StaffPersonDto) => void) | null }) {
   const within = (perms: string[]) => perms.every((x) => mine.includes(x));
   const current = roles?.find((r) => r.id === p.staffRole?.id);
   // A role manager can only move people whose access, and only to roles whose access, they hold themselves.
@@ -23,6 +23,7 @@ function PersonRow({ p, meId, roles, mine, busy, onRole }: { p: StaffPersonDto; 
           <p className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-ink">
             {p.fullName ?? "No name yet"}
             {p.staffRole && <Pill tone="green">{p.staffRole.name}</Pill>}
+            {p.twoFactor && <Pill>Two-factor on</Pill>}
           </p>
           <p className="truncate text-[14px] text-ink-muted">
             {[p.email ? `${p.email}${p.emailVerified ? "" : " (unverified)"}` : null, p.phone ? formatPhone(p.phone) : null].filter(Boolean).join(" · ")}
@@ -30,6 +31,11 @@ function PersonRow({ p, meId, roles, mine, busy, onRole }: { p: StaffPersonDto; 
           <p className="text-[13px] text-ink-muted">
             {p.church ? `${p.church.name}${p.church.isAdmin ? " · Administrator" : ""}` : "Not in an organization"} · joined {fmtDate(p.createdAt)}
           </p>
+          {onReset && p.twoFactor && p.personId !== meId && (
+            <button disabled={busy} onClick={() => onReset(p)} className="mt-1 text-[13px] font-semibold text-brand hover:underline disabled:opacity-50">
+              Reset two-factor sign-in
+            </button>
+          )}
         </div>
       </div>
       {p.personId !== meId && p.superAdminFromConfig ? (
@@ -83,7 +89,15 @@ export default function StaffPeople() {
       await Promise.all([people.reload(), staff.reload(), roles.reload()]);
     });
   };
-  const rowProps = { meId: me.person.id, roles: canRoles ? (roles.data ?? null) : null, mine, busy, onRole };
+  const onReset = (p: StaffPersonDto) => {
+    const reason = prompt(`Only for someone locked out. ${p.fullName ?? p.email ?? "This person"} will be signed out everywhere and told by email.\n\nHow did you check who they are?`)?.trim();
+    if (!reason) return;
+    void run(async () => {
+      await api(`/staff/people/${p.personId}/two-factor/reset`, { method: "POST", body: { reason } });
+      await Promise.all([people.reload(), staff.reload()]);
+    });
+  };
+  const rowProps = { meId: me.person.id, roles: canRoles ? (roles.data ?? null) : null, mine, busy, onRole, onReset: staffCan(me.person.staff, "acct") ? onReset : null };
 
   return (
     <StaffScreen>

@@ -15,14 +15,19 @@ function qrModules(text: string): boolean[][] {
   return Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => qr.isDark(r, c)));
 }
 
-function QrSvg({ grid, size }: { grid: boolean[][]; size: number }) {
+/** Any text as a QR code, drawn here: nothing is sent anywhere. */
+export function QrCode({ text, size, label }: { text: string; size: number; label: string }) {
+  return <QrSvg grid={qrModules(text)} size={size} label={label} />;
+}
+
+function QrSvg({ grid, size, label = "QR code to join" }: { grid: boolean[][]; size: number; label?: string }) {
   const n = grid.length;
   const quiet = 4;
   const total = n + quiet * 2;
   let d = "";
   grid.forEach((row, r) => row.forEach((dark, c) => dark && (d += `M${c + quiet} ${r + quiet}h1v1h-1z`)));
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${total} ${total}`} shapeRendering="crispEdges" role="img" aria-label="QR code to join">
+    <svg width={size} height={size} viewBox={`0 0 ${total} ${total}`} shapeRendering="crispEdges" role="img" aria-label={label}>
       <rect width={total} height={total} fill="#fff" />
       <path d={d} fill="#0F1F4D" />
     </svg>

@@ -23,7 +23,7 @@ import {
   staffCan,
 } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
-import { currentMembership, requireAuth, staffAccess } from "../lib/context";
+import { currentMembership, requireAuth, activeStaff } from "../lib/context";
 import { assertStorage, UPLOAD_HOLD_MS, warnStorage } from "../lib/limits";
 import { AppError, badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { LocalStorage, contentDisposition, getStorage, isInlineSafe, isS3 } from "../lib/storage";
@@ -51,7 +51,7 @@ export interface Viewer {
  */
 export async function viewer(req: FastifyRequest, open = false): Promise<Viewer> {
   const { personId, activeChurchId, personal } = requireAuth(req);
-  const [m, staff] = await Promise.all([currentMembership(personId, activeChurchId, personal), staffAccess(personId).then((a) => staffCan(a, "learn"))]);
+  const [m, staff] = await Promise.all([currentMembership(personId, activeChurchId, personal), activeStaff(personId).then((a) => staffCan(a, "learn"))]);
   const member = m && m.status === "approved" && m.churchStatus !== "suspended" ? m : null;
   if (!member && !staff && !open) throw forbidden("Join your organization first");
   const teaches = member ? await ownerDb.selectFrom("church_instructor").select("person_id").where("church_id", "=", member.churchId).where("person_id", "=", personId).executeTakeFirst() : null;

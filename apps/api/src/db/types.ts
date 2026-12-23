@@ -66,6 +66,8 @@ export interface SessionTable {
   active_church_id: string | null;
   /** "Personal use": this session looks at no organization. */
   personal: Generated<boolean>;
+  /** Waiting for the second code (migration 0044): not signed in yet. */
+  pending: Generated<boolean>;
 }
 
 export interface ChurchTable {
@@ -91,6 +93,8 @@ export interface ChurchTable {
   heard_about_detail: string | null;
   heard_about_at: NullableTimestamp;
   created_at: Timestamp;
+  /** Administrators need two-factor sign-in (migration 0044). */
+  admin_two_factor: Generated<boolean>;
 }
 
 export interface PageViewTable {
@@ -900,6 +904,23 @@ export interface AccountDeletionTable {
   reminded_at: NullableTimestamp;
 }
 
+/** An authenticator app (migration 0044). */
+export interface TwoFactorTable {
+  person_id: string;
+  secret: string;
+  enabled_at: NullableTimestamp;
+  last_step: Generated<string>;
+  failed: Generated<number>;
+  failed_from: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface TwoFactorRecoveryTable {
+  person_id: string;
+  code_hash: string;
+  used_at: NullableTimestamp;
+}
+
 export interface PersonBlockTable {
   blocker_id: string;
   blocked_id: string;
@@ -1541,6 +1562,8 @@ export interface DB {
   message_guide: MessageGuideTable;
   person_block: PersonBlockTable;
   account_deletion: AccountDeletionTable;
+  two_factor: TwoFactorTable;
+  two_factor_recovery: TwoFactorRecoveryTable;
   coupon: CouponTable;
   coupon_redemption: CouponRedemptionTable;
   sales_lead: SalesLeadTable;

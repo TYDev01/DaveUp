@@ -19,7 +19,7 @@ import { ownerDb, withTenant } from "../db/pool";
 import { feesToJoin } from "../lib/access-fee";
 import { audit } from "../lib/audit";
 import { newJoinCode } from "../lib/crypto";
-import { currentMembership, memberships, requireAdmin, requireAuth, requireMember, staffAccess } from "../lib/context";
+import { currentMembership, memberships, requireAdmin, requireAuth, requireMember, staffAccess, staffLocked, hasTwoFactor } from "../lib/context";
 import { badRequest, conflict, isUniqueViolation, notFound, parse } from "../lib/errors";
 import { sql } from "kysely";
 import { consumeCode, issueCode } from "../lib/codes";
@@ -33,6 +33,7 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
   const deletion = await ownerDb.selectFrom("account_deletion").select("due_at").where("person_id", "=", personId).executeTakeFirst();
   const all = await memberships(personId);
   const staff = await staffAccess(personId);
+  const locked = !!staff && (await staffLocked(personId));
   const m = await currentMembership(personId, activeChurchId, personal);
   // For the organization switcher: each organization's plan, and where this person is an approved discipler.
   const churchIds = all.map((x) => x.churchId);
@@ -65,6 +66,7 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
     disciplerStatus = ds?.status ?? null;
   }
   return {
+    twoFactorNeeded: m?.status === "approved" && m.needsTwoFactor ? all.find((x) => x.churchId === m.churchId)!.churchName : locked ? "DaveUp" : null,
     person: {
       id: person.id,
       fullName: person.full_name,
@@ -72,8 +74,8 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
       email: person.email,
       emailVerified: !!person.email_verified_at,
       notifyEmail: person.notify_email,
-      isSuperAdmin: !!staff?.superAdmin,
-      staff: staff ? { roleId: staff.roleId, roleName: staff.roleName, permissions: staff.permissions, superAdmin: staff.superAdmin } : null,
+      isSuperAdmin: !!staff?.superAdmin && !locked,
+      staff: staff ? { roleId: staff.roleId, roleName: staff.roleName, permissions: locked ? [] : staff.permissions, superAdmin: staff.superAdmin && !locked } : null,
       avatarVersion: await avatarVersionOf(personId),
       birthday: person.birth_month && person.birth_day ? { month: person.birth_month, day: person.birth_day } : null,
       birthdayVisible: person.birthday_visible,
@@ -81,6 +83,7 @@ async function loadMe(personId: string, activeChurchId: string | null, personal 
       preferredName: person.preferred_name,
       title: person.title,
       deletionDueAt: deletion?.due_at.toISOString() ?? null,
+      twoFactor: await hasTwoFactor(personId),
     },
     membership,
     disciplerStatus,

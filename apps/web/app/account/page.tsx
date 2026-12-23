@@ -161,6 +161,7 @@ function AccountBody({ me }: { me: MeDto }) {
       <Blocked />
       <Card className="mb-4">
         <div className="divide-y divide-surface-line">
+          <Row href="/account/two-factor" title="Two-factor sign-in" sub={me.person.twoFactor ? "On" : "Off. Add a second step when you sign in"} />
           <Row href="/account/data" title="Your data" sub="Download a copy, or delete your account" />
           <Row href="/privacy" title="Privacy Policy" sub="How your data is used" />
           <Row href="/terms" title="Terms and Conditions" sub="Using DaveUp" />

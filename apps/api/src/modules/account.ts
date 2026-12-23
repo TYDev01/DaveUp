@@ -323,6 +323,7 @@ const ONLY_THEIRS: [table: string, column: string][] = [
   ["push_outbox", "person_id"],
   ["push_subscription", "person_id"],
   ["session", "person_id"],
+  ["two_factor", "person_id"],
   ["person_avatar", "person_id"],
   ["person_presence", "person_id"],
 ];

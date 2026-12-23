@@ -41,7 +41,7 @@ import {
 } from "@daveup/shared";
 import { ownerDb } from "../db/pool";
 import { audit } from "../lib/audit";
-import { requireAuth, requireStaff, staffAccess } from "../lib/context";
+import { requireAuth, requireStaff, activeStaff } from "../lib/context";
 import { badRequest, conflict, forbidden, notFound, parse } from "../lib/errors";
 import { notify } from "../lib/notify";
 
@@ -79,7 +79,7 @@ function search(q: string | undefined, text: RawBuilder<unknown>) {
 }
 
 async function flags(personId: string) {
-  const staff = await staffAccess(personId);
+  const staff = await activeStaff(personId);
   return { staff, answerAsStaff: staffCan(staff, "tickets", "mod"), mod: staffCan(staff, "mod"), ideas: staffCan(staff, "ideas") };
 }
 

@@ -2,15 +2,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { AuthMethodsDto, MeDto } from "@daveup/shared";
+import type { AuthMethodsDto, MeDto, SignedInDto } from "@daveup/shared";
 import { AuthScreen, Button, ErrorText, Field, H1, LinkButton, Loading, TopBar, inputClass } from "@/components/ui";
-import { api, useAction, useApi } from "@/lib/api";
+import { api, ApiError, useAction, useApi } from "@/lib/api";
 import { afterSignIn, useSession } from "@/lib/session";
 import { takeJoinRedirect } from "./OrgSwitcher";
 import { TermsCheckbox } from "./TermsCheckbox";
 
 type Mode = "signin" | "signup";
-type Stage = "enter" | "code";
+type Stage = "enter" | "code" | "second";
 
 const MUST_AGREE = "Tick the box to agree to the Terms and Conditions and Privacy Policy";
 
@@ -69,6 +69,54 @@ function GoogleButton({ label, href, blocked }: { label: string; href: string; b
   );
 }
 
+/** The second step: a code from the authenticator app, or a recovery code. */
+function SecondStep({ onDone, onStartOver }: { onDone: (r: SignedInDto) => Promise<void>; onStartOver: (why?: string) => void }) {
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
+  const { busy, error, setError, run } = useAction();
+  const send = () =>
+    run(async () => {
+      try {
+        await onDone(await api<SignedInDto>("/auth/two-factor", { method: "POST", body: { code } }));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return onStartOver(e.message);
+        throw e;
+      }
+    });
+  const enough = code.replace(/[^a-z0-9]/gi, "").length >= (recovery ? 10 : 6);
+  return (
+    <AuthScreen>
+      <form onSubmit={(e) => (e.preventDefault(), void send())}>
+        <H1 sub={recovery ? "Enter one of the recovery codes you saved. Each works once." : "Open your authenticator app and enter the code it shows for DaveUp."}>{recovery ? "Use a recovery code" : "One more step"}</H1>
+        <Field label={recovery ? "Recovery code" : "6-digit code"}>
+          <input
+            key={String(recovery)}
+            className={`${inputClass} text-center text-[24px] ${recovery ? "tracking-[0.1em]" : "tracking-[0.5em]"}`}
+            inputMode={recovery ? "text" : "numeric"}
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            maxLength={recovery ? 14 : 6}
+            value={code}
+            onChange={(e) => setCode(recovery ? e.target.value : e.target.value.replace(/\D/g, ""))}
+            autoFocus
+          />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button type="submit" disabled={busy || !enough}>
+          {busy ? "Checking…" : "Sign in"}
+        </Button>
+        <Button type="button" variant="ghost" className="mt-2" disabled={busy} onClick={() => (setCode(""), setError(null), setRecovery(!recovery))}>
+          {recovery ? "Use my authenticator app" : "I don't have my phone"}
+        </Button>
+        <Button type="button" variant="ghost" className="mt-1" disabled={busy} onClick={() => onStartOver()}>
+          Start again
+        </Button>
+        {recovery && <p className="mt-4 text-center text-[14px] text-ink-muted">Lost your recovery codes too? Write to support@daveup.app.</p>}
+      </form>
+    </AuthScreen>
+  );
+}
+
 /**
  * Sign in and sign up. Both use a 6-digit code sent by email (no password),
  * or Google when it is set up. Sign-up also asks for your name, so the next
@@ -88,14 +136,19 @@ export function AuthFlow({ mode }: { mode: Mode }) {
   const [googleProblem, setGoogleProblem] = useState<string | null>(null);
   useEffect(() => {
     const why = new URLSearchParams(window.location.search).get("google");
+    // Google signed them in, and a second code is needed.
+    if (new URLSearchParams(window.location.search).get("step") === "2") setStage("second");
     if (why) setGoogleProblem(GOOGLE_PROBLEM[why] ?? GOOGLE_PROBLEM.failed!);
   }, []);
 
   if (methods.loading) return <Loading />;
   const signup = mode === "signup";
 
-  type SignedIn = { isNew: boolean; needsProfile: boolean };
-  const goOn = async (r: SignedIn) => {
+  const goOn = async (r: SignedInDto) => {
+    if (r.twoFactor) {
+      setCode("");
+      return setStage("second");
+    }
     // Save the name given on the sign-up form (an existing account keeps its name).
     // and record that the Terms and Privacy Policy were agreed to.
     if (signup) {
@@ -125,8 +178,19 @@ export function AuthFlow({ mode }: { mode: Mode }) {
 
   const verify = () =>
     run(async () => {
-      await goOn(await api<SignedIn>("/auth/email/verify", { method: "POST", body: { email, code } }));
+      await goOn(await api<SignedInDto>("/auth/email/verify", { method: "POST", body: { email, code } }));
     });
+
+  if (stage === "second")
+    return (
+      <SecondStep
+        onDone={goOn}
+        onStartOver={(why) => {
+          startOver();
+          if (why) setError(why);
+        }}
+      />
+    );
 
   if (stage === "code") {
     const where = email.trim().toLowerCase();

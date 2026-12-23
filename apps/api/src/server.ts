@@ -27,6 +27,7 @@ import { presenceRoutes } from "./modules/presence";
 import { celebrationRoutes } from "./modules/celebrations";
 import { fileRoutes } from "./modules/files";
 import { callRoutes } from "./modules/calls";
+import { twoFactorRoutes } from "./modules/two-factor";
 import { staffRoutes } from "./modules/staff";
 import { supportRoutes } from "./modules/support";
 import { analyticsRoutes } from "./modules/analytics";
@@ -71,6 +72,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   // Small frames only: the browser sends typing and ping events, nothing else.
   await app.register(websocket, { options: { maxPayload: 4096 } });
   app.decorateRequest("auth", null);
+  app.decorateRequest("halfAuth", null);
   app.addHook("onRequest", resolveAuth);
 
   app.setErrorHandler((err, req, reply) => {
@@ -97,6 +99,7 @@ export async function buildServer(): Promise<FastifyInstance> {
   });
 
   await app.register(authRoutes);
+  await app.register(twoFactorRoutes);
   await app.register(churchRoutes);
   await app.register(accountRoutes);
   await app.register(disciplerRoutes);
