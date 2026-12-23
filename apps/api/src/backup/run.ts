@@ -1,5 +1,5 @@
 // npm run backup: one backup, then stop. Railway starts it every night
-// (infra/backup/railway.json). What happened is written to backup_run, which
+// (README, "Backups"). What happened is written to backup_run, which
 // the staff console shows and the API watches (lib/backups.ts).
 import { backUp } from "./backup";
 import { withClient } from "./postgres";
