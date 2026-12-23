@@ -16,6 +16,7 @@ Churches register on DaveUp and approve their own members and disciplers. Each c
 - [Configuration](#configuration)
 - [Sign-in modes](#sign-in-modes)
 - [Database](#database)
+- [Backups](#backups)
 - [Testing](#testing)
 - [What is built](#what-is-built)
 - [Spaces, calls and files](#spaces-calls-and-files)
@@ -59,6 +60,7 @@ daveup/
 │  │  │  │  ├─ migrate.ts       Migration runner
 │  │  │  │  ├─ pool.ts          Owner and app connections, withTenant()
 │  │  │  │  └─ types.ts         Kysely table types
+│  │  │  ├─ backup/             The nightly backup, and restoring one
 │  │  │  ├─ lib/                Auth context, crypto, OTP senders, audit, errors
 │  │  │  └─ modules/            auth, church, disciplers (incl. admin), relationships,
 │  │  │                         assessments, cycles, plans, meetings
@@ -71,6 +73,8 @@ daveup/
 │  └─ shared/                   Domain rules shared by every client
 │     └─ src/                   areas, questions, scoring, cycle, plans, domain, api-types
 ├─ infra/postgres/init/         Creates the app role and the test database (first boot only)
+├─ infra/backup/                Image and Railway settings of the backup service
+├─ .github/workflows/           Automatic checks on every pull request
 ├─ docker-compose.yml           Local Postgres
 └─ tsconfig.base.json
 ```
@@ -239,6 +243,57 @@ node node_modules/tsx/dist/cli.mjs apps/api/src/db/migrate.ts --reset   # drop a
 | `0003_church_proposals.sql` | Church-suggested pairings: `initiated_by = 'church'`, plus each person's acceptance |
 | `0004_email_and_notifications.sql` | Email sign-in (phone optional, verified unique email), email codes, and the `notification` outbox |
 
+## Backups
+
+A service of its own copies the whole database every night at 02:00 Lagos time (migration 0047). Each run:
+
+1. copies the database at one moment in time, without stopping anyone from using DaveUp
+2. restores the copy into a throwaway Postgres and compares every table's row count, so a backup that can't be restored is noticed that night
+3. encrypts it with a public key ([age](https://age-encryption.org)), uploads it, and checks its size
+4. deletes old backups: every one is kept for 14 days, then one a week, up to 35 days
+
+The service can lock backups but not open them. Only the private key can, and it is never on a server. A copy that fails the test restore is still kept, with `-unchecked` in its name, and nothing old is deleted that night.
+
+Each run is a row in `backup_run`. The staff overview shows the last good one. Staff who can manage roles are told once a day, by email and in Activity, when there has been none for 36 hours. This starts after the first run.
+
+**Not covered:** files in the shared files bucket. Turn on versioning at the storage provider if it has it.
+
+### Setting it up
+
+1. Run `npm run backup:key -w @daveup/api`. It prints two keys and saves neither. Keep `BACKUP_PRIVATE_KEY` in a password manager and on paper. **Without it no backup can be opened.**
+2. Make a private bucket only for backups, best with a different provider or account from the shared files. Give it an access key that opens nothing else.
+3. In the Railway project, add a service from this repository. Leave the root directory empty and set its config file to `/infra/backup/railway.json`, which holds the image and the schedule.
+4. Set these variables on it:
+
+| Variable | Notes |
+|---|---|
+| `OWNER_DATABASE_URL` | The same as the API's |
+| `BACKUP_PUBLIC_KEY` | From step 1 |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | The bucket from step 2. The region is `auto` unless set. The shared files bucket is refused. |
+| `BACKUP_DIR` | Instead of a bucket: a folder, for trying it on your computer |
+
+5. Run it once from Railway, then look for **Last backup** on the staff overview.
+
+One backup can be at most 5 GB after compression.
+
+### Restoring
+
+Restore into a **new, empty** database. The command refuses any other and never overwrites. Do it from a trusted computer, and practise it once before you need it.
+
+```sh
+docker build -f infra/backup/Dockerfile -t daveup-backup .
+# restore.env holds the BACKUP_S3_ settings, BACKUP_PRIVATE_KEY, RESTORE_DATABASE_URL (the
+# empty database) and APP_DATABASE_URL (its password is given to the new daveup_app role).
+# Never commit it, and delete it afterwards.
+docker run --rm --env-file restore.env daveup-backup npm run --silent backup:restore -- list
+docker run --rm --env-file restore.env daveup-backup npm run --silent backup:restore -- latest
+```
+
+Then point the API's `OWNER_DATABASE_URL` and `APP_DATABASE_URL` at the new database and restart it. Everything since that backup is lost, so afterwards:
+
+- delete again any account that was deleted after the backup was made, because it is back
+- compare payments with Paystack for the missing hours
+
 ## Testing
 
 ```sh
@@ -253,6 +308,21 @@ npm run typecheck   # all workspaces
   - row-level security between churches
   - monthly checks, growth plans and meetings
 - **Test data:** the tests create their own data in `daveup_test` only. The development database never receives sample data.
+- **Backup tests** need Postgres's own programs (`pg_dump`, `initdb`) on the computer.
+
+### Automatic checks
+
+GitHub runs `.github/workflows/checks.yml` on every pull request and on `main`. It uses no secrets.
+
+| Check | What it does |
+|---|---|
+| Types and shared tests | `npm run typecheck` and the shared unit tests |
+| Web build | A production build of the web app |
+| API tests (1 to 4 of 4) | The API tests, in four parts at the same time |
+| Migrations only added | Fails if a migration already on `main` was edited, renamed or deleted, or if two share a number (`infra/check-migrations.sh`) |
+| Backup and restore | Builds the backup image, backs up a real database and restores it (`infra/backup/try.sh`) |
+
+Merging to `main` puts DaveUp live, so an administrator of the repository should require these checks: Settings → Branches → protect `main` → Require status checks to pass.
 
 ## What is built
 
@@ -511,7 +581,7 @@ A Network puts several organizations under one owner with one pool of leader sea
 
 The staff console (`/staff`) is for DaveUp's own team, not churches.
 
-- **Overview:** churches by status, people, members, cells, and messages, calls and storage used.
+- **Overview:** churches by status, people, members, cells, messages, calls and storage used, and when the last good [backup](#backups) was made.
 - **Churches:** search and filter. Verify a new church, suspend it (a reason is required), or reinstate it. A suspended church's members see "Access paused" and the API refuses their requests; nothing is deleted. The church's administrators are emailed on verify, suspend and reinstate. Change the plan.
 - **People & staff:** find anyone by name, email or phone, and choose each staff member's role (or "Not staff"). Staff need a verified email.
 - **Roles:** the built-in roles and any custom roles, with what each one allows.
@@ -747,14 +817,14 @@ Checked against the code in December 2026.
 - **Other member features:** family circle, stories and Storehouse. (Journal sermon notes, Academy courses, the Bible reader and Support are built.)
 - **DaveUp staff console:** disputes, billing operations beyond changing an organization's plan, sponsored items, music playlists, and a "view as another role" switch. Announcements can't target a country yet (organizations have no country field), and approvers aren't emailed when one is waiting.
 - **Mobile app:** Expo.
-- **Infrastructure:** CI, backups and monitoring.
+- **Infrastructure:** monitoring, and backups of shared files (the database is [backed up](#backups)).
 
 ## Conventions
 
 - **No sample data:** no seed scripts, demo churches or fake codes. Data enters only through real flows, and the tests use their own database.
 - **Shared rules live in `@daveup/shared`:** the API and every client use the same question bank, scoring, schemas and types.
 - **Not found and not yours look the same:** routes return 404 rather than 403 for someone else's records, so IDs can't be probed.
-- **Additive migrations:** never edit an applied migration; add a new numbered file.
+- **Additive migrations:** never edit an applied migration; add a new numbered file. The [automatic checks](#automatic-checks) refuse a change to an old one.
 - **Wording from the PRD:** scores are framed as development indicators, never grades or rankings. Template suggestions are labelled "for review".
 
 ## Troubleshooting

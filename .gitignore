@@ -3,6 +3,8 @@ dist/
 .next/
 .env
 .env.local
+# Settings for restoring a backup: holds the private key
+restore.env
 *.tsbuildinfo
 .DS_Store
 coverage/

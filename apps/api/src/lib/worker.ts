@@ -1,7 +1,8 @@
 // Work that runs by the clock: messages sent later, meetings that repeat, meeting reminders,
 // greetings on the day, push alerts for critical announcements, opening and
 // reminding about monthly checks, the weekly leader brief, invitations to join
-// an organization, and deleting the accounts whose waiting period is over. Each job is safe to run on several instances.
+// an organization, deleting the accounts whose waiting period is over, and noticing late backups. Each job is safe to run on several instances.
+import { watchBackups } from "./backups";
 import { deleteDue } from "../modules/account";
 import { pushDueAnnouncements } from "../modules/announcements";
 import { greetToday } from "../modules/celebrations";
@@ -33,6 +34,7 @@ export function startClockWorker(intervalMs = 15_000): () => Promise<void> {
       await every(10 * 60_000, "monthly checks", remindChecks);
       await every(10 * 60_000, "leader brief", sendBriefs);
       await every(10 * 60_000, "account deletions", deleteDue);
+      await every(60 * 60_000, "late backups", watchBackups);
       await every(6 * 3_600_000, "old invitations", clearOldInvites);
     })().finally(() => (running = null));
   };

@@ -1,0 +1,110 @@
+# Runs on every pull request, and on main after a merge. Merging to main puts
+# DaveUp live, so nothing should be merged until these pass.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  types:
+    name: Types and shared tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test -w @daveup/shared
+
+  web:
+    name: Web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: npm run build -w @daveup/web
+
+  api:
+    name: API tests (${{ matrix.part }} of 4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      postgres: &postgres
+        image: postgres:16.4-alpine
+        env:
+          POSTGRES_USER: daveup_owner
+          POSTGRES_PASSWORD: daveup_owner_dev
+          POSTGRES_DB: daveup_test
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U daveup_owner -d daveup_test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - *checkout
+      - *node
+      - *install
+      # Creates the restricted database role the tests connect as.
+      - run: npm run migrate -w @daveup/api
+        env:
+          NODE_ENV: test
+      - run: npm test -w @daveup/api -- --shard=${{ matrix.part }}/4
+
+  migrations:
+    name: Migrations only added
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: No migration that is already on main was changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash infra/check-migrations.sh "$BASE"
+
+  backup:
+    name: Backup and restore
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres: *postgres
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: npm run migrate -w @daveup/api
+        env:
+          NODE_ENV: test
+      - run: docker build -f infra/backup/Dockerfile -t daveup-backup .
+      - name: Back up, then restore into an empty database
+        run: bash infra/backup/try.sh
