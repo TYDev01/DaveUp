@@ -8,7 +8,6 @@ import { useSession } from "@/lib/session";
 import { BottomNav } from "./BottomNav";
 import { Notices } from "./Notices";
 import { IntroSlides } from "./IntroSlides";
-import { SITE_IMAGES } from "@/lib/site-images";
 import { Icon, accountItem, adminNav, hasOrganization, isActive, mainNav, soloNav, staffNav, titleFor } from "./nav";
 import { useActivityUnread } from "@/lib/activity";
 import { useRealtime } from "@/lib/realtime";
@@ -189,7 +188,7 @@ export function AppShell({ children, nav = false, aside, narrow = false, fill = 
 export function AuthPhoto({ priority = false, sizes }: { priority?: boolean; sizes: string }) {
   return (
     <>
-      <Image src={SITE_IMAGES.reading.src ?? "/images/home/reading-together.jpg"} alt="" fill priority={priority} sizes={sizes} className="object-cover" />
+      <Image src="/images/home/reading-together-1280.jpg" alt="" fill priority={priority} sizes={sizes} className="object-cover" />
       <div className="absolute inset-0 bg-gradient-to-br from-brand/90 via-brand-deep/80 to-brand-deep/90" aria-hidden />
     </>
   );

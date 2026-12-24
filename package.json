@@ -17,6 +17,9 @@
   "overrides": {
     "light-my-request": {
       "cookie": "1.0.2"
+    },
+    "next": {
+      "postcss": "8.5.35"
     }
   },
   "engines": {
