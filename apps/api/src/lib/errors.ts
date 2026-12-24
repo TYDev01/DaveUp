@@ -1,4 +1,4 @@
-import type { ZodTypeAny, output } from "zod";
+import type { ZodType, core, output } from "zod";
 
 export class AppError extends Error {
   constructor(
@@ -17,8 +17,36 @@ export const notFound = (message = "Not found") => new AppError(404, "NOT_FOUND"
 export const conflict = (code: string, message: string) => new AppError(409, code, message);
 export const tooMany = (message: string) => new AppError(429, "RATE_LIMITED", message);
 
-export function parse<S extends ZodTypeAny>(schema: S, data: unknown): output<S> {
-  const r = schema.safeParse(data);
+const typeName = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isNaN(v) ? "nan" : typeof v);
+
+/** What people read when a schema has no words of its own: Zod's are for programmers. */
+function plainWords(i: core.$ZodRawIssue): string | undefined {
+  switch (i.code) {
+    case "invalid_type":
+      if (i.input === undefined) return "Required";
+      return i.expected === "int" ? "Must be a whole number" : `Expected ${i.expected === "record" ? "object" : i.expected}, received ${typeName(i.input)}`;
+    case "too_small":
+    case "too_big": {
+      const small = i.code === "too_small";
+      const n = String(small ? i.minimum : i.maximum);
+      const words = small ? "at least" : "at most";
+      if (i.origin === "string") return `Must be ${words} ${n} character${n === "1" ? "" : "s"}`;
+      if (i.origin === "array") return `Must have ${words} ${n} item${n === "1" ? "" : "s"}`;
+      return `Must be ${small ? (i.inclusive ? "at least" : "more than") : i.inclusive ? "at most" : "less than"} ${n}`;
+    }
+    case "invalid_format":
+      return { uuid: "Invalid id", email: "Invalid email", url: "Invalid web address", datetime: "Invalid date and time", date: "Invalid date" }[i.format as string] ?? "Invalid";
+    case "invalid_value":
+      return i.input === undefined ? "Required" : "Not one of the choices";
+    case "invalid_union":
+      return "Invalid input";
+    default:
+      return undefined;
+  }
+}
+
+export function parse<S extends ZodType>(schema: S, data: unknown): output<S> {
+  const r = schema.safeParse(data, { error: plainWords });
   if (!r.success) {
     const first = r.error.issues[0];
     const where = first?.path.length ? `${first.path.join(".")}: ` : "";

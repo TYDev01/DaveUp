@@ -92,7 +92,7 @@ export const RegisterChurchSchema = z.object({
   /** The organization's contact email (for billing receipts and DaveUp). */
   email: EmailSchema,
   /** The registration checkbox: agrees to the Terms and Conditions and Privacy Policy for the organization. */
-  acceptTerms: z.literal(true, { errorMap: () => ({ message: "Tick the box to agree to the Terms and Conditions and Privacy Policy" }) }),
+  acceptTerms: z.literal(true, "Tick the box to agree to the Terms and Conditions and Privacy Policy"),
   /** The founder usually leads and grows; they can change it later. */
   participation: z.enum(PARTICIPATION).default("both"),
   department: z.string().trim().max(80).optional(),

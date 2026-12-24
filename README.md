@@ -83,7 +83,7 @@ daveup/
 
 ### Prerequisites
 
-- Node.js 20 or newer (22 recommended)
+- Node.js 22 or newer
 - Docker Desktop (for local Postgres)
 
 ### 1. Install
