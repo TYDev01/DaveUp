@@ -10,7 +10,7 @@ export const CARD_SIZES: [CardSize, string, string][] = [
 ];
 type Paint = { ink: string; soft: string; accent: string; font: string; weight: number; left?: boolean; paint: () => void; foot: string };
 
-/** next/font gives each face a generated name; canvas needs the real one. */
+/** The font names behind a CSS variable: canvas can't read variables itself. */
 const family = (cssVar: string) => {
   const v = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
   return v ? `${v}, ` : "";
