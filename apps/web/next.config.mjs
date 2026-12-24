@@ -21,6 +21,12 @@ export default {
   reactStrictMode: true,
   transpilePackages: ["@daveup/shared"],
   env: { VISION_FILES: visionFiles },
+  // Pictures are served as they are, already the right size. This closes
+  // /_next/image, which resizes pictures for anyone and has had serious holes.
+  images: { unoptimized: true },
+  // Next cuts request bodies at 10 MB on their way to the API. Only development
+  // sends whole files that way (live, they go straight to the bucket).
+  experimental: process.env.NODE_ENV === "production" ? {} : { middlewareClientMaxBodySize: "51mb" },
   // Training and the Library moved into Resources; older links and emails still work.
   async redirects() {
     return [
